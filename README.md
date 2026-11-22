@@ -253,7 +253,7 @@ Browser.
   vars:
     caddy_enable: true
     caddy_acme_email: admin@example.com     # required
-    # caddy_https_port: 443                 # default; e.g. 8443 behind a port forward
+    # caddy_https_port: 443                 # default; e.g. 8443
     caddy_sites:
       - address: files.example.com          # or several, comma-separated; may carry a port
         upstream: 127.0.0.1:8080            # TCP on 127.0.0.1 only
@@ -266,7 +266,11 @@ Browser.
 Caddy (`docker.io/library/caddy:2.11.9`) runs rootless as
 `selfhosted-caddy` with `Network=host`, so it binds the host's ports itself:
 HTTP on 80 (ACME HTTP challenges, redirects to HTTPS) and HTTPS on
-`caddy_https_port` (Caddy's `https_port`), plus any port a site address names.
+`caddy_https_port`, plus any port a site address names. The role writes
+`caddy_https_port` into every HTTPS address that has no port of its own
+(`files.example.com` becomes `files.example.com:8443`) instead of setting
+Caddy's `https_port` option, because Caddy keeps a port in its HTTP-to-HTTPS
+redirects only when the address names it; with 443 the redirect has no port.
 Certificates and state live in `/var/lib/selfhosted/caddy/data` and `config`;
 the Caddyfile is rendered to `/var/lib/selfhosted/caddy/etc/Caddyfile`. A new
 Caddyfile is checked with `caddy validate` (in a throwaway container of the
@@ -432,12 +436,13 @@ the role's `verification` entry point on all of them at once, and destroys them.
   Browser's API, uploads a file and reads it in Garage, lists an object written
   to Garage, checks the port listens on 127.0.0.1 only, and that a changed admin
   password replaces the old one and keeps the database.
-- `caddy` serves two sites (one on an explicit port) with certificates from
+- `caddy` serves three sites (two on explicit ports, one of them 443) with certificates from
   Caddy's internal CA (`local_certs`, since ACME can't reach the VMs) in front
   of a busybox httpd that `prepare.yml` runs on 127.0.0.1; `prepare.yml` also
   lowers `net.ipv4.ip_unprivileged_port_start` to 80 and installs ufw, inactive
   (shared platforms). Before converge it runs converge in check mode on the
-  fresh hosts. `verify.yml` checks the redirect on 80 and both sites over HTTPS,
+  fresh hosts. `verify.yml` checks the redirects on 80 keep the HTTPS port (8443)
+  and leave out 443, every site over HTTPS,
   that a changed Caddyfile is reloaded without a restart and an invalid one
   never installed, and that the role refuses the host while the sysctl is too
   high or an active ufw blocks its ports, and accepts list and range rules.

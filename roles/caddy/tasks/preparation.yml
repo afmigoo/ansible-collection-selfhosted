@@ -27,12 +27,25 @@
     loop_var: __caddy_site
     label: "{{ __caddy_site.address | default('') }}"
 
-# HTTP on 80, HTTPS on caddy_https_port, and any explicit port in a site address (scheme and path stripped; a bare
-# http:// or https:// address uses one of the first two)
+# Caddy leaves the port out of its HTTP->HTTPS redirect unless the site address names it (even with its https_port
+# option set), so every HTTPS address gets one: caddy_https_port unless it has its own. http:// addresses and those
+# with a port stay as they are. Caddy omits 443 from redirects itself
+- name: Give every HTTPS site address a port
+  ansible.builtin.set_fact:
+    _caddy_sites: >-
+      {% set sites = [] %}{% for site in caddy_sites %}{% set addresses = [] %}{% for address in
+      site.address | regex_findall('[^,\\s]+') %}{% set scheme = address | regex_search('^[A-Za-z][A-Za-z0-9+.-]*://')
+      | default('', true) %}{% set rest = address[scheme | length:] %}{% set hostport = rest | regex_replace('/.*$', '')
+      %}{% if hostport is search(':[0-9]+$') or scheme | lower == 'http://' %}{% set _ = addresses.append(address) %}{%
+      else %}{% set _ = addresses.append(scheme ~ hostport ~ ':' ~ caddy_https_port ~ rest[hostport | length:]) %}{%
+      endif %}{% endfor %}{% set _ = sites.append({'extra': []} | combine(site, {'address': addresses | join(', ')}))
+      %}{% endfor %}{{ sites }}
+
+# HTTP on 80, HTTPS on caddy_https_port, and every port the site addresses name
 - name: Collect the ports Caddy binds
   ansible.builtin.set_fact:
     _caddy_ports: >-
-      {% set ports = [80, caddy_https_port | int] %}{% for site in caddy_sites %}{% for address in
+      {% set ports = [80, caddy_https_port | int] %}{% for site in _caddy_sites %}{% for address in
       site.address | regex_findall('[^,\\s]+') %}{% set hostport = address | regex_replace('^[A-Za-z][A-Za-z0-9+.-]*://', '')
       | regex_replace('/.*$', '') %}{% if hostport is search(':[0-9]+$') %}{% set _ = ports.append(hostport.split(':')
       | last | int) %}{% endif %}{% endfor %}{% endfor %}{{ ports | unique | sort }}
@@ -72,7 +85,7 @@
       spec[1] == 'tcp' %}{% for part in spec[0].split(',') %}{% set bounds = part.split(':') %}{% if bounds | first is
       match('^[0-9]+$') and bounds | last is match('^[0-9]+$') %}{% for port in _caddy_ports %}{% if port >= bounds | first
       | int and port <= bounds | last | int %}{% set _ = allowed.append(port) %}{% endif %}{% endfor %}{% endif %}{% endfor
-      %}{% endif %}{% endif %}{% endfor %}{{ _caddy_ports | difference(allowed) }}
+      %}{% endif %}{% endif %}{% endfor %}{{ _caddy_ports | difference(allowed) | sort }}
 
 - name: Check that ufw allows Caddy's ports
   ansible.builtin.assert:

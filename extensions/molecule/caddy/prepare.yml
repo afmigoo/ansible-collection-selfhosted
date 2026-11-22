@@ -28,7 +28,7 @@
     - name: Point the sites' names at the host
       ansible.builtin.lineinfile:
         path: /etc/hosts
-        line: 127.0.0.1 molecule.test other.test
+        line: 127.0.0.1 molecule.test other.test plain.test
 
     - name: Create the backend's document root
       ansible.builtin.file:

@@ -1,8 +1,9 @@
 ---
 # Test vars for the Molecule scenario, loaded with vars_from: test; the role itself never loads them. prepare.yml
-# runs the backend on 127.0.0.1:8081 and points both names at 127.0.0.1 in /etc/hosts
+# runs the backend on 127.0.0.1:8081 and points the names at 127.0.0.1 in /etc/hosts
 caddy_enable: true
 caddy_acme_email: molecule@example.com
+# Not 443, so the redirects must carry it
 caddy_https_port: 8443
 # ACME can't reach the test VMs: certificates from Caddy's internal CA, which stays out of the container's trust store
 caddy_global_extra: [local_certs, skip_install_trust]
@@ -14,3 +15,6 @@ caddy_sites:
     upstream: 127.0.0.1:8081
     extra:
       - header X-Site other
+  # 443, which Caddy's redirects leave out
+  - address: plain.test:443
+    upstream: 127.0.0.1:8081

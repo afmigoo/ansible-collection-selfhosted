@@ -14,6 +14,8 @@
       - address: other.test:9443
         upstream: 127.0.0.1:8081
         extra: [header X-Site other]
+      - address: plain.test:443
+        upstream: 127.0.0.1:8081
   tasks:
     - name: Verify the caddy role with its test vars
       ansible.builtin.import_role:
@@ -21,12 +23,16 @@
         tasks_from: verification
         vars_from: test
 
-    - name: Request the site over HTTP
+    # molecule.test has no port of its own and caddy_https_port is 8443, which the redirect must keep
+    - name: Request the sites over HTTP
       ansible.builtin.uri:
-        url: http://molecule.test/
+        url: "{{ __caddy_url }}"
         follow_redirects: none
         status_code: [308]
       register: __caddy_http
+      loop: [http://molecule.test/x, http://plain.test/x]
+      loop_control:
+        loop_var: __caddy_url
 
     # The first certificates may still be on their way from the internal CA
     - name: Request both sites over HTTPS
@@ -38,18 +44,18 @@
       until: __caddy_https.status == 200
       retries: 10
       delay: 3
-      loop: [https://molecule.test:8443/, https://other.test:9443/]
+      loop: [https://molecule.test:8443/, https://other.test:9443/, https://plain.test/]
       loop_control:
         loop_var: __caddy_url
 
-    - name: Check HTTP redirects to HTTPS and both sites reach the backend
+    - name: Check HTTP redirects to the HTTPS port and every site reaches the backend
       ansible.builtin.assert:
         that:
-          - __caddy_http.location is match('https://molecule\.test[:/]')
-          - __caddy_https.results | map(attribute='content') | list == ['backend-ok', 'backend-ok']
+          - __caddy_http.results | map(attribute='location') | list == ['https://molecule.test:8443/x', 'https://plain.test/x']
+          - __caddy_https.results | map(attribute='content') | list == ['backend-ok', 'backend-ok', 'backend-ok']
           - __caddy_https.results[1].x_site | default('') == 'other'
         fail_msg: >-
-          HTTP redirects to '{{ __caddy_http.location | default('') }}'; HTTPS returned
+          HTTP redirects to {{ __caddy_http.results | map(attribute='location') | list }}; HTTPS returned
           {{ __caddy_https.results | map(attribute='content') | list }}, other.test's X-Site:
           '{{ __caddy_https.results[1].x_site | default('') }}'.
         quiet: true
@@ -189,7 +195,7 @@
         - name: Check the role failed with the ufw check's message
           ansible.builtin.assert:
             that:
-              - "'80/tcp, 8443/tcp, 9443/tcp' in ansible_failed_result.msg"
+              - "'80/tcp, 443/tcp, 8443/tcp, 9443/tcp' in ansible_failed_result.msg"
               - "'harden_ufw_allowed_ports' in ansible_failed_result.msg"
             fail_msg: "Unexpected failure, not the ufw check: {{ ansible_failed_result.msg | default(ansible_failed_result) }}"
             quiet: true
@@ -197,7 +203,7 @@
         # One rule with a list and one with a range, the forms the check has to read
         - name: Allow Caddy's ports
           ansible.builtin.shell:
-            cmd: ufw allow 80,8443/tcp && ufw allow 9400:9500/tcp
+            cmd: ufw allow 80,443,8443/tcp && ufw allow 9400:9500/tcp
           changed_when: true
 
         - name: Run the role with the ports allowed

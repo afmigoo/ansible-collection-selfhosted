@@ -2,18 +2,18 @@
 # {{ ansible_managed }}
 {
 	email {{ caddy_acme_email }}
-	https_port {{ caddy_https_port }}
 	# Only the service user can reach this socket, unlike localhost:2019, which every local user could
 	admin unix//config/admin.sock
 {% for line in caddy_global_extra %}
 	{{ line | indent('\t') }}
 {% endfor %}
 }
-{% for site in caddy_sites %}
+{# Addresses carry their HTTPS port (preparation.yml), so redirects keep it #}
+{% for site in _caddy_sites %}
 
 {{ site.address }} {
 	reverse_proxy {{ site.upstream }}
-{% for line in site.extra | default([]) %}
+{% for line in site.extra %}
 	{{ line | indent('\t') }}
 {% endfor %}
 }

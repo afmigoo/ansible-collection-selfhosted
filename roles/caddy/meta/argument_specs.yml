@@ -41,8 +41,10 @@ argument_specs:
         type: int
         default: 443
         description:
-          - Caddy's https_port global option, the HTTPS port of sites without an explicit one (e.g. 8443 behind a port
-            forward). HTTP is always on 80, for ACME HTTP challenges and redirects to HTTPS.
+          - HTTPS port of site addresses without an explicit one (e.g. 8443). The role writes it into each such
+            address rather than setting Caddy's https_port option, since Caddy only keeps a port in its HTTP->HTTPS
+            redirects when the address names it; 443 is left out of redirects as usual.
+          - HTTP is always on 80, for ACME HTTP challenges and redirects to HTTPS.
       caddy_sites:
         type: list
         elements: dict
@@ -53,8 +55,9 @@ argument_specs:
             type: str
             required: true
             description:
-              - Caddy site address(es), e.g. files.example.com, or several separated by commas. An explicit port
-                (files.example.com:9443) also counts for the port checks.
+              - Caddy site address(es), e.g. files.example.com, or several separated by commas. An address without a
+                port (and not http://) gets caddy_https_port; an explicit port (files.example.com:9443) is kept and also
+                counts for the port checks.
           upstream:
             type: str
             required: true
@@ -69,7 +72,7 @@ argument_specs:
         elements: str
         default: []
         description:
-          - Raw lines for the Caddyfile's global options block, e.g. local_certs. email, https_port and admin are set by
+          - Raw lines for the Caddyfile's global options block, e.g. local_certs. email and admin are set by
             the role.
   verification:
     short_description: Verify Caddy
