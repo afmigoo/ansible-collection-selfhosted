@@ -11,6 +11,13 @@
   when empty), enables and starts the unit and restarts it when the unit or its secrets change.
   `systemd_service_state: absent` stops, disables and removes the unit and its env file. Molecule scenario
   `systemd_service`, which also runs converge in check mode on the fresh hosts first.
+- `container`: `container_host_mounts`, for host directories that are mountpoints of their own (e.g. a FUSE mount).
+  Each entry (`host`, `path`, `read_only` default true, `group`, `require_mountpoint` default true) becomes
+  `Volume=<host>:<path>:rslave[,ro]`, without the ownership requirement of `container_volumes`. `group` adds the
+  service user to that host group (restarting its user systemd when that changes) and the container keeps it with
+  `--group-add keep-groups`. `require_mountpoint` fails the run while the host path isn't mounted and adds
+  `ExecStartPre=/usr/bin/mountpoint -q <host>` with `RestartSec=10` and no start limit, so the container never
+  starts on the empty directory underneath. The `container` scenario covers all of this with a tmpfs.
 
 ## 0.1.0
 

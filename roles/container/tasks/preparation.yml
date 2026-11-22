@@ -32,3 +32,48 @@
 - name: Set the image for this container
   ansible.builtin.set_fact:
     _container_image: "{{ container_image if container_image | length > 0 else 'localhost/' ~ container_name ~ ':latest' }}"
+
+# A Volume= value is split on : and its options on ,
+- name: Check container_host_mounts
+  ansible.builtin.assert:
+    that:
+      - __container_mount.host | default('') is match('^/[^:,%\\s]*$')
+      - __container_mount.path | default('') is match('^/[^:,%\\s]*$')
+      - __container_mount.group | default('') is match('^([a-z_][a-z0-9_-]{0,31})?$')
+    fail_msg: >-
+      Each container_host_mounts entry needs absolute host and path without :, %, commas or spaces, and an optional
+      valid group name.
+      Got {{ __container_mount }}.
+    quiet: true
+  loop: "{{ container_host_mounts }}"
+  loop_control:
+    loop_var: __container_mount
+
+# Argument specs check the entries but don't fill in their defaults
+- name: Fill in the host mounts' defaults
+  ansible.builtin.set_fact:
+    _container_host_mounts: >-
+      {% set mounts = [] %}{% for mount in container_host_mounts %}{% set _ = mounts.append({'read_only': true,
+      'group': '', 'require_mountpoint': true} | combine(mount)) %}{% endfor %}{{ mounts }}
+
+# Read-only, so it also runs in check mode
+- name: Probe the host mounts that must be mountpoints
+  ansible.builtin.command: mountpoint -q {{ __container_mount.host | quote }}
+  register: __container_mountpoints
+  changed_when: false
+  failed_when: false
+  check_mode: false
+  loop: "{{ _container_host_mounts | selectattr('require_mountpoint') }}"
+  loop_control:
+    loop_var: __container_mount
+    label: "{{ __container_mount.host }}"
+
+- name: Check the host mounts are mounted
+  ansible.builtin.assert:
+    that:
+      - __container_mountpoints.results | rejectattr('rc', '==', 0) | list | length == 0
+    fail_msg: >-
+      container_host_mounts: {{ __container_mountpoints.results | rejectattr('rc', '==', 0)
+      | map(attribute='__container_mount.host') | join(', ') }} is not an active mountpoint. Mount it first (e.g. with
+      afmigoo.selfhosted.s3_mount), or set require_mountpoint: false for a plain directory.
+    quiet: true

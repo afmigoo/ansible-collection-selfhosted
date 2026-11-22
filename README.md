@@ -168,6 +168,12 @@ with its inputs as `vars:` and `apply: tags:` so the app's tags reach it:
     container_ports: ["8080:80/tcp"]
     container_bind: 127.0.0.1                   # default 0.0.0.0
     container_volumes: ["/var/lib/selfhosted/myapp/data:/data"]
+    container_host_mounts:                      # mountpoints of their own, e.g. an S3 bucket
+      - host: /srv/s3/photos
+        path: /photos
+        read_only: false                        # default true
+        group: selfhosted-s3                    # optional: host group the container keeps
+        # require_mountpoint: true              # default
     container_env: {TZ: UTC}
     container_secret_env: {API_TOKEN: "{{ vault_myapp_token }}"}   # 0600 EnvironmentFile
     container_extra: ["PodmanArgs=--stop-timeout=30"]              # raw [Container] lines
@@ -185,6 +191,19 @@ fails instead of touching it — pick another `container_user` or
 secret env file restarts the service. When the app role has to write files the
 user owns before the container first starts, it creates the user first with
 `tasks_from: user` (as `minecraft` does).
+
+`container_host_mounts` is for host directories that are mountpoints of their
+own, such as a FUSE mount. Each one becomes `Volume=<host>:<path>:rslave`
+(plus `,ro` unless `read_only: false`), so a mount that comes up or comes back
+after the container started still reaches it, and the host path needn't
+belong to the service user. With `group`, the service user joins that existing
+group (its user systemd restarts when that changes, so the container gets it)
+and the container keeps it through `--group-add keep-groups`. With
+`require_mountpoint` (the default), the run fails while the host path isn't
+mounted, and the unit's `ExecStartPre=/usr/bin/mountpoint -q <host>` keeps the
+container off the empty directory underneath: it retries every 10 seconds,
+with no start limit, until the mount is up (user units can't order themselves
+after the system's mount units).
 
 ### Systemd service (for host services)
 
@@ -245,7 +264,11 @@ the role's `verification` entry point on all of them at once, and destroys them.
 - `container` runs a pulled busybox httpd (1 vCPU each, 1 GiB for Debian, 2 GiB
   for Ubuntu: 3 vCPU, 5 GiB). It also checks the foreign-account guard: `prepare.yml`
   creates a plain user whose name collides with a default `container_user`, and
-  `verify.yml` asserts the role refuses to touch it.
+  `verify.yml` asserts the role refuses to touch it. For `container_host_mounts`,
+  `prepare.yml` mounts a tmpfs only one group may read, and `verify.yml` checks
+  the container reads it through that group, can't write to it, sees a mount made
+  under it later (rslave), doesn't start while it's unmounted and starts by
+  itself once it's back, and that the run fails on a host path that isn't mounted.
 - `systemd_service` runs a shell loop as a system unit (shared platforms, as
   `container`). Before converge it runs converge in check mode on the fresh
   hosts. `verify.yml` also checks that the service gets its secrets literally,

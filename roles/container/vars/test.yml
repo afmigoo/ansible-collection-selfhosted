@@ -12,3 +12,9 @@ container_secret_env:
   TOKEN: molecule-throwaway-token
 container_extra:
   - Exec=httpd -f -p 8080 -h /tmp
+# prepare.yml mounts a tmpfs here that only group molecule-share may read; verify.yml checks the container reads it
+# through the kept group, can't write to it, sees a mount made under it later, and doesn't start while it's unmounted
+container_host_mounts:
+  - host: /srv/molecule-share
+    path: /share
+    group: molecule-share

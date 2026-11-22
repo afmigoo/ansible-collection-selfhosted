@@ -66,6 +66,42 @@ argument_specs:
         elements: str
         default: []
         description: Quadlet Volume= values ("host path:container path[:options]"). Host paths must exist and belong to the service user.
+      container_host_mounts:
+        type: list
+        elements: dict
+        default: []
+        description:
+          - Host directories that are mountpoints of their own (e.g. an afmigoo.selfhosted.s3_mount bucket), mounted
+            as Volume=<host>:<path>:rslave[,ro]. rslave lets a mount that comes up (or comes back) after the container
+            started reach it. Unlike container_volumes, the host path needn't belong to the service user.
+          - Paths may not contain ":", "%", commas or whitespace.
+        options:
+          host:
+            type: str
+            required: true
+            description: Absolute host path.
+          path:
+            type: str
+            required: true
+            description: Absolute path in the container.
+          read_only:
+            type: bool
+            default: true
+            description: Mount it read-only (",ro").
+          group:
+            type: str
+            description:
+              - An existing host group that may access the mount (e.g. selfhosted-s3). The service user is added to it
+                (its user systemd is restarted when that changes, so it picks the group up), and the container keeps
+                it with PodmanArgs=--group-add keep-groups.
+          require_mountpoint:
+            type: bool
+            default: true
+            description:
+              - Fail the run when host isn't an active mountpoint, and add ExecStartPre=/usr/bin/mountpoint -q <host>
+                to the unit, which then retries every 10 s without a start limit, so the container never starts on
+                the empty directory underneath (e.g. at boot, before the mount is up).
+              - false for a plain directory.
       container_env:
         type: dict
         default: {}
