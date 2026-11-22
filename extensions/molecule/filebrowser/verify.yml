@@ -5,7 +5,7 @@
   become: true
   vars:
     __fb_url: http://127.0.0.1:8080
-    __fb_new_password: molecule-Changed-fb-9352
+    __fb_new_password: molecule-Changed$fb%9352
     __fb_keep_password: molecule-Kept-user-5150
     __fb_moved: [move-1.txt, move-2.txt, move-3.txt]
   tasks:
@@ -174,12 +174,32 @@
           data: {username: molecule-keep, password: "{{ __fb_keep_password }}", loginMethod: password}
         status_code: 201
 
+    # Only the env file changes with the password, so the restart that applies it has to come from there
+    - name: Look at config.yaml before the change
+      ansible.builtin.stat:
+        path: /var/lib/selfhosted/filebrowser/config/config.yaml
+      register: __fb_config_before
+
     - name: Change the admin password
       ansible.builtin.include_role:
         name: afmigoo.selfhosted.filebrowser
         vars_from: test
       vars:
         filebrowser_admin_password: "{{ __fb_new_password }}"
+
+    - name: Read config.yaml after the change
+      ansible.builtin.slurp:
+        path: /var/lib/selfhosted/filebrowser/config/config.yaml
+      register: __fb_config_after
+
+    - name: Check config.yaml didn't change and holds neither password
+      ansible.builtin.assert:
+        that:
+          - __fb_config_after.content | b64decode | hash('sha1') == __fb_config_before.stat.checksum
+          - filebrowser_admin_password not in __fb_config_after.content | b64decode
+          - __fb_new_password not in __fb_config_after.content | b64decode
+        fail_msg: config.yaml changed with the password, or holds one.
+        quiet: true
 
     - name: Verify the role with the new password
       ansible.builtin.include_role:

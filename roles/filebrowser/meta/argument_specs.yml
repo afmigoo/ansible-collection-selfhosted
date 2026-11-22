@@ -10,9 +10,10 @@ argument_specs:
         /var/lib/selfhosted/<name>/config, database and cache, never on a mount. Each entry of
         filebrowser_host_mounts (e.g. an afmigoo.selfhosted.s3_mount bucket) is a Quantum source of its own; search
         indexing is on.
-      - The admin account filebrowser_admin_user gets filebrowser_admin_password through config.yaml
-        (auth.adminPassword), which Quantum applies on every start; a changed password restarts the service and
-        leaves the rest of the database alone.
+      - The admin account filebrowser_admin_user (auth.adminUsername in config.yaml) gets filebrowser_admin_password
+        through the environment variable FILEBROWSER_ADMIN_PASSWORD, from the container's 0600 env file, which
+        Quantum applies on every start; a changed password restarts the service and leaves the rest of the database
+        alone. config.yaml holds no secrets.
       - Quantum's update check is off and it trusts X-Forwarded-For from the local proxy for its login rate limits.
         Its anonymous usage statistics are off unless an admin turns them on in the UI.
       - Needs podman >= 4.4 on the host (e.g. from afmigoo.provision.podman).
@@ -50,11 +51,11 @@ argument_specs:
         required: true
         no_log: true
         description:
-          - Password of filebrowser_admin_user (keep it in vault), at least 12 characters, without $ (Quantum expands
-            $VAR in its config).
-          - Written to config.yaml (0600, in a 0700 dir of filebrowser_user), never to a command line. Quantum resets
-            the account to it on every start, so changing it restarts the service; nothing else in the database
-            changes.
+          - Password of filebrowser_admin_user (keep it in vault), a single line of at least 12 characters; taken
+            literally, $, % and quotes included.
+          - Passed as FILEBROWSER_ADMIN_PASSWORD in the container role's 0600 env file, never in config.yaml or on a
+            command line. Quantum resets the account to it on every start, so changing it restarts the service;
+            nothing else in the database changes.
       filebrowser_host_mounts:
         type: list
         elements: dict

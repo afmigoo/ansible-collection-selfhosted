@@ -3,8 +3,8 @@
 # mounts the s3_mount scenario's bucket at /srv/s3/data, and its ro/ prefix read-only at /srv/s3/data-ro (s3_mount's
 # own test vars)
 filebrowser_enable: true
-# Throwaway
-filebrowser_admin_password: molecule-Throwaway-fb-4817
+# Throwaway; $, % and quotes reach Quantum literally through the env file
+filebrowser_admin_password: 'molecule-Thr0w$HOME%s"fb''4817'
 filebrowser_host_mounts:
   # Source data; a rule, so Quantum has to accept one
   - host: /srv/s3/data

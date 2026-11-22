@@ -15,7 +15,7 @@ filebrowser_image: docker.io/gtstef/filebrowser:2.0.2-stable
 filebrowser_port: 8080
 
 # The admin account. filebrowser_admin_password has no default: it is required (keep it in vault), at least 12
-# characters, without $ (Quantum expands $VAR in its config). Quantum sets the account to it on every start
+# characters; it reaches Quantum as FILEBROWSER_ADMIN_PASSWORD, which sets the account to it on every start
 filebrowser_admin_user: admin
 
 # Host directories to browse, passed to the container role as container_host_mounts (see its argument specs), each

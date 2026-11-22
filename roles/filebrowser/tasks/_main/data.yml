@@ -22,11 +22,11 @@
       loop_control:
         loop_var: __filebrowser_dir
 
-    # Quantum sets the admin account to adminPassword on every start, so a restart applies a changed one; the rest of
-    # the database stays. disableUpdateCheck: no requests to GitHub for new releases. trustProxyHeaders: the port is
-    # on 127.0.0.1 only, so whatever connects is the local reverse proxy, and Quantum then takes the client address
-    # for its login rate limits and lockout from X-Forwarded-For (rightmost) instead of locking out everyone behind
-    # the proxy at once. Search indexing stays on (Quantum's default)
+    # No secrets in here: the admin password comes from the container's env file (container.yml); adminUsername
+    # names the account Quantum resets to it on every start. disableUpdateCheck: no requests to GitHub for new
+    # releases. trustProxyHeaders: the port is on 127.0.0.1 only, so whatever connects is the local reverse proxy, and
+    # Quantum then takes the client address for its login rate limits and lockout from X-Forwarded-For (rightmost)
+    # instead of locking out everyone behind the proxy at once. Search indexing stays on (Quantum's default)
     - name: Write config.yaml
       ansible.builtin.copy:
         content: "{{ __filebrowser_config | to_nice_yaml(indent=2, sort_keys=false) }}"
@@ -44,10 +44,8 @@
             sources: "{{ _filebrowser_sources }}"
           auth:
             adminUsername: "{{ filebrowser_admin_user }}"
-            adminPassword: "{{ filebrowser_admin_password }}"
           http:
             listen: 0.0.0.0
             port: 80
             trustProxyHeaders: true
       register: __filebrowser_config_file
-      no_log: true

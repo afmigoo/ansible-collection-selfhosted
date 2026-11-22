@@ -1,16 +1,16 @@
 ---
-# Quantum expands $VAR and ${VAR} in every string of its config, so no $ anywhere the role writes one
+# Quantum expands $VAR and ${VAR} in every string of its config, so no $ in what the role writes there (paths). The
+# password goes through the environment, so any single line will do
 - name: Check the inputs
   ansible.builtin.assert:
     that:
       - filebrowser_admin_user is match('^[A-Za-z0-9][A-Za-z0-9._@-]{0,63}$')
       - filebrowser_admin_password is string and filebrowser_admin_password | length >= 12
-      - filebrowser_admin_password is not search('[\n$]')
+      - filebrowser_admin_password is not search('\n')
       - filebrowser_port | int >= 1 and filebrowser_port | int <= 65535
     fail_msg: >-
       filebrowser_admin_user must be letters, digits, ., _, @ and - (got '{{ filebrowser_admin_user }}'),
-      filebrowser_admin_password a single line of at least 12 characters without $ (Quantum would expand it as an
-      environment variable), and filebrowser_port a port number (got {{ filebrowser_port }}).
+      filebrowser_admin_password a single line of at least 12 characters, and filebrowser_port a port number (got {{ filebrowser_port }}).
     quiet: true
 
 # Each host mount becomes a source, named in URLs and the sidebar

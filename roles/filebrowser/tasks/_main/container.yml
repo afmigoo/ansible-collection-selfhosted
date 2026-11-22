@@ -22,6 +22,11 @@
     container_env:
       FILEBROWSER_CONFIG: /config/config.yaml
       FILEBROWSER_DATABASE_PATH: /database/filebrowser.sqlite
+    # Quantum reads FILEBROWSER_ADMIN_PASSWORD after config.yaml, as auth.adminPassword, and sets the admin account to
+    # it on every start. The container role keeps it in a 0600 env file (podman --env-file, taken literally) and
+    # restarts the service when it changes
+    container_secret_env:
+      FILEBROWSER_ADMIN_PASSWORD: "{{ filebrowser_admin_password }}"
     container_extra:
       - User=0:0
     container_restart: "{{ __filebrowser_config_file is changed }}"

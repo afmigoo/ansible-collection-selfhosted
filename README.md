@@ -251,12 +251,13 @@ files move between buckets at once (Quantum copies, then deletes). It runs as
 the container's root, which is the service account on the host, so
 `group: selfhosted-s3` lets it write to the bucket.
 
-The role writes `filebrowser_admin_user` and `filebrowser_admin_password`
-(at least 12 characters, no `$`, since Quantum expands `$VAR` in its config)
-into `config.yaml` as `auth.adminUsername` and `auth.adminPassword`. Quantum
-sets that account's password on every start, so changing the variable
-restarts the service; the rest of the database stays. Its random first-start
-password is never used, and the password never appears on a command line.
+The role writes `filebrowser_admin_user` into `config.yaml` as
+`auth.adminUsername` and passes `filebrowser_admin_password` (at least 12
+characters, taken literally) as `FILEBROWSER_ADMIN_PASSWORD` in the
+container's 0600 env file; `config.yaml` holds no secrets. Quantum sets that
+account's password on every start, so changing the variable restarts the
+service; the rest of the database stays. Its random first-start password is
+never used, and the password never appears on a command line.
 Set `filebrowser_admin_user` before the first start: renaming it later
 doesn't create the new account.
 
