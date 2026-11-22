@@ -10,6 +10,29 @@
         tasks_from: verification
         vars_from: test
 
+    # As systemd parsed them: the test vars' rclone_args override, add and drop options of the role's defaults
+    - name: Read the units' ExecStart
+      ansible.builtin.systemd_service:
+        name: selfhosted-s3-{{ __unit }}.service
+      register: __exec_starts
+      loop: [data, data-ro]
+      loop_control:
+        loop_var: __unit
+
+    - name: Check rclone_args reached the rclone command lines
+      ansible.builtin.assert:
+        that:
+          - "' --dir-cache-time=30s ' in __exec_starts.results[0].status.ExecStart"
+          - "' --vfs-fast-fingerprint ' in __exec_starts.results[0].status.ExecStart"
+          - "'--vfs-cache-max-age' not in __exec_starts.results[0].status.ExecStart"
+          - "'--dir-cache-time=1m' not in __exec_starts.results[0].status.ExecStart"
+          - "' --vfs-cache-max-age=24h ' in __exec_starts.results[1].status.ExecStart"
+          - "' --dir-cache-time=1m ' in __exec_starts.results[1].status.ExecStart"
+          - "' --vfs-write-back=2s ' in __exec_starts.results[1].status.ExecStart"
+          - "' --read-only ' in __exec_starts.results[1].status.ExecStart"
+        fail_msg: "ExecStart of data and data-ro: {{ __exec_starts.results | map(attribute='status.ExecStart') | list }}"
+        quiet: true
+
     # For the rclone client below, which talks to Garage directly, and the state absent run
     - name: Load the role's test vars
       ansible.builtin.include_vars:
@@ -32,7 +55,7 @@
         loop_var: __garage_object
       changed_when: true
 
-    # The mounts cache directory listings for a minute (--dir-cache-time 1m)
+    # The mounts cache directory listings for a while (dir_cache_time 30s and the default 1m)
     - name: Read them in the mounts
       ansible.builtin.command: cat {{ __mount_file }}
       register: __mount_read

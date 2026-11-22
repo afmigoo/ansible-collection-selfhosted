@@ -20,16 +20,18 @@
   starts on the empty directory underneath. The `container` scenario covers all of this with a tmpfs.
 - New role `s3_mount`: mounts each entry of `s3_mount_buckets` (`name`, `bucket`, `endpoint`, `access_key_id`,
   `secret_access_key`, `cache_max_size`, and optional `prefix`, `provider` (default `Other`, `Cloudflare` for R2),
-  `region` (default `us-east-1`), `read_only`, `extra_args` and `state`) at `/srv/s3/<name>` with the distro's
-  `rclone mount` (`Type=notify`, full VFS cache in `/var/cache/selfhosted-s3/<name>`, `--allow-other`,
-  `--default-permissions`, `--umask 002`), as the unit `selfhosted-s3-<name>.service` run with `systemd_service` by the
-  shared account and group `selfhosted-s3`. Credentials are `RCLONE_CONFIG_S3_*` variables in the unit's root-only
+  `region` (default `us-east-1`), `read_only`, `rclone_args` and `state`) at `/srv/s3/<name>` with the distro's `rclone
+  mount` (`Type=notify`, full VFS cache in `/var/cache/selfhosted-s3/<name>`, `--allow-other`, `--default-permissions`,
+  `--umask 002`), as the unit `selfhosted-s3-<name>.service` run with `systemd_service` by the shared account and group
+  `selfhosted-s3`. `rclone_args` is a dict of further `rclone mount` options combined over the role's defaults
+  (`vfs_cache_max_age: 24h`, `dir_cache_time: 1m`): `dir_cache_time: 5m` renders as `--dir-cache-time=5m`, `true` as a
+  bare flag, `false` or null drops the option. Credentials are `RCLONE_CONFIG_S3_*` variables in the unit's root-only
   env file, with `no_check_bucket`. The directory under each mount is `selfhosted-s3`'s with mode 0700, so nothing is
-  written locally while it's unmounted. `state: absent` removes the unit, env file and cache and keeps the
-  mountpoint. Installs `rclone` and `fuse3`, sets `user_allow_other`, and where AppArmor confines `fusermount3`
-  (Ubuntu 26.04) allows `/srv/s3/*` in `/etc/apparmor.d/local/fusermount3`. `systemd_service` gets a `user` entry point
-  for it. Playbook `afmigoo.selfhosted.s3_mount`, and `afmigoo.selfhosted.verify` checks it. Molecule scenario
-  `s3_mount` against a Garage server in podman.
+  written locally while it's unmounted. `state: absent` removes the unit, env file and cache and keeps the mountpoint.
+  Installs `rclone` and `fuse3`, sets `user_allow_other`, and where AppArmor confines `fusermount3` (Ubuntu 26.04)
+  allows `/srv/s3/*` in `/etc/apparmor.d/local/fusermount3`. `systemd_service` gets a `user` entry point for it.
+  Playbook `afmigoo.selfhosted.s3_mount`, and `afmigoo.selfhosted.verify` checks it. Molecule scenario `s3_mount`
+  against a Garage server in podman.
 - New role `filebrowser`: File Browser (`docker.io/filebrowser/filebrowser:v2.63.23`, upstream's last release) run with
   `container` as `filebrowser_user` (default `selfhosted-filebrowser`), published on `127.0.0.1:<filebrowser_port>`
   (default 8080) only. Settings and database live on local disk in `/var/lib/selfhosted/<filebrowser_name>`; its root

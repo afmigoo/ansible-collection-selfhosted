@@ -12,6 +12,11 @@ s3_mount_buckets:
     access_key_id: GK6d6f6c6563756c652d746573
     secret_access_key: 6d6f6c6563756c652d7468726f776177617900000000000000000000000000ff
     cache_max_size: 100M
+    # An override, a bare flag and a dropped default; verify.yml checks the unit's ExecStart
+    rclone_args:
+      dir_cache_time: 30s
+      vfs_fast_fingerprint: true
+      vfs_cache_max_age: false
   # The same bucket's ro/ prefix, read-only
   - name: data-ro
     bucket: molecule
@@ -22,4 +27,5 @@ s3_mount_buckets:
     access_key_id: GK6d6f6c6563756c652d746573
     secret_access_key: 6d6f6c6563756c652d7468726f776177617900000000000000000000000000ff
     cache_max_size: 50M
-    extra_args: [--vfs-write-back 2s]
+    rclone_args:
+      vfs_write_back: 2s

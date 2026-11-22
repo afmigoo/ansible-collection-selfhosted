@@ -170,7 +170,11 @@ password as `MCRCON_PASS`, so `mcrcon` needs no `-p`.
         cache_max_size: 20G             # required: local disk for the VFS cache
         # prefix: ""                    # mount only a path inside the bucket
         # read_only: false
-        # extra_args: ["--vfs-write-back 30s"]
+        # rclone_args:                  # rclone mount options over the role's defaults
+        #   dir_cache_time: 5m          # --dir-cache-time=5m (default 1m)
+        #   vfs_write_back: 30s         # --vfs-write-back=30s
+        #   vfs_fast_fingerprint: true  # a bare flag
+        #   vfs_cache_max_age: false    # drops a default (24h)
         # state: absent                 # remove the unit, env file and cache
   roles:
     - role: afmigoo.selfhosted.s3_mount
@@ -183,6 +187,15 @@ dropped after 24 hours) and a one-minute directory cache, so objects added
 behind its back show up within a minute. Files show as `selfhosted-s3`'s with
 mode 0664 (directories 0775): its group may write, other users only read. A
 container gets in with `container_host_mounts` and `group: selfhosted-s3`.
+
+`rclone_args` tunes the rest of `rclone mount`: it is combined over the
+role's defaults (`vfs_cache_max_age: 24h`, `dir_cache_time: 1m`), each key
+rendered as `--key-with-dashes=value`, `true` as a bare flag, and `false` or
+null leaving the option out. The flags the layout above depends on (cache
+mode and dir, `--allow-other`, `--default-permissions`, uid, gid, umask,
+`--read-only`, `--vfs-cache-max-size`) are rendered by the role; nothing
+stops you from repeating one in `rclone_args`, where it wins, but the mount
+may then no longer behave as described here.
 The credentials are rclone `RCLONE_CONFIG_S3_*` variables in the unit's
 root-only env file; there is no `rclone.conf`. The bucket must exist already,
 since the remote doesn't try to create it (bucket-scoped R2 tokens can't).

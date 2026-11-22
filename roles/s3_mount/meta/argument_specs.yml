@@ -72,11 +72,20 @@ argument_specs:
             type: bool
             default: false
             description: Mount the whole bucket read-only (rclone --read-only).
-          extra_args:
-            type: list
-            elements: str
-            default: []
-            description: Raw rclone mount flags appended to the unit's ExecStart (e.g. "--vfs-write-back 30s").
+          rclone_args:
+            type: dict
+            default: {}
+            description:
+              - "rclone mount options, combined over the role's defaults C({vfs_cache_max_age: 24h, dir_cache_time:
+                1m}) and appended to the unit's ExecStart. A key is the option without its leading -- (underscores
+                become dashes); a value renders as C(--key=value), C(true) as a bare flag, and C(false) or null leaves
+                the option out, which also drops a default. E.g. C({dir_cache_time: 5m, vfs_write_back: 30s,
+                vfs_fast_fingerprint: true, vfs_cache_max_age: false}). Values are quoted for systemd, so they may
+                hold spaces, but no quotes, backslashes or newlines."
+              - The role renders its design flags itself (C(--vfs-cache-mode full), C(--allow-other),
+                C(--default-permissions), C(--uid), C(--gid), C(--umask 002), C(--cache-dir), C(--vfs-cache-max-size),
+                C(--read-only)) and doesn't stop you from repeating one here; the later one wins, and the mount may
+                then break the permissions or cache layout described above.
   verification:
     short_description: Verify the S3 mounts
     description:
