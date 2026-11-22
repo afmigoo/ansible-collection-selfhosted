@@ -12,6 +12,7 @@ container a Quadlet unit in that user's systemd.
 |------|--------------|
 | `afmigoo.selfhosted.container` | Library role for the app roles: one container per call. Creates the service account `container_user` (default `selfhosted-<name>`, home `container_base_dir/<name>`, default base dir `/var/lib/selfhosted`) with a subuid/subgid range and lingering, pulls or builds the image as that user, writes the Quadlet unit and starts it |
 | `afmigoo.selfhosted.systemd_service` | Library role for services that run on the host: one systemd system unit per call, under its own system account (default `selfhosted-<name>`), from the caller's raw `[Unit]` and `[Service]` lines, with secrets in a root-only EnvironmentFile; `state: absent` removes it |
+| `afmigoo.selfhosted.s3_mount` | Mounts S3 buckets (any S3-compatible backend, e.g. Cloudflare R2) on the host at `/srv/s3/<name>` with the distro's rclone and a full VFS cache, one systemd unit per bucket via `systemd_service`, for containers to use through `container_host_mounts` |
 | `afmigoo.selfhosted.minecraft` | Paper or Fabric Minecraft server. Builds its image on the host (mcrcon from source, Eclipse Temurin 25 JRE; the Paper jar or the Fabric installer checked against its sha256), downloads Fabric mods, manages `eula.txt` and chosen `server.properties` keys, runs it with `container` |
 
 Every role is opt-in: it does nothing unless `<role>_enable: true`. Options are
@@ -19,7 +20,7 @@ documented in each role's `meta/argument_specs.yml` (`ansible-doc -t role
 afmigoo.selfhosted.<role>`). Each role also has a `verification` entry point
 (`tasks_from: verification`).
 
-The roles need podman >= 4.4 (Quadlet) on the host and don't install it;
+The container-based roles need podman >= 4.4 (Quadlet) on the host and don't install it;
 `afmigoo.provision.podman` does. When Ansible logs in as a user other than root,
 it also needs `setfacl` (package `acl`) to run tasks as the service user. Debian 12 is
 not supported: its podman 4.3 has no Quadlet. Roles never pull in other roles
@@ -34,6 +35,7 @@ you (e.g. `harden_ufw_allowed_ports` in `afmigoo.provision.harden`); the
 |----------|-------|
 | `afmigoo.selfhosted.minecraft` | `minecraft` |
 | `afmigoo.selfhosted.minecraft_full` | `afmigoo.provision.base`, `harden` and `podman`, then `minecraft` |
+| `afmigoo.selfhosted.s3_mount` | `s3_mount` |
 | `afmigoo.selfhosted.verify` | the `verification` entry point of every app role whose `<role>_enable` is true |
 
 Each app has two playbooks: `<app>` applies only its role and expects podman
@@ -144,6 +146,53 @@ sudo -u selfhosted-minecraft XDG_RUNTIME_DIR=/run/user/$(id -u selfhosted-minecr
 RCON listens on 25575 inside the container only; the container gets the
 password as `MCRCON_PASS`, so `mcrcon` needs no `-p`.
 
+### S3 mounts
+
+```yaml
+- name: S3 mounts
+  hosts: storage
+  gather_facts: false
+  become: true
+  vars:
+    s3_mount_enable: true
+    s3_mount_buckets:
+      - name: photos                    # /srv/s3/photos, unit selfhosted-s3-photos.service
+        bucket: photos
+        provider: Cloudflare            # default Other
+        endpoint: https://<account id>.r2.cloudflarestorage.com
+        # region: us-east-1             # default
+        access_key_id: "{{ vault_r2_access_key_id }}"
+        secret_access_key: "{{ vault_r2_secret_access_key }}"
+        cache_max_size: 20G             # required: local disk for the VFS cache
+        # prefix: ""                    # mount only a path inside the bucket
+        # read_only: false
+        # extra_args: ["--vfs-write-back 30s"]
+        # state: absent                 # remove the unit, env file and cache
+  roles:
+    - role: afmigoo.selfhosted.s3_mount
+```
+
+The role installs the distro's `rclone` and `fuse3` and runs each mount as
+the system account and group `selfhosted-s3` with `--vfs-cache-mode full`
+(cache in `/var/cache/selfhosted-s3/<name>`, at most `cache_max_size`, files
+dropped after 24 hours) and a one-minute directory cache, so objects added
+behind its back show up within a minute. Files show as `selfhosted-s3`'s with
+mode 0664 (directories 0775): its group may write, other users only read. A
+container gets in with `container_host_mounts` and `group: selfhosted-s3`.
+The credentials are rclone `RCLONE_CONFIG_S3_*` variables in the unit's
+root-only env file; there is no `rclone.conf`. The bucket must exist already,
+since the remote doesn't try to create it (bucket-scoped R2 tokens can't).
+
+The directory under each mount belongs to `selfhosted-s3` with mode 0700
+(`fusermount3` needs the mounting user to own it), so nothing lands on the
+local disk while the bucket isn't mounted. Stopping a unit unmounts it,
+waiting up to 5 minutes for uploads; what's left in the cache uploads on the
+next start. The units have no systemd sandboxing: a private mount namespace
+would hide the mount from the host, and `NoNewPrivileges=` breaks the setuid
+`fusermount3`. Where an AppArmor profile confines `fusermount3` to a few
+directories (Ubuntu 26.04), the role allows `/srv/s3/*` in
+`/etc/apparmor.d/local/fusermount3` and reloads the profile.
+
 ### Container (for app roles)
 
 `container` does nothing alone. An app role includes it once per container,
@@ -252,7 +301,7 @@ make build      # collection tarball
 
 ### Molecule tests
 
-`extensions/molecule/` has one scenario per role (`container`, `systemd_service`, `minecraft`), plus
+`extensions/molecule/` has one scenario per role (`container`, `systemd_service`, `s3_mount`, `minecraft`), plus
 `minecraft-fabric` for the Fabric backend. Each runs its role alone with the
 role's test vars: `roles/<role>/vars/test.yml` (`import_role` with
 `vars_from: test`), or `test-<scenario>.yml` for a scenario of its own (the role
@@ -274,6 +323,14 @@ the role's `verification` entry point on all of them at once, and destroys them.
   hosts. `verify.yml` also checks that the service gets its secrets literally,
   restarts when they change, the env file goes when they're empty, the
   foreign-account guard, and `state: absent`.
+- `s3_mount` mounts two paths of a bucket (one read-only, under a prefix) from
+  a Garage server (`dxflrs/garage:v2.1.0`) that `prepare.yml` runs in rootful
+  podman on each VM, with the bucket and key from the role's test vars
+  (shared platforms). Before converge it runs converge in check mode on the
+  fresh hosts. `verify.yml` moves files both ways between Garage and the mount,
+  checks that the mount group may write and others only read, that the
+  read-only mount refuses even root, that nobody else can write to the
+  directory under a stopped mount, and `state: absent`.
 - `minecraft` builds the server image and starts it with a 1 GiB heap
   (2 vCPU and 3 GiB each: 6 vCPU, 9 GiB) with the Paper backend. Its first
   start downloads and patches the server, so the run takes a while.

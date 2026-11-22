@@ -10,7 +10,7 @@
       when: systemd_service_state == 'present'
       block:
         - name: Service user
-          ansible.builtin.import_tasks: _main/user.yml
+          ansible.builtin.import_tasks: user.yml
           tags: [systemd_service, systemd_service_user]
 
         - name: Unit

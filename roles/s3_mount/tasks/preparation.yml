@@ -1,0 +1,38 @@
+---
+- name: Fill in the buckets' defaults
+  ansible.builtin.set_fact:
+    _s3_mount_buckets: >-
+      {% set buckets = [] %}{% for bucket in s3_mount_buckets %}{% set _ = buckets.append(_s3_mount_bucket_defaults
+      | combine(bucket)) %}{% endfor %}{{ buckets }}
+
+# The name ends up in a unit name, a path and an env file name; the bucket and prefix in the unit's ExecStart
+- name: Check the buckets
+  ansible.builtin.assert:
+    that:
+      - __s3_mount_bucket.name | default('') is match('^[a-z0-9][a-z0-9_-]{0,31}$')
+      - __s3_mount_bucket.state in ['present', 'absent']
+      - >-
+        __s3_mount_bucket.state == 'absent' or (
+        __s3_mount_bucket.bucket | default('') is match('^[a-z0-9][a-z0-9._-]{1,62}$')
+        and __s3_mount_bucket.prefix is match('^[^"\\\\%$\\s]*$')
+        and __s3_mount_bucket.endpoint | default('') | length > 0
+        and __s3_mount_bucket.access_key_id | default('') | length > 0
+        and __s3_mount_bucket.secret_access_key | default('') | length > 0
+        and __s3_mount_bucket.cache_max_size | default('') | string is match('^[0-9]+([.][0-9]+)?[bBkKMGTP]?$'))
+    fail_msg: >-
+      Bucket '{{ __s3_mount_bucket.name | default('') }}': name must be lowercase letters, digits, _ and - (up to 32
+      characters, starting with a letter or digit) and state present or absent. A present entry also needs a bucket
+      name, endpoint, access_key_id, secret_access_key and cache_max_size (an rclone size such as 10G), and a prefix
+      without quotes, backslashes, %, $ or spaces.
+    quiet: true
+  loop: "{{ _s3_mount_buckets }}"
+  loop_control:
+    loop_var: __s3_mount_bucket
+    label: "{{ __s3_mount_bucket.name | default('') }}"
+
+- name: Check the bucket names are unique
+  ansible.builtin.assert:
+    that:
+      - _s3_mount_buckets | map(attribute='name') | unique | length == _s3_mount_buckets | length
+    fail_msg: "Two s3_mount_buckets entries share a name: {{ _s3_mount_buckets | map(attribute='name') | list }}"
+    quiet: true

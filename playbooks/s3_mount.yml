@@ -1,0 +1,12 @@
+---
+# S3 buckets mounted on the host with rclone at /srv/s3/<name>, for containers to use with container_host_mounts.
+# Set s3_mount_buckets in the inventory (credentials in vault):
+# ansible-playbook afmigoo.selfhosted.s3_mount
+- name: S3 mounts
+  hosts: "{{ selfhosted_hosts | default('all') }}"
+  gather_facts: false
+  become: true
+  vars:
+    s3_mount_enable: true
+  roles:
+    - role: afmigoo.selfhosted.s3_mount

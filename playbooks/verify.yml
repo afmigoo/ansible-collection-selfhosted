@@ -12,3 +12,10 @@
         tasks_from: verification
       when: minecraft_enable | default(false) | bool
       tags: [verify]
+
+    - name: Verify s3_mount
+      ansible.builtin.include_role:
+        name: afmigoo.selfhosted.s3_mount
+        tasks_from: verification
+      when: s3_mount_enable | default(false) | bool
+      tags: [verify]

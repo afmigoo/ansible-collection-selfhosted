@@ -1,0 +1,25 @@
+---
+# Test vars for the Molecule scenario, loaded with vars_from: test; the role itself never loads them. prepare.yml
+# reads them too, to set up the Garage server with this bucket and key
+s3_mount_enable: true
+s3_mount_buckets:
+  - name: data
+    bucket: molecule
+    endpoint: http://127.0.0.1:3900
+    # Garage's s3_region in prepare.yml
+    region: garage
+    # Garage key ids are GK and 24 hex digits, secrets 64; throwaway values for the test VMs
+    access_key_id: GK6d6f6c6563756c652d746573
+    secret_access_key: 6d6f6c6563756c652d7468726f776177617900000000000000000000000000ff
+    cache_max_size: 100M
+  # The same bucket's ro/ prefix, read-only
+  - name: data-ro
+    bucket: molecule
+    prefix: /ro/
+    read_only: true
+    endpoint: http://127.0.0.1:3900
+    region: garage
+    access_key_id: GK6d6f6c6563756c652d746573
+    secret_access_key: 6d6f6c6563756c652d7468726f776177617900000000000000000000000000ff
+    cache_max_size: 50M
+    extra_args: [--vfs-write-back 2s]

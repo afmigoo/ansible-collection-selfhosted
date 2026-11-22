@@ -1,0 +1,64 @@
+---
+# rclone reads the remote "s3" from RCLONE_CONFIG_S3_* in the unit's root-only env file; there is no rclone.conf.
+# no_check_bucket: the bucket must exist, so bucket-scoped tokens (e.g. R2's) that can't create buckets work.
+# --default-permissions makes the kernel check the mode bits: --umask 002 with the mount user's uid and gid lets
+# its group (the containers' users with container_host_mounts group selfhosted-s3) write and everyone else read.
+# rclone sends sd_notify once mounted, and unmounts on stop; a stale mount left by a crash is cleared first.
+# No sandboxing: anything that gives the unit its own mount namespace (ProtectSystem=, PrivateTmp=, ...) would
+# hide the mount from the host, and NoNewPrivileges= (also implied by SystemCallFilter= and friends) breaks the
+# setuid fusermount3
+# Argument validation renders every var, also the ExecStart of an absent entry, which has only a name
+- name: Run a unit per bucket
+  ansible.builtin.include_role:
+    name: afmigoo.selfhosted.systemd_service
+    apply:
+      tags: [s3_mount, s3_mount_units]
+  vars:
+    systemd_service_enable: true
+    systemd_service_name: selfhosted-s3-{{ __s3_mount_bucket.name }}
+    systemd_service_state: "{{ __s3_mount_bucket.state }}"
+    systemd_service_user: "{{ _s3_mount_user }}"
+    systemd_service_home: "{{ _s3_mount_home }}"
+    systemd_service_unit:
+      - Description=S3 mount {{ __s3_mount_bucket.name }} (afmigoo.selfhosted)
+      - Wants=network-online.target
+      - After=network-online.target
+    systemd_service_service:
+      - Type=notify
+      - ExecStartPre=-/usr/bin/fusermount3 -uz {{ _s3_mount_mountpoint }}
+      - >-
+        ExecStart=/usr/bin/rclone mount "{{ _s3_mount_remote | replace('%', '%%') | replace('$', '$$') }}"
+        {{ _s3_mount_mountpoint }} --vfs-cache-mode full --allow-other --default-permissions --umask 002
+        --uid {{ _s3_mount_uid }} --gid {{ _s3_mount_gid }} --cache-dir {{ _s3_mount_cache_root }}/{{ __s3_mount_bucket.name }}
+        --vfs-cache-max-size {{ __s3_mount_bucket.cache_max_size | default("") }} --vfs-cache-max-age 24h --dir-cache-time 1m
+        {{- ' --read-only' if __s3_mount_bucket.read_only | bool else '' }}
+        {{- (' ' ~ __s3_mount_bucket.extra_args | join(' ')) if __s3_mount_bucket.extra_args | length > 0 else '' }}
+      - ExecStop=-/usr/bin/fusermount3 -uz {{ _s3_mount_mountpoint }}
+      # Time for writes still in the cache to upload; whatever is left uploads on the next start
+      - TimeoutStopSec=300
+    systemd_service_secret_env: >-
+      {{ {} if __s3_mount_bucket.state == 'absent' else {
+           'RCLONE_CONFIG_S3_TYPE': 's3',
+           'RCLONE_CONFIG_S3_PROVIDER': __s3_mount_bucket.provider,
+           'RCLONE_CONFIG_S3_ENDPOINT': __s3_mount_bucket.endpoint,
+           'RCLONE_CONFIG_S3_REGION': __s3_mount_bucket.region,
+           'RCLONE_CONFIG_S3_ACCESS_KEY_ID': __s3_mount_bucket.access_key_id,
+           'RCLONE_CONFIG_S3_SECRET_ACCESS_KEY': __s3_mount_bucket.secret_access_key,
+           'RCLONE_CONFIG_S3_NO_CHECK_BUCKET': 'true'} }}
+    _s3_mount_mountpoint: "{{ _s3_mount_root }}/{{ __s3_mount_bucket.name }}"
+    _s3_mount_remote: >-
+      s3:{{ __s3_mount_bucket.bucket | default('') }}{{ ('/' ~ __s3_mount_bucket.prefix.strip('/'))
+      if __s3_mount_bucket.prefix.strip('/') | length > 0 else '' }}
+  loop: "{{ _s3_mount_buckets }}"
+  loop_control:
+    loop_var: __s3_mount_bucket
+    label: "{{ __s3_mount_bucket.name }}"
+
+- name: Remove the caches of removed buckets
+  ansible.builtin.file:
+    path: "{{ _s3_mount_cache_root }}/{{ __s3_mount_bucket.name }}"
+    state: absent
+  loop: "{{ _s3_mount_buckets | selectattr('state', '==', 'absent') }}"
+  loop_control:
+    loop_var: __s3_mount_bucket
+    label: "{{ __s3_mount_bucket.name }}"

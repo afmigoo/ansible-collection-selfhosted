@@ -1,4 +1,15 @@
 ---
+# main checks this too; repeated for callers of this entry point alone
+- name: Check systemd_service_user
+  ansible.builtin.assert:
+    that:
+      - systemd_service_user is match('^[a-z_][a-z0-9_-]{0,31}$')
+      - systemd_service_home is match('^/.+[^/]$')
+    fail_msg: >-
+      systemd_service_user must be a valid user name (lowercase, up to 32 characters) and systemd_service_home an
+      absolute path. Got '{{ systemd_service_user }}' and '{{ systemd_service_home }}'.
+    quiet: true
+
 - name: Create the parent of the service user's home
   ansible.builtin.file:
     path: "{{ systemd_service_home | dirname }}"

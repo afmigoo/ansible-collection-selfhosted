@@ -1,0 +1,23 @@
+---
+# Master gate, the role does nothing unless enabled
+s3_mount_enable: false
+
+# One rclone FUSE mount per entry at /srv/s3/<name>, unit selfhosted-s3-<name>.service. Entries (see
+# meta/argument_specs.yml): name, bucket, endpoint, access_key_id, secret_access_key, cache_max_size (required), and
+# prefix (""), provider (Other; Cloudflare for R2), region (us-east-1), read_only (false), extra_args ([]),
+# state (present; absent removes the unit, env file and cache, keeps the empty mountpoint)
+s3_mount_buckets: []
+
+# Private, not meant to be overridden: one account and group for every mount, and where mounts and caches live
+_s3_mount_user: selfhosted-s3
+_s3_mount_home: /var/lib/selfhosted/s3
+_s3_mount_root: /srv/s3
+_s3_mount_cache_root: /var/cache/selfhosted-s3
+# Defaults of the optional entry keys
+_s3_mount_bucket_defaults:
+  prefix: ""
+  provider: Other
+  region: us-east-1
+  read_only: false
+  extra_args: []
+  state: present

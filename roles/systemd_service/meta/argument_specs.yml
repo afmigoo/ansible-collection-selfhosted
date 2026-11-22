@@ -62,6 +62,29 @@ argument_specs:
           - Secret environment variables, written to /etc/selfhosted/<name>.env (root, 0600) with no_log and loaded with
             EnvironmentFile=. Values are taken literally.
           - The file is removed when this is empty.
+  user:
+    short_description: Create a systemd service's user
+    description:
+      - Creates systemd_service_user (and a group of the same name, home systemd_service_home) if it doesn't exist
+        yet, refusing to touch an account that already exists under a different home.
+      - main runs this too. Callers run it first (tasks_from user) when the user has to own files before the unit
+        starts, or to share one user between several units.
+    author: afmigoo
+    options:
+      systemd_service_name:
+        type: str
+        required: true
+        description: Default suffix of systemd_service_user and systemd_service_home.
+      systemd_service_user:
+        type: str
+        default: selfhosted-{{ systemd_service_name }}
+        description:
+          - System account to create. If it already exists with a different home, the role fails instead of
+            touching it.
+      systemd_service_home:
+        type: str
+        default: /var/lib/selfhosted/{{ systemd_service_name }}
+        description: Home of systemd_service_user, owned by it with mode 0750; its parent is created root:root, 0755.
   verification:
     short_description: Verify a systemd service
     description:

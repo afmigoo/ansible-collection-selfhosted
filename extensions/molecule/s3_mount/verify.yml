@@ -1,0 +1,188 @@
+---
+- name: Verify
+  hosts: all
+  gather_facts: false
+  become: true
+  tasks:
+    - name: Verify the s3_mount role with its test vars
+      ansible.builtin.import_role:
+        name: afmigoo.selfhosted.s3_mount
+        tasks_from: verification
+        vars_from: test
+
+    # For the rclone client below, which talks to Garage directly, and the state absent run
+    - name: Load the role's test vars
+      ansible.builtin.include_vars:
+        file: "{{ lookup('ansible.builtin.env', 'MOLECULE_PROJECT_DIRECTORY') }}/roles/s3_mount/vars/test.yml"
+
+    - name: Write objects through Garage
+      ansible.builtin.command:
+        cmd: rclone rcat garage:molecule/{{ __garage_object }}
+        stdin: "{{ __garage_object }}"
+      environment: &garage_client
+        RCLONE_CONFIG_GARAGE_TYPE: s3
+        RCLONE_CONFIG_GARAGE_PROVIDER: Other
+        RCLONE_CONFIG_GARAGE_ENDPOINT: "{{ s3_mount_buckets[0].endpoint }}"
+        RCLONE_CONFIG_GARAGE_REGION: "{{ s3_mount_buckets[0].region }}"
+        RCLONE_CONFIG_GARAGE_ACCESS_KEY_ID: "{{ s3_mount_buckets[0].access_key_id }}"
+        RCLONE_CONFIG_GARAGE_SECRET_ACCESS_KEY: "{{ s3_mount_buckets[0].secret_access_key }}"
+        RCLONE_CONFIG_GARAGE_NO_CHECK_BUCKET: "true"
+      loop: [from-garage.txt, ro/seen.txt]
+      loop_control:
+        loop_var: __garage_object
+      changed_when: true
+
+    # The mounts cache directory listings for a minute (--dir-cache-time 1m)
+    - name: Read them in the mounts
+      ansible.builtin.command: cat {{ __mount_file }}
+      register: __mount_read
+      changed_when: false
+      failed_when: false
+      until: __mount_read.rc == 0
+      retries: 30
+      delay: 3
+      loop: [/srv/s3/data/from-garage.txt, /srv/s3/data-ro/seen.txt]
+      loop_control:
+        loop_var: __mount_file
+
+    - name: Check the objects show up in the mounts, the prefix one at the read-only mount's root
+      ansible.builtin.assert:
+        that:
+          - __mount_read.results[0].stdout == 'from-garage.txt'
+          - __mount_read.results[1].stdout == 'ro/seen.txt'
+        fail_msg: "Read '{{ __mount_read.results | map(attribute='stdout') | list }}' {{ __mount_read.results | map(attribute='stderr') | list }}"
+        quiet: true
+
+    # Files in the mounts are selfhosted-s3's, 0664 (dirs 0775): its group may write, others only read
+    - name: Create a user in the mount group and one outside it
+      ansible.builtin.user:
+        name: "{{ __mount_user.name }}"
+        groups: "{{ __mount_user.groups }}"
+      loop:
+        - {name: molecule-writer, groups: [selfhosted-s3]}
+        - {name: molecule-other, groups: []}
+      loop_control:
+        loop_var: __mount_user
+
+    - name: Try the mounts as those users and root
+      ansible.builtin.command: "{{ __mount_try }}"
+      register: __mount_tries
+      changed_when: false
+      failed_when: false
+      loop:
+        - runuser -u molecule-writer -- sh -c 'printf from-mount > /srv/s3/data/from-mount.txt'
+        - runuser -u molecule-other -- sh -c 'printf other > /srv/s3/data/other.txt'
+        - runuser -u molecule-other -- cat /srv/s3/data/from-garage.txt
+        - sh -c 'printf root > /srv/s3/data-ro/root.txt'
+      loop_control:
+        loop_var: __mount_try
+
+    - name: Check the group may write, others only read, and the read-only mount refuses even root
+      ansible.builtin.assert:
+        that:
+          - __mount_tries.results[0].rc == 0
+          - __mount_tries.results[1].rc != 0
+          - __mount_tries.results[2].rc == 0
+          - __mount_tries.results[3].rc != 0
+        fail_msg: >-
+          Return codes (writer writes, other writes, other reads, root writes read-only):
+          {{ __mount_tries.results | map(attribute='rc') | list }} {{ __mount_tries.results | map(attribute='stderr') | list }}
+        quiet: true
+
+    - name: Look at the file written in the mount
+      ansible.builtin.stat:
+        path: /srv/s3/data/from-mount.txt
+      register: __mount_written
+
+    - name: Read the file written in the mount through Garage
+      ansible.builtin.command: rclone cat garage:molecule/from-mount.txt
+      environment: *garage_client
+      register: __garage_read
+      changed_when: false
+      failed_when: false
+      until: __garage_read.stdout == 'from-mount'
+      retries: 20
+      delay: 3
+
+    - name: Check it reached Garage, owned by the mount user with mode 0664
+      ansible.builtin.assert:
+        that:
+          - __garage_read.stdout == 'from-mount'
+          - __mount_written.stat.pw_name == 'selfhosted-s3'
+          - __mount_written.stat.gr_name == 'selfhosted-s3'
+          - __mount_written.stat.mode == '0664'
+        fail_msg: >-
+          Garage has '{{ __garage_read.stdout }}' {{ __garage_read.stderr }}; the file is
+          {{ __mount_written.stat.pw_name | default('-') }}:{{ __mount_written.stat.gr_name | default('-') }}
+          {{ __mount_written.stat.mode | default('-') }}.
+        quiet: true
+
+    # Nothing may land on the local disk while a bucket isn't mounted
+    - name: Stop the data mount
+      ansible.builtin.systemd_service:
+        name: selfhosted-s3-data.service
+        state: stopped
+
+    - name: Probe the stopped mount
+      ansible.builtin.command: "{{ __unmounted_try }}"
+      register: __unmounted_tries
+      changed_when: false
+      failed_when: false
+      loop:
+        - mountpoint -q /srv/s3/data
+        - runuser -u molecule-writer -- sh -c 'printf local > /srv/s3/data/local.txt'
+        - stat --format '%U:%G %a' /srv/s3/data
+      loop_control:
+        loop_var: __unmounted_try
+
+    - name: Check the directory under it is unmounted and only the mount user's
+      ansible.builtin.assert:
+        that:
+          - __unmounted_tries.results[0].rc != 0
+          - __unmounted_tries.results[1].rc != 0
+          - __unmounted_tries.results[2].stdout == 'selfhosted-s3:selfhosted-s3 700'
+        fail_msg: >-
+          mountpoint rc {{ __unmounted_tries.results[0].rc }}, writer's write rc {{ __unmounted_tries.results[1].rc }},
+          directory '{{ __unmounted_tries.results[2].stdout }}'.
+        quiet: true
+
+    # Keep the read-only entry as it is; its unit must stay untouched
+    - name: Remember the read-only entry
+      ansible.builtin.set_fact:
+        __s3_mount_ro: "{{ s3_mount_buckets[1] }}"
+
+    - name: Remove the data mount
+      ansible.builtin.include_role:
+        name: afmigoo.selfhosted.s3_mount
+        vars_from: test
+      vars:
+        s3_mount_buckets:
+          - {name: data, state: absent}
+          - "{{ __s3_mount_ro }}"
+
+    - name: Look at what the data mount left
+      ansible.builtin.stat:
+        path: "{{ __removed_path }}"
+      register: __removed
+      loop:
+        - /etc/systemd/system/selfhosted-s3-data.service
+        - /etc/selfhosted/selfhosted-s3-data.env
+        - /var/cache/selfhosted-s3/data
+        - /srv/s3/data
+      loop_control:
+        loop_var: __removed_path
+
+    - name: Check the unit, env file and cache are gone and the mountpoint stays
+      ansible.builtin.assert:
+        that:
+          - __removed.results[:3] | selectattr('stat.exists') | list | length == 0
+          - __removed.results[3].stat.isdir
+        fail_msg: "Left behind: {{ __removed.results | selectattr('stat.exists') | map(attribute='__removed_path') | list }}"
+        quiet: true
+
+    - name: Verify the read-only mount is still up
+      ansible.builtin.include_role:
+        name: afmigoo.selfhosted.s3_mount
+        tasks_from: verification
+      vars:
+        s3_mount_buckets: [{name: data-ro}]
