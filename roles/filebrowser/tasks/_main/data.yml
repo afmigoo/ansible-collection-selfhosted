@@ -1,0 +1,55 @@
+---
+- name: Look up the service user
+  ansible.builtin.getent:
+    database: passwd
+    key: "{{ filebrowser_user }}"
+    fail_key: false
+
+# In check mode a new user doesn't exist yet to own the files
+- name: Write the settings
+  when: (ansible_facts.getent_passwd | default({}))[filebrowser_user] | default(none) is not none
+  block:
+    # config: settings.json, mounted read-only; database: filebrowser.db; srv: File Browser's read-only root
+    - name: Create the settings, database and root dirs
+      ansible.builtin.file:
+        path: "{{ _filebrowser_home }}/{{ __filebrowser_dir }}"
+        state: directory
+        owner: "{{ filebrowser_user }}"
+        group: "{{ filebrowser_user }}"
+        mode: "0750"
+      loop: [config, database, srv]
+      loop_control:
+        loop_var: __filebrowser_dir
+
+    # The root is mounted read-only, so podman can't create the host mounts' mountpoints in it
+    - name: Create the host mounts' mountpoints in the root
+      ansible.builtin.file:
+        path: "{{ _filebrowser_home }}{{ __filebrowser_mount.path }}"
+        state: directory
+        owner: "{{ filebrowser_user }}"
+        group: "{{ filebrowser_user }}"
+        mode: "0750"
+      loop: "{{ filebrowser_host_mounts }}"
+      loop_control:
+        loop_var: __filebrowser_mount
+        label: "{{ __filebrowser_mount.path }}"
+
+    # The image's entrypoint passes --config=/config/settings.json. username names the first account of a new
+    # database; admin.yml sets its password right after the first start
+    - name: Write settings.json
+      ansible.builtin.copy:
+        content: "{{ __filebrowser_settings_json | to_nice_json }}\n"
+        dest: "{{ _filebrowser_home }}/config/settings.json"
+        owner: "{{ filebrowser_user }}"
+        group: "{{ filebrowser_user }}"
+        mode: "0640"
+      vars:
+        __filebrowser_settings_json:
+          address: 0.0.0.0
+          port: 80
+          baseURL: ""
+          log: stdout
+          database: /database/filebrowser.db
+          root: /srv
+          username: "{{ filebrowser_admin_user }}"
+      register: __filebrowser_settings

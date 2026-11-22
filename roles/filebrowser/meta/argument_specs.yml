@@ -1,0 +1,111 @@
+---
+argument_specs:
+  main:
+    short_description: Run File Browser in rootless podman
+    description:
+      - Runs the File Browser image (filebrowser_image) with afmigoo.selfhosted.container as the system account
+        filebrowser_user, listening on 127.0.0.1:filebrowser_port only, for a reverse proxy on the same host (e.g.
+        afmigoo.selfhosted.caddy) to serve.
+      - Its settings and database live on local disk in /var/lib/selfhosted/<name>/config and database, never on a
+        mount. File Browser's root is /srv, read-only; it shows filebrowser_host_mounts (e.g. afmigoo.selfhosted.s3_mount
+        buckets), whose paths must be under /srv.
+      - Keeps the account filebrowser_admin_user, an admin, at filebrowser_admin_password. When logging in with it
+        fails (a new database, or a changed password), the role stops the service, sets the password in the existing
+        database with File Browser's CLI, creating the account if it is missing, and starts the service again.
+      - Needs podman >= 4.4 on the host (e.g. from afmigoo.provision.podman).
+    author: afmigoo
+    options:
+      filebrowser_enable:
+        type: bool
+        default: false
+        description: Master gate; the role does nothing unless true.
+      filebrowser_name:
+        type: str
+        default: filebrowser
+        description: Container and unit name; settings and database live in /var/lib/selfhosted/<name>.
+      filebrowser_user:
+        type: str
+        default: selfhosted-{{ filebrowser_name }}
+        description: System account that owns the container, passed to the container role as container_user.
+      filebrowser_image:
+        type: str
+        default: docker.io/filebrowser/filebrowser:v2.63.23
+        description: File Browser image to pull; the role relies on its filebrowser binary and /config, /database layout.
+      filebrowser_port:
+        type: int
+        default: 8080
+        description: Host port, published on 127.0.0.1 only; File Browser listens on 80 inside the container.
+      filebrowser_admin_user:
+        type: str
+        default: admin
+        description:
+          - Name of the admin account the role keeps. A new database starts with it.
+          - Renaming it later adds a second admin account; the old one stays until you delete it in File Browser.
+      filebrowser_admin_password:
+        type: str
+        required: true
+        no_log: true
+        description:
+          - Password of filebrowser_admin_user (keep it in vault), at least 12 characters. File Browser also refuses
+            passwords it finds too easy.
+          - Changing it sets the new password in the existing database (with a short restart); nothing else is reset.
+            While the role sets it, it is on the command line of a short-lived container, as File Browser's CLI takes
+            it nowhere else.
+      filebrowser_host_mounts:
+        type: list
+        elements: dict
+        default: []
+        description:
+          - Host directories to browse, passed to afmigoo.selfhosted.container as container_host_mounts. Each path must
+            be under /srv (File Browser's root); the role creates its mountpoint in the read-only root.
+          - "For an afmigoo.selfhosted.s3_mount bucket: C({host: /srv/s3/<name>, path: /srv/<name>, read_only: false,
+            group: selfhosted-s3})."
+        options:
+          host:
+            type: str
+            required: true
+            description: Absolute host path.
+          path:
+            type: str
+            required: true
+            description: Absolute path in the container, under /srv.
+          read_only:
+            type: bool
+            default: true
+            description: Mount it read-only; false to upload and edit.
+          group:
+            type: str
+            description: An existing host group that may access the mount (selfhosted-s3 for s3_mount buckets).
+          require_mountpoint:
+            type: bool
+            default: true
+            description:
+              - Fail the run while host isn't mounted, and keep the service from starting until it is.
+              - false for a plain directory.
+  verification:
+    short_description: Verify File Browser
+    description:
+      - Checks that the service is active and its container running, that File Browser answers its health check on
+        127.0.0.1:filebrowser_port, and that filebrowser_admin_user can log in when filebrowser_admin_password is set.
+    author: afmigoo
+    options:
+      filebrowser_name:
+        type: str
+        default: filebrowser
+        description: Container and unit name.
+      filebrowser_user:
+        type: str
+        default: selfhosted-{{ filebrowser_name }}
+        description: System account that owns the container.
+      filebrowser_port:
+        type: int
+        default: 8080
+        description: Host port to check.
+      filebrowser_admin_user:
+        type: str
+        default: admin
+        description: Admin account to log in with.
+      filebrowser_admin_password:
+        type: str
+        no_log: true
+        description: Its password; the login is skipped without one.

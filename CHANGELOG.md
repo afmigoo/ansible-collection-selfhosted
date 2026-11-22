@@ -30,6 +30,14 @@
   (Ubuntu 26.04) allows `/srv/s3/*` in `/etc/apparmor.d/local/fusermount3`. `systemd_service` gets a `user` entry point
   for it. Playbook `afmigoo.selfhosted.s3_mount`, and `afmigoo.selfhosted.verify` checks it. Molecule scenario
   `s3_mount` against a Garage server in podman.
+- New role `filebrowser`: File Browser (`docker.io/filebrowser/filebrowser:v2.63.23`, upstream's last release) run with
+  `container` as `filebrowser_user` (default `selfhosted-filebrowser`), published on `127.0.0.1:<filebrowser_port>`
+  (default 8080) only. Settings and database live on local disk in `/var/lib/selfhosted/<filebrowser_name>`; its root
+  `/srv` is read-only and shows `filebrowser_host_mounts`, passed to `container_host_mounts`. The role keeps
+  `filebrowser_admin_user` (default `admin`) an admin with the required `filebrowser_admin_password`: when logging in
+  with it fails, it stops the service, sets the password in the existing database with File Browser's CLI and starts
+  it again. Playbook `afmigoo.selfhosted.filebrowser`, and `afmigoo.selfhosted.verify` checks it. Molecule scenario
+  `filebrowser` against a real `s3_mount` bucket on Garage.
 
 ## 0.1.0
 

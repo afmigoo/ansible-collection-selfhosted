@@ -1,0 +1,149 @@
+---
+- name: Verify
+  hosts: all
+  gather_facts: false
+  become: true
+  vars:
+    __fb_url: http://127.0.0.1:8080
+    __fb_new_password: molecule-Changed-fb-9352
+  tasks:
+    - name: Verify the filebrowser role with its test vars
+      ansible.builtin.import_role:
+        name: afmigoo.selfhosted.filebrowser
+        tasks_from: verification
+        vars_from: test
+
+    # For the admin password, and the rclone client below, which talks to Garage directly
+    - name: Load the roles' test vars
+      ansible.builtin.include_vars:
+        file: "{{ lookup('ansible.builtin.env', 'MOLECULE_PROJECT_DIRECTORY') }}/roles/{{ __test_vars }}/vars/test.yml"
+      loop: [filebrowser, s3_mount]
+      loop_control:
+        loop_var: __test_vars
+
+    - name: Log in through the API
+      ansible.builtin.uri:
+        url: "{{ __fb_url }}/api/login"
+        method: POST
+        body_format: json
+        body: {username: admin, password: "{{ filebrowser_admin_password }}"}
+        return_content: true
+      register: __fb_login
+
+    # roles/filebrowser/vars/test.yml mounts the bucket's /srv/s3/data at /srv/data, File Browser's /data
+    - name: Upload a file through the API
+      ansible.builtin.uri:
+        url: "{{ __fb_url }}/api/resources/data/from-filebrowser.txt?override=true"
+        method: POST
+        headers: {X-Auth: "{{ __fb_login.content }}"}
+        body: from-filebrowser
+
+    - name: Read it through Garage
+      ansible.builtin.command: rclone cat garage:molecule/from-filebrowser.txt
+      environment: &garage_client
+        RCLONE_CONFIG_GARAGE_TYPE: s3
+        RCLONE_CONFIG_GARAGE_PROVIDER: Other
+        RCLONE_CONFIG_GARAGE_ENDPOINT: "{{ s3_mount_buckets[0].endpoint }}"
+        RCLONE_CONFIG_GARAGE_REGION: "{{ s3_mount_buckets[0].region }}"
+        RCLONE_CONFIG_GARAGE_ACCESS_KEY_ID: "{{ s3_mount_buckets[0].access_key_id }}"
+        RCLONE_CONFIG_GARAGE_SECRET_ACCESS_KEY: "{{ s3_mount_buckets[0].secret_access_key }}"
+        RCLONE_CONFIG_GARAGE_NO_CHECK_BUCKET: "true"
+      register: __garage_read
+      changed_when: false
+      failed_when: false
+      until: __garage_read.stdout == 'from-filebrowser'
+      retries: 20
+      delay: 3
+
+    - name: Check the upload reached Garage
+      ansible.builtin.assert:
+        that:
+          - __garage_read.stdout == 'from-filebrowser'
+        fail_msg: "Garage has '{{ __garage_read.stdout }}' {{ __garage_read.stderr }}"
+        quiet: true
+
+    - name: Write an object through Garage
+      ansible.builtin.command:
+        cmd: rclone rcat garage:molecule/from-garage-fb.txt
+        stdin: from-garage
+      environment: *garage_client
+      changed_when: true
+
+    # The mount caches directory listings for a minute (--dir-cache-time 1m)
+    - name: List it through the API
+      ansible.builtin.uri:
+        url: "{{ __fb_url }}/api/resources/data/"
+        headers: {X-Auth: "{{ __fb_login.content }}"}
+        return_content: true
+      register: __fb_listing
+      until: "'from-garage-fb.txt' in __fb_listing.json['items'] | default([]) | map(attribute='name')"
+      retries: 30
+      delay: 3
+
+    # The published port must not be reachable from outside the host
+    - name: Read the listening sockets on the port
+      ansible.builtin.command: ss -Htln sport = :8080
+      register: __fb_sockets
+      changed_when: false
+
+    - name: Check the port listens on 127.0.0.1 only
+      ansible.builtin.assert:
+        that:
+          - __fb_sockets.stdout_lines | length > 0
+          - __fb_sockets.stdout_lines | map('split') | map(attribute=3) | unique == ['127.0.0.1:8080']
+        fail_msg: "Listening on port 8080: {{ __fb_sockets.stdout_lines }}"
+        quiet: true
+
+    # A share is kept in File Browser's database, so it shows whether a password change kept the database
+    - name: Share the uploaded file
+      ansible.builtin.uri:
+        url: "{{ __fb_url }}/api/share/data/from-filebrowser.txt"
+        method: POST
+        headers: {X-Auth: "{{ __fb_login.content }}"}
+        body_format: json
+        body: {}
+        return_content: true
+      register: __fb_share
+
+    - name: Change the admin password
+      ansible.builtin.include_role:
+        name: afmigoo.selfhosted.filebrowser
+        vars_from: test
+      vars:
+        filebrowser_admin_password: "{{ __fb_new_password }}"
+
+    - name: Log in with both passwords
+      ansible.builtin.uri:
+        url: "{{ __fb_url }}/api/login"
+        method: POST
+        body_format: json
+        body: {username: admin, password: "{{ __fb_password }}"}
+        status_code: [200, 403]
+      register: __fb_logins
+      loop: ["{{ filebrowser_admin_password }}", "{{ __fb_new_password }}"]
+      loop_control:
+        loop_var: __fb_password
+
+    - name: Open the share
+      ansible.builtin.uri:
+        url: "{{ __fb_url }}/api/public/share/{{ __fb_share.json.hash }}"
+        status_code: [200, 404]
+      register: __fb_public
+
+    - name: Check only the new password works and the database kept the share
+      ansible.builtin.assert:
+        that:
+          - __fb_logins.results | map(attribute='status') | list == [403, 200]
+          - __fb_public.status == 200
+        fail_msg: >-
+          Login with the old and new password: {{ __fb_logins.results | map(attribute='status') | list }};
+          share: {{ __fb_public.status }}.
+        quiet: true
+
+    - name: Verify the role with the new password
+      ansible.builtin.include_role:
+        name: afmigoo.selfhosted.filebrowser
+        tasks_from: verification
+        vars_from: test
+      vars:
+        filebrowser_admin_password: "{{ __fb_new_password }}"

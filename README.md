@@ -13,6 +13,7 @@ container a Quadlet unit in that user's systemd.
 | `afmigoo.selfhosted.container` | Library role for the app roles: one container per call. Creates the service account `container_user` (default `selfhosted-<name>`, home `container_base_dir/<name>`, default base dir `/var/lib/selfhosted`) with a subuid/subgid range and lingering, pulls or builds the image as that user, writes the Quadlet unit and starts it |
 | `afmigoo.selfhosted.systemd_service` | Library role for services that run on the host: one systemd system unit per call, under its own system account (default `selfhosted-<name>`), from the caller's raw `[Unit]` and `[Service]` lines, with secrets in a root-only EnvironmentFile; `state: absent` removes it |
 | `afmigoo.selfhosted.s3_mount` | Mounts S3 buckets (any S3-compatible backend, e.g. Cloudflare R2) on the host at `/srv/s3/<name>` with the distro's rclone and a full VFS cache, one systemd unit per bucket via `systemd_service`, for containers to use through `container_host_mounts` |
+| `afmigoo.selfhosted.filebrowser` | File Browser web file manager on `127.0.0.1:8080` for a reverse proxy, run with `container`; settings and database on local disk, the admin password kept from a variable, host mounts such as `s3_mount` buckets to browse |
 | `afmigoo.selfhosted.minecraft` | Paper or Fabric Minecraft server. Builds its image on the host (mcrcon from source, Eclipse Temurin 25 JRE; the Paper jar or the Fabric installer checked against its sha256), downloads Fabric mods, manages `eula.txt` and chosen `server.properties` keys, runs it with `container` |
 
 Every role is opt-in: it does nothing unless `<role>_enable: true`. Options are
@@ -36,6 +37,7 @@ you (e.g. `harden_ufw_allowed_ports` in `afmigoo.provision.harden`); the
 | `afmigoo.selfhosted.minecraft` | `minecraft` |
 | `afmigoo.selfhosted.minecraft_full` | `afmigoo.provision.base`, `harden` and `podman`, then `minecraft` |
 | `afmigoo.selfhosted.s3_mount` | `s3_mount` |
+| `afmigoo.selfhosted.filebrowser` | `filebrowser` |
 | `afmigoo.selfhosted.verify` | the `verification` entry point of every app role whose `<role>_enable` is true |
 
 Each app has two playbooks: `<app>` applies only its role and expects podman
@@ -193,6 +195,52 @@ would hide the mount from the host, and `NoNewPrivileges=` breaks the setuid
 directories (Ubuntu 26.04), the role allows `/srv/s3/*` in
 `/etc/apparmor.d/local/fusermount3` and reloads the profile.
 
+### File Browser
+
+```yaml
+- name: File Browser on an S3 bucket
+  hosts: storage
+  gather_facts: false
+  become: true
+  vars:
+    s3_mount_enable: true
+    s3_mount_buckets: [...]                 # as above, e.g. one named photos
+    filebrowser_enable: true
+    filebrowser_admin_password: "{{ vault_filebrowser_admin_password }}"   # required
+    # filebrowser_admin_user: admin         # default
+    # filebrowser_port: 8080                # default, published on 127.0.0.1 only
+    filebrowser_host_mounts:                # passed to container_host_mounts
+      - host: /srv/s3/photos
+        path: /srv/photos                   # under /srv, File Browser's root
+        read_only: false
+        group: selfhosted-s3
+  roles:
+    - role: afmigoo.selfhosted.s3_mount
+    - role: afmigoo.selfhosted.filebrowser
+```
+
+File Browser (`docker.io/filebrowser/filebrowser:v2.63.23`, its last release:
+upstream archived the project on 2026-09-01) listens on `127.0.0.1:8080`
+only; put a reverse proxy such as `caddy` in front of it. Its settings and
+database live on local disk in `/var/lib/selfhosted/filebrowser/config` and
+`database`, owned by `selfhosted-filebrowser`, never on a bucket. Its root,
+`/srv`, is read-only, so files only land in the host mounts under it; the
+role creates their mountpoints there. It runs as the container's root, which
+is the service account on the host, so `group: selfhosted-s3` lets it write
+to the bucket.
+
+The role keeps `filebrowser_admin_user` an admin with
+`filebrowser_admin_password` (at least 12 characters; File Browser also
+refuses passwords it finds too easy). Each run logs in with it; when that
+fails (a new database, or a changed password) the role stops the service,
+sets the password in the existing database with File Browser's CLI (creating
+the account if it's missing) and starts it again, so nothing else in the
+database changes. File Browser's random first-start password is never used.
+While it is being set, the password is on the command line of a short-lived
+container, the only way File Browser's CLI takes it. Renaming
+`filebrowser_admin_user` adds a second admin; delete the old one in File
+Browser.
+
 ### Container (for app roles)
 
 `container` does nothing alone. An app role includes it once per container,
@@ -301,7 +349,8 @@ make build      # collection tarball
 
 ### Molecule tests
 
-`extensions/molecule/` has one scenario per role (`container`, `systemd_service`, `s3_mount`, `minecraft`), plus
+`extensions/molecule/` has one scenario per role (`container`, `systemd_service`, `s3_mount`, `filebrowser`,
+`minecraft`), plus
 `minecraft-fabric` for the Fabric backend. Each runs its role alone with the
 role's test vars: `roles/<role>/vars/test.yml` (`import_role` with
 `vars_from: test`), or `test-<scenario>.yml` for a scenario of its own (the role
@@ -331,6 +380,13 @@ the role's `verification` entry point on all of them at once, and destroys them.
   checks that the mount group may write and others only read, that the
   read-only mount refuses even root, that nobody else can write to the
   directory under a stopped mount, and `state: absent`.
+- `filebrowser` browses a real S3 mount: `prepare.yml` runs the `s3_mount`
+  scenario's `prepare.yml` (the Garage server) and mounts its bucket with
+  `s3_mount` and its test vars (shared platforms). Before converge it runs
+  converge in check mode on the fresh hosts. `verify.yml` logs in through File
+  Browser's API, uploads a file and reads it in Garage, lists an object written
+  to Garage, checks the port listens on 127.0.0.1 only, and that a changed admin
+  password replaces the old one and keeps the database.
 - `minecraft` builds the server image and starts it with a 1 GiB heap
   (2 vCPU and 3 GiB each: 6 vCPU, 9 GiB) with the Paper backend. Its first
   start downloads and patches the server, so the run takes a while.
@@ -354,8 +410,8 @@ make destroy                  # clean up after an interrupted run
 On a host that can't fit a scenario's VMs at once (`minecraft` needs 9 GiB),
 add `SERIAL=1`: each platform runs the whole sequence on its own, so the run
 needs one VM's memory but takes about three times as long. Don't pass
-`--workers` above 1 on a small host. The RCON password in
-`roles/minecraft/vars/test.yml` is a throwaway, allowlisted for gitleaks in
+`--workers` above 1 on a small host. The passwords and keys in
+`roles/*/vars/test.yml` are throwaways, allowlisted for gitleaks in
 `.gitleaks.toml`.
 
 Role conventions (variable prefixes, layout, check mode, tags, handlers) follow

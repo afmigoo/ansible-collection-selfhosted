@@ -1,0 +1,20 @@
+---
+# Tests the filebrowser role alone: converge and verify run it with roles/filebrowser/vars/test.yml (vars_from: test),
+# browsing a real S3 mount: prepare.yml runs the s3_mount scenario's prepare.yml (a Garage server in rootful podman)
+# and mounts its bucket with the s3_mount role. check runs converge in check mode first, then converge, idempotence
+# and its verification entry point. verify.yml also logs in through File Browser's API, moves files both ways between
+# it and Garage, checks a changed admin password, and that the port listens on 127.0.0.1 only.
+provisioner:
+  name: ansible
+scenario:
+  test_sequence:
+    - dependency
+    - destroy
+    - syntax
+    - create
+    - prepare
+    - check
+    - converge
+    - idempotence
+    - verify
+    - destroy

@@ -1,0 +1,54 @@
+---
+- name: Check the service and its container
+  ansible.builtin.include_role:
+    name: afmigoo.selfhosted.container
+    tasks_from: verification
+    apply:
+      tags: [filebrowser, filebrowser_verify]
+  vars:
+    container_name: "{{ filebrowser_name }}"
+    container_user: "{{ filebrowser_user }}"
+  tags: [filebrowser, filebrowser_verify]
+
+- name: Probe File Browser
+  tags: [filebrowser, filebrowser_verify]
+  block:
+    # A service that was just (re)started may still be starting
+    - name: Ask for File Browser's health
+      ansible.builtin.uri:
+        url: http://127.0.0.1:{{ filebrowser_port }}/health
+        return_content: true
+      register: __filebrowser_health
+      failed_when: false
+      check_mode: false
+      until: __filebrowser_health.status == 200
+      retries: 30
+      delay: 2
+
+    - name: Log in as the admin account
+      ansible.builtin.uri:
+        url: http://127.0.0.1:{{ filebrowser_port }}/api/login
+        method: POST
+        body_format: json
+        body:
+          username: "{{ filebrowser_admin_user }}"
+          password: "{{ filebrowser_admin_password }}"
+        status_code: [200, 403]
+      register: __filebrowser_login
+      check_mode: false
+      no_log: true
+      when:
+        - filebrowser_admin_password is defined
+        - __filebrowser_health.status == 200
+
+    - name: Assert File Browser is up and the admin can log in
+      ansible.builtin.assert:
+        that:
+          - __filebrowser_health.status == 200
+          - "__filebrowser_health.content | default('') is search('\"status\": *\"OK\"')"
+          - filebrowser_admin_password is not defined or __filebrowser_login.status | default(0) == 200
+        fail_msg: >-
+          Health on 127.0.0.1:{{ filebrowser_port }}: {{ __filebrowser_health.status }}
+          {{ __filebrowser_health.msg | default('') }}; admin login: {{ __filebrowser_login.status | default('skipped') }}.
+          See journalctl --user -u {{ filebrowser_name }} as {{ filebrowser_user }}.
+        quiet: true

@@ -1,0 +1,23 @@
+---
+# User=0:0: File Browser runs as the container's root, which is filebrowser_user on the host, so it owns the
+# settings and database dirs and keeps filebrowser_user's groups (e.g. selfhosted-s3) for the host mounts
+- name: Run the File Browser container
+  ansible.builtin.include_role:
+    name: afmigoo.selfhosted.container
+    apply:
+      tags: [filebrowser, filebrowser_container]
+  vars:
+    container_enable: true
+    container_name: "{{ filebrowser_name }}"
+    container_user: "{{ filebrowser_user }}"
+    container_image: "{{ filebrowser_image }}"
+    container_ports: ["127.0.0.1:{{ filebrowser_port }}:80/tcp"]
+    container_volumes:
+      - "{{ _filebrowser_home }}/config:/config:ro"
+      - "{{ _filebrowser_home }}/database:/database"
+      - "{{ _filebrowser_home }}/srv:/srv:ro"
+    container_host_mounts: "{{ filebrowser_host_mounts }}"
+    container_extra:
+      - User=0:0
+    container_restart: "{{ __filebrowser_settings is changed }}"
+  tags: [filebrowser, filebrowser_container]

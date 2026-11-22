@@ -1,0 +1,33 @@
+---
+# The name goes into the one-shot CLI's arguments; File Browser checks the password's strength itself
+- name: Check the inputs
+  ansible.builtin.assert:
+    that:
+      - filebrowser_admin_user is match('^[A-Za-z0-9][A-Za-z0-9._@-]{0,63}$')
+      - filebrowser_admin_password is string and filebrowser_admin_password | length >= 12
+      - filebrowser_admin_password is not search('\n')
+      - filebrowser_port | int >= 1 and filebrowser_port | int <= 65535
+    fail_msg: >-
+      filebrowser_admin_user must be letters, digits, ., _, @ and - (got '{{ filebrowser_admin_user }}'),
+      filebrowser_admin_password a single line of at least 12 characters, and filebrowser_port a port number (got
+      {{ filebrowser_port }}).
+    quiet: true
+
+# File Browser only shows what is under its root, /srv
+- name: Check the host mounts' paths
+  ansible.builtin.assert:
+    that:
+      - __filebrowser_mount.path | default('') is match('^/srv/[^:,%\\s]+$')
+      - __filebrowser_mount.path | default('') is not search('(^|/)\.\.?(/|$)')
+    fail_msg: >-
+      Each filebrowser_host_mounts path must be below /srv, File Browser's root, without . or .. parts
+      (got {{ __filebrowser_mount.path | default('none') }}).
+    quiet: true
+  loop: "{{ filebrowser_host_mounts }}"
+  loop_control:
+    loop_var: __filebrowser_mount
+    label: "{{ __filebrowser_mount.path | default('') }}"
+
+- name: Set File Browser's paths
+  ansible.builtin.set_fact:
+    _filebrowser_home: /var/lib/selfhosted/{{ filebrowser_name }}

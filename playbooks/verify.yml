@@ -19,3 +19,10 @@
         tasks_from: verification
       when: s3_mount_enable | default(false) | bool
       tags: [verify]
+
+    - name: Verify filebrowser
+      ansible.builtin.include_role:
+        name: afmigoo.selfhosted.filebrowser
+        tasks_from: verification
+      when: filebrowser_enable | default(false) | bool
+      tags: [verify]
