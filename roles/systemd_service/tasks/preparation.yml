@@ -1,0 +1,21 @@
+---
+- name: Check the inputs
+  ansible.builtin.assert:
+    that:
+      - systemd_service_name is match('^[a-z0-9_][a-z0-9_-]{0,63}$')
+      - systemd_service_user is match('^[a-z_][a-z0-9_-]{0,31}$')
+      - systemd_service_home is match('^/.+[^/]$')
+      - systemd_service_state in ['present', 'absent']
+      - systemd_service_secret_env.keys() | reject('match', '^[A-Za-z_][A-Za-z0-9_]*$') | list | length == 0
+    fail_msg: >-
+      systemd_service_name must be lowercase letters, digits, _ and - (up to 64 characters), systemd_service_user a
+      valid user name (up to 32 characters), systemd_service_home an absolute path, systemd_service_state present
+      or absent, and the systemd_service_secret_env keys environment variable names. Got name
+      '{{ systemd_service_name }}', user '{{ systemd_service_user }}', home '{{ systemd_service_home }}', state
+      '{{ systemd_service_state }}', secret keys {{ systemd_service_secret_env.keys() | list }}.
+    quiet: true
+
+- name: Remember the unit's paths
+  ansible.builtin.set_fact:
+    _systemd_service_unit_path: /etc/systemd/system/{{ systemd_service_name }}.service
+    _systemd_service_env_path: /etc/selfhosted/{{ systemd_service_name }}.env

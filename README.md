@@ -11,6 +11,7 @@ container a Quadlet unit in that user's systemd.
 | Role | What it does |
 |------|--------------|
 | `afmigoo.selfhosted.container` | Library role for the app roles: one container per call. Creates the service account `container_user` (default `selfhosted-<name>`, home `container_base_dir/<name>`, default base dir `/var/lib/selfhosted`) with a subuid/subgid range and lingering, pulls or builds the image as that user, writes the Quadlet unit and starts it |
+| `afmigoo.selfhosted.systemd_service` | Library role for services that run on the host: one systemd system unit per call, under its own system account (default `selfhosted-<name>`), from the caller's raw `[Unit]` and `[Service]` lines, with secrets in a root-only EnvironmentFile; `state: absent` removes it |
 | `afmigoo.selfhosted.minecraft` | Paper or Fabric Minecraft server. Builds its image on the host (mcrcon from source, Eclipse Temurin 25 JRE; the Paper jar or the Fabric installer checked against its sha256), downloads Fabric mods, manages `eula.txt` and chosen `server.properties` keys, runs it with `container` |
 
 Every role is opt-in: it does nothing unless `<role>_enable: true`. Options are
@@ -185,6 +186,39 @@ secret env file restarts the service. When the app role has to write files the
 user owns before the container first starts, it creates the user first with
 `tasks_from: user` (as `minecraft` does).
 
+### Systemd service (for host services)
+
+`systemd_service` is the host-side counterpart of `container`, for services
+that have to run outside a container (e.g. a FUSE mount). A role includes it
+once per unit:
+
+```yaml
+- name: Run the host service
+  ansible.builtin.include_role:
+    name: afmigoo.selfhosted.systemd_service
+    apply:
+      tags: [myservice]
+  vars:
+    systemd_service_enable: true
+    systemd_service_name: myservice                    # unit /etc/systemd/system/myservice.service
+    # systemd_service_user: selfhosted-myservice        # default, with a group of the same name
+    # systemd_service_home: /var/lib/selfhosted/myservice   # default
+    systemd_service_unit: [After=network-online.target, Wants=network-online.target]
+    systemd_service_service:                            # after User=, Group=, Restart=on-failure, RestartSec=5
+      - Type=notify
+      - ExecStart=/usr/bin/myservice --listen 127.0.0.1:9000
+    systemd_service_secret_env: {API_TOKEN: "{{ vault_myservice_token }}"}   # /etc/selfhosted/myservice.env, 0600
+    # systemd_service_state: absent                     # stop, disable, remove the unit and env file
+  tags: [myservice]
+```
+
+The lines are written as given, so `%` and `$` in `Exec` lines need doubling
+(`%%`, `$$`) to reach the command literally; a later single-value setting
+overrides the role's default. systemd reads the env file as root before it
+drops to `User=`, so the service user can't read it. A changed unit or env
+file restarts the service. `absent` keeps the user and its home, since other
+units may share them (they must then also share `systemd_service_home`).
+
 ## Development
 
 ```sh
@@ -199,7 +233,7 @@ make build      # collection tarball
 
 ### Molecule tests
 
-`extensions/molecule/` has one scenario per role (`container`, `minecraft`), plus
+`extensions/molecule/` has one scenario per role (`container`, `systemd_service`, `minecraft`), plus
 `minecraft-fabric` for the Fabric backend. Each runs its role alone with the
 role's test vars: `roles/<role>/vars/test.yml` (`import_role` with
 `vars_from: test`), or `test-<scenario>.yml` for a scenario of its own (the role
@@ -212,6 +246,11 @@ the role's `verification` entry point on all of them at once, and destroys them.
   for Ubuntu: 3 vCPU, 5 GiB). It also checks the foreign-account guard: `prepare.yml`
   creates a plain user whose name collides with a default `container_user`, and
   `verify.yml` asserts the role refuses to touch it.
+- `systemd_service` runs a shell loop as a system unit (shared platforms, as
+  `container`). Before converge it runs converge in check mode on the fresh
+  hosts. `verify.yml` also checks that the service gets its secrets literally,
+  restarts when they change, the env file goes when they're empty, the
+  foreign-account guard, and `state: absent`.
 - `minecraft` builds the server image and starts it with a 1 GiB heap
   (2 vCPU and 3 GiB each: 6 vCPU, 9 GiB) with the Paper backend. Its first
   start downloads and patches the server, so the run takes a while.

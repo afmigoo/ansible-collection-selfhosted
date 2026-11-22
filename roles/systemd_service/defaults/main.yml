@@ -1,0 +1,22 @@
+---
+# Master gate, the role does nothing unless enabled. Roles that run a host service turn it on when they include it
+systemd_service_enable: false
+
+# systemd_service_name has no default: it is required, and names the unit (<name>.service) and its secret env file
+
+# present writes, enables and starts the unit; absent stops and disables it and removes the unit and its env file
+# (the service user and its home stay)
+systemd_service_state: present
+
+# The system account the service runs as (User= and Group=, a group of the same name). Namespaced by default so it
+# can't collide with a distro account; the role refuses to touch an existing account under another home
+systemd_service_user: selfhosted-{{ systemd_service_name }}
+# Home of systemd_service_user; its parent is created root:root, 0755. Units that share a user must share its home
+systemd_service_home: /var/lib/selfhosted/{{ systemd_service_name }}
+
+# Raw lines for the unit's sections, after the role's own defaults (a later single-value setting overrides them).
+# systemd expands % specifiers and $variables in Exec lines: write %% and $$ for literal ones
+systemd_service_unit: []
+systemd_service_service: []
+# Secret environment, written to a root-only 0600 EnvironmentFile and never logged
+systemd_service_secret_env: {}

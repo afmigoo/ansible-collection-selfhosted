@@ -1,0 +1,35 @@
+---
+- name: Probe the service
+  tags: [systemd_service, systemd_service_verify]
+  block:
+    # A service that was just (re)started may still be activating
+    - name: Read the service state
+      ansible.builtin.systemd_service:
+        name: "{{ systemd_service_name }}.service"
+      register: __systemd_service_active
+      failed_when: false
+      until: (__systemd_service_active.status.ActiveState | default('')) == 'active'
+      retries: 10
+      delay: 3
+
+    - name: Look at the secret environment file
+      ansible.builtin.stat:
+        path: /etc/selfhosted/{{ systemd_service_name }}.env
+      register: __systemd_service_env_file
+
+    - name: Assert the service is enabled and active, and its secrets root-only
+      ansible.builtin.assert:
+        that:
+          - (__systemd_service_active.status.ActiveState | default('')) == 'active'
+          - (__systemd_service_active.status.UnitFileState | default('')) == 'enabled'
+          - (__systemd_service_active.status.User | default('')) == systemd_service_user
+          - >-
+            not __systemd_service_env_file.stat.exists or (__systemd_service_env_file.stat.pw_name == 'root'
+            and __systemd_service_env_file.stat.mode == '0600')
+        fail_msg: >-
+          {{ systemd_service_name }}.service is '{{ __systemd_service_active.status.ActiveState | default('unknown') }}'
+          ('{{ __systemd_service_active.status.UnitFileState | default('unknown') }}', user
+          '{{ __systemd_service_active.status.User | default('') }}'); its env file is owned by
+          '{{ __systemd_service_env_file.stat.pw_name | default('-') }}' with mode
+          '{{ __systemd_service_env_file.stat.mode | default('-') }}'. See journalctl -u {{ systemd_service_name }}.
+        quiet: true

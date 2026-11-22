@@ -1,0 +1,35 @@
+---
+- name: Systemd service
+  when: systemd_service_enable | bool
+  block:
+    - name: Preparation
+      ansible.builtin.import_tasks: preparation.yml
+      tags: [systemd_service, always]
+
+    - name: Present
+      when: systemd_service_state == 'present'
+      block:
+        - name: Service user
+          ansible.builtin.import_tasks: _main/user.yml
+          tags: [systemd_service, systemd_service_user]
+
+        - name: Unit
+          ansible.builtin.import_tasks: _main/unit.yml
+          tags: [systemd_service, systemd_service_unit]
+
+    - name: Absent
+      ansible.builtin.import_tasks: _main/absent.yml
+      when: systemd_service_state == 'absent'
+      tags: [systemd_service, systemd_service_unit]
+
+# Handlers use this inclusion's vars, so apply them before the next unit is set up
+- name: Apply unit changes
+  ansible.builtin.meta: flush_handlers
+  tags: [always]
+
+- name: Service
+  ansible.builtin.import_tasks: _main/service.yml
+  when:
+    - systemd_service_enable | bool
+    - systemd_service_state == 'present'
+  tags: [systemd_service, systemd_service_service]

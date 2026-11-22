@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+- New role `systemd_service`: a library role that runs one host service as a systemd system unit
+  `/etc/systemd/system/<systemd_service_name>.service` under its own system account `systemd_service_user` (default
+  `selfhosted-<name>`, with a group of the same name, home `systemd_service_home`, default
+  `/var/lib/selfhosted/<name>`), with the same foreign-account guard as `container`. The caller passes raw `[Unit]`
+  and `[Service]` lines; the role adds `User=`, `Group=`, `Restart=on-failure` and `[Install]`
+  `WantedBy=multi-user.target`, writes secret env to a root-only 0600 EnvironmentFile in `/etc/selfhosted` (removed
+  when empty), enables and starts the unit and restarts it when the unit or its secrets change.
+  `systemd_service_state: absent` stops, disables and removes the unit and its env file. Molecule scenario
+  `systemd_service`, which also runs converge in check mode on the fresh hosts first.
+
 ## 0.1.0
 
 - New role `container`: a library role that runs one container as a rootless podman Quadlet unit under its own
