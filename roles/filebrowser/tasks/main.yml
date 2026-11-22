@@ -6,7 +6,7 @@
       ansible.builtin.import_tasks: preparation.yml
       tags: [filebrowser, always]
 
-    # The user has to own the settings and database dirs before File Browser first starts
+    # The user has to own the config, database and cache dirs before File Browser first starts
     - name: Create the service user
       ansible.builtin.include_role:
         name: afmigoo.selfhosted.container
@@ -25,7 +25,3 @@
     - name: Container
       ansible.builtin.import_tasks: _main/container.yml
       tags: [filebrowser, filebrowser_container]
-
-    - name: Admin account
-      ansible.builtin.import_tasks: _main/admin.yml
-      tags: [filebrowser, filebrowser_admin]

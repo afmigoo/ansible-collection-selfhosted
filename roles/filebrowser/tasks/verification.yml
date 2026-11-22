@@ -25,15 +25,14 @@
       retries: 30
       delay: 2
 
+    # Quantum takes the password URL-encoded in a header, the username in the query
     - name: Log in as the admin account
       ansible.builtin.uri:
-        url: http://127.0.0.1:{{ filebrowser_port }}/api/login
+        url: http://127.0.0.1:{{ filebrowser_port }}/api/auth/login?username={{ filebrowser_admin_user | urlencode }}
         method: POST
-        body_format: json
-        body:
-          username: "{{ filebrowser_admin_user }}"
-          password: "{{ filebrowser_admin_password }}"
-        status_code: [200, 403]
+        headers:
+          X-Password: "{{ filebrowser_admin_password | urlencode }}"
+        status_code: [200, 401, 403]
       register: __filebrowser_login
       check_mode: false
       no_log: true
@@ -45,7 +44,7 @@
       ansible.builtin.assert:
         that:
           - __filebrowser_health.status == 200
-          - "__filebrowser_health.content | default('') is search('\"status\": *\"OK\"')"
+          - "__filebrowser_health.content | default('') is search('\"message\": *\"ok\"')"
           - filebrowser_admin_password is not defined or __filebrowser_login.status | default(0) == 200
         fail_msg: >-
           Health on 127.0.0.1:{{ filebrowser_port }}: {{ __filebrowser_health.status }}

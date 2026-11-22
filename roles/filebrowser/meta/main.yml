@@ -1,7 +1,7 @@
 ---
 galaxy_info:
   author: afmigoo
-  description: File Browser web file manager as a rootless podman Quadlet unit, for host mounts such as S3 buckets
+  description: FileBrowser Quantum web file manager as a rootless podman Quadlet unit, for host mounts such as S3
   license: MIT
   min_ansible_version: "2.17"
   platforms:

@@ -32,14 +32,17 @@
   allows `/srv/s3/*` in `/etc/apparmor.d/local/fusermount3`. `systemd_service` gets a `user` entry point for it.
   Playbook `afmigoo.selfhosted.s3_mount`, and `afmigoo.selfhosted.verify` checks it. Molecule scenario `s3_mount`
   against a Garage server in podman.
-- New role `filebrowser`: File Browser (`docker.io/filebrowser/filebrowser:v2.63.23`, upstream's last release) run with
-  `container` as `filebrowser_user` (default `selfhosted-filebrowser`), published on `127.0.0.1:<filebrowser_port>`
-  (default 8080) only. Settings and database live on local disk in `/var/lib/selfhosted/<filebrowser_name>`; its root
-  `/srv` is read-only and shows `filebrowser_host_mounts`, passed to `container_host_mounts`. The role keeps
-  `filebrowser_admin_user` (default `admin`) an admin with the required `filebrowser_admin_password`: when logging in
-  with it fails, it stops the service, sets the password in the existing database with File Browser's CLI and starts
-  it again. Playbook `afmigoo.selfhosted.filebrowser`, and `afmigoo.selfhosted.verify` checks it. Molecule scenario
-  `filebrowser` against a real `s3_mount` bucket on Garage.
+- New role `filebrowser`: FileBrowser Quantum (`docker.io/gtstef/filebrowser:2.0.2-stable`) run with `container` as
+  `filebrowser_user` (default `selfhosted-filebrowser`), published on `127.0.0.1:<filebrowser_port>` (default 8080)
+  only. Its `config.yaml` (0600), database and cache (thumbnails, search index) live on local disk in
+  `/var/lib/selfhosted/<filebrowser_name>`. Each entry of `filebrowser_host_mounts` is passed to `container_host_mounts`
+  and becomes a Quantum source (`name`, default the last part of `path`; read-only when the mount is; `rules` passed
+  through to `sources[].config.rules`), so files move between buckets in Quantum's move dialog. The required
+  `filebrowser_admin_password` goes into `config.yaml` as `auth.adminPassword` for `filebrowser_admin_user` (default
+  `admin`), which Quantum applies on every start; a change restarts the service and keeps the database. Search
+  indexing stays on; the update check is off, and Quantum trusts `X-Forwarded-For` from the local proxy for its login
+  rate limits. Playbook `afmigoo.selfhosted.filebrowser`, and `afmigoo.selfhosted.verify` checks it. Molecule scenario
+  `filebrowser` against real `s3_mount` buckets on Garage, including a move of several files at once.
 - New role `caddy`: Caddy (`docker.io/library/caddy:2.11.9`) as the host's reverse proxy and TLS terminator, run with
   `container` as `caddy_user` (default `selfhosted-caddy`) with `Network=host`: HTTP on 80, HTTPS on `caddy_https_port`
   (default 443, written into each site address without a port, so HTTP->HTTPS redirects keep it). The Caddyfile comes
