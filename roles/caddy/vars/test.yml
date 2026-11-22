@@ -1,0 +1,16 @@
+---
+# Test vars for the Molecule scenario, loaded with vars_from: test; the role itself never loads them. prepare.yml
+# runs the backend on 127.0.0.1:8081 and points both names at 127.0.0.1 in /etc/hosts
+caddy_enable: true
+caddy_acme_email: molecule@example.com
+caddy_https_port: 8443
+# ACME can't reach the test VMs: certificates from Caddy's internal CA, which stays out of the container's trust store
+caddy_global_extra: [local_certs, skip_install_trust]
+caddy_sites:
+  - address: molecule.test
+    upstream: 127.0.0.1:8081
+  # An explicit port, which the port checks must count
+  - address: other.test:9443
+    upstream: 127.0.0.1:8081
+    extra:
+      - header X-Site other

@@ -38,6 +38,16 @@
   with it fails, it stops the service, sets the password in the existing database with File Browser's CLI and starts
   it again. Playbook `afmigoo.selfhosted.filebrowser`, and `afmigoo.selfhosted.verify` checks it. Molecule scenario
   `filebrowser` against a real `s3_mount` bucket on Garage.
+- New role `caddy`: Caddy (`docker.io/library/caddy:2.11.9`) as the host's reverse proxy and TLS terminator, run with
+  `container` as `caddy_user` (default `selfhosted-caddy`) with `Network=host`: HTTP on 80, HTTPS on `caddy_https_port`
+  (default 443, Caddy's `https_port`). The Caddyfile comes from `caddy_acme_email` (required), `caddy_sites` (`address`,
+  `upstream` on 127.0.0.1, raw `extra` directives) and `caddy_global_extra`, is checked with `caddy validate` before
+  it's installed and applied with `caddy reload`; the admin API is a unix socket only the service account reaches.
+  Data and config persist in `/var/lib/selfhosted/<caddy_name>`. The role checks, and never sets, that
+  `net.ipv4.ip_unprivileged_port_start` is at or below the lowest port Caddy binds and that an active ufw allows its
+  ports, pointing at `harden_os_sysctl_overwrite` and `harden_ufw_allowed_ports` of `afmigoo.provision.harden`.
+  Playbook `afmigoo.selfhosted.caddy`, and `afmigoo.selfhosted.verify` checks it. Molecule scenario `caddy` with
+  Caddy's internal CA, which also checks the reload, validation and both host checks.
 
 ## 0.1.0
 

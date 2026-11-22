@@ -1,0 +1,52 @@
+---
+- name: Look up the service user
+  ansible.builtin.getent:
+    database: passwd
+    key: "{{ caddy_user }}"
+    fail_key: false
+
+# Empty in check mode when the user is new; there is nothing to own the files then
+- name: Remember the service user's uid
+  ansible.builtin.set_fact:
+    _caddy_uid: "{{ (ansible_facts.getent_passwd | default({}))[caddy_user][1] | default('', true) }}"
+
+- name: Write the Caddyfile
+  when: _caddy_uid | length > 0
+  block:
+    # etc: the Caddyfile, mounted read-only as a directory so Caddy sees the file the template replaces; data:
+    # certificates and keys; config: Caddy's autosaved config and the admin socket
+    - name: Create the config, data and state dirs
+      ansible.builtin.file:
+        path: "{{ _caddy_home }}/{{ __caddy_dir }}"
+        state: directory
+        owner: "{{ caddy_user }}"
+        group: "{{ caddy_user }}"
+        mode: "0750"
+      loop: [etc, data, config]
+      loop_control:
+        loop_var: __caddy_dir
+
+    # The container role pulls it too; validating the Caddyfile needs it first
+    - name: Pull the image as the service user
+      containers.podman.podman_image:
+        name: "{{ caddy_image }}"
+        state: present
+      become: true
+      become_user: "{{ caddy_user }}"
+      environment:
+        XDG_RUNTIME_DIR: /run/user/{{ _caddy_uid }}
+
+    # A Caddyfile Caddy refuses is never installed, so a running Caddy keeps its config. validate runs as root with
+    # the candidate's path; the image runs as the service user and reads the candidate on stdin
+    - name: Write the Caddyfile
+      ansible.builtin.template:
+        src: Caddyfile.j2
+        dest: "{{ _caddy_home }}/etc/Caddyfile"
+        owner: "{{ caddy_user }}"
+        group: "{{ caddy_user }}"
+        mode: "0640"
+        validate: >-
+          /bin/sh -c 'cd / && runuser -u {{ caddy_user }} -- env XDG_RUNTIME_DIR=/run/user/{{ _caddy_uid }}
+          podman run --rm --interactive --network=none {{ caddy_image }}
+          caddy validate --adapter caddyfile --config /dev/stdin < "$1"' sh %s
+      notify: Reload Caddy

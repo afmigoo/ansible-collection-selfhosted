@@ -1,0 +1,27 @@
+---
+- name: Caddy
+  when: caddy_enable | bool
+  block:
+    - name: Preparation
+      ansible.builtin.import_tasks: preparation.yml
+      tags: [caddy, always]
+
+    # The user has to own the Caddyfile and state dirs before Caddy first starts
+    - name: Create the service user
+      ansible.builtin.include_role:
+        name: afmigoo.selfhosted.container
+        tasks_from: user
+        apply:
+          tags: [caddy, caddy_config]
+      vars:
+        container_name: "{{ caddy_name }}"
+        container_user: "{{ caddy_user }}"
+      tags: [caddy, caddy_config]
+
+    - name: Config
+      ansible.builtin.import_tasks: _main/config.yml
+      tags: [caddy, caddy_config]
+
+    - name: Container
+      ansible.builtin.import_tasks: _main/container.yml
+      tags: [caddy, caddy_container]

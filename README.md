@@ -14,6 +14,7 @@ container a Quadlet unit in that user's systemd.
 | `afmigoo.selfhosted.systemd_service` | Library role for services that run on the host: one systemd system unit per call, under its own system account (default `selfhosted-<name>`), from the caller's raw `[Unit]` and `[Service]` lines, with secrets in a root-only EnvironmentFile; `state: absent` removes it |
 | `afmigoo.selfhosted.s3_mount` | Mounts S3 buckets (any S3-compatible backend, e.g. Cloudflare R2) on the host at `/srv/s3/<name>` with the distro's rclone and a full VFS cache, one systemd unit per bucket via `systemd_service`, for containers to use through `container_host_mounts` |
 | `afmigoo.selfhosted.filebrowser` | File Browser web file manager on `127.0.0.1:8080` for a reverse proxy, run with `container`; settings and database on local disk, the admin password kept from a variable, host mounts such as `s3_mount` buckets to browse |
+| `afmigoo.selfhosted.caddy` | Caddy as the host's only reverse proxy and TLS terminator (automatic HTTPS), rootless on the host network via `container`: HTTP on 80, HTTPS on `caddy_https_port`, one site per `caddy_sites` entry proxying to 127.0.0.1; checks, never sets, the unprivileged port sysctl and ufw |
 | `afmigoo.selfhosted.minecraft` | Paper or Fabric Minecraft server. Builds its image on the host (mcrcon from source, Eclipse Temurin 25 JRE; the Paper jar or the Fabric installer checked against its sha256), downloads Fabric mods, manages `eula.txt` and chosen `server.properties` keys, runs it with `container` |
 
 Every role is opt-in: it does nothing unless `<role>_enable: true`. Options are
@@ -38,6 +39,7 @@ you (e.g. `harden_ufw_allowed_ports` in `afmigoo.provision.harden`); the
 | `afmigoo.selfhosted.minecraft_full` | `afmigoo.provision.base`, `harden` and `podman`, then `minecraft` |
 | `afmigoo.selfhosted.s3_mount` | `s3_mount` |
 | `afmigoo.selfhosted.filebrowser` | `filebrowser` |
+| `afmigoo.selfhosted.caddy` | `caddy` |
 | `afmigoo.selfhosted.verify` | the `verification` entry point of every app role whose `<role>_enable` is true |
 
 Each app has two playbooks: `<app>` applies only its role and expects podman
@@ -241,6 +243,49 @@ container, the only way File Browser's CLI takes it. Renaming
 `filebrowser_admin_user` adds a second admin; delete the old one in File
 Browser.
 
+### Caddy
+
+```yaml
+- name: Caddy in front of File Browser
+  hosts: storage
+  gather_facts: false
+  become: true
+  vars:
+    caddy_enable: true
+    caddy_acme_email: admin@example.com     # required
+    # caddy_https_port: 443                 # default; e.g. 8443 behind a port forward
+    caddy_sites:
+      - address: files.example.com          # or several, comma-separated; may carry a port
+        upstream: 127.0.0.1:8080            # TCP on 127.0.0.1 only
+        # extra: ["encode zstd gzip"]       # raw directives in the site block
+    # caddy_global_extra: []                # raw lines in the global options block
+  roles:
+    - role: afmigoo.selfhosted.caddy
+```
+
+Caddy (`docker.io/library/caddy:2.11.9`) runs rootless as
+`selfhosted-caddy` with `Network=host`, so it binds the host's ports itself:
+HTTP on 80 (ACME HTTP challenges, redirects to HTTPS) and HTTPS on
+`caddy_https_port` (Caddy's `https_port`), plus any port a site address names.
+Certificates and state live in `/var/lib/selfhosted/caddy/data` and `config`;
+the Caddyfile is rendered to `/var/lib/selfhosted/caddy/etc/Caddyfile`. A new
+Caddyfile is checked with `caddy validate` (in a throwaway container of the
+same image) before it replaces the old one, so a bad change never reaches the
+running Caddy, and a changed one is applied with `caddy reload`, without a
+restart. The admin API listens on a unix socket in `config` instead of
+`localhost:2019`, so only the service account can reach it.
+
+The role never changes the host's network settings; it fails before touching
+anything unless:
+
+- `net.ipv4.ip_unprivileged_port_start` is at or below the lowest port Caddy
+  binds (80), since a rootless process on the host network can't bind below
+  it. With `afmigoo.provision.harden`:
+  `harden_os_sysctl_overwrite: {net.ipv4.ip_unprivileged_port_start: 80}`.
+- ufw, when active, allows each of those ports over TCP (one-port, list and
+  range rules count), e.g. `harden_ufw_allowed_ports: [{port: 80}, {port: 443}]`.
+  HTTP/3 also wants the HTTPS port over UDP, which the role doesn't check.
+
 ### Container (for app roles)
 
 `container` does nothing alone. An app role includes it once per container,
@@ -350,7 +395,7 @@ make build      # collection tarball
 ### Molecule tests
 
 `extensions/molecule/` has one scenario per role (`container`, `systemd_service`, `s3_mount`, `filebrowser`,
-`minecraft`), plus
+`caddy`, `minecraft`), plus
 `minecraft-fabric` for the Fabric backend. Each runs its role alone with the
 role's test vars: `roles/<role>/vars/test.yml` (`import_role` with
 `vars_from: test`), or `test-<scenario>.yml` for a scenario of its own (the role
@@ -387,6 +432,15 @@ the role's `verification` entry point on all of them at once, and destroys them.
   Browser's API, uploads a file and reads it in Garage, lists an object written
   to Garage, checks the port listens on 127.0.0.1 only, and that a changed admin
   password replaces the old one and keeps the database.
+- `caddy` serves two sites (one on an explicit port) with certificates from
+  Caddy's internal CA (`local_certs`, since ACME can't reach the VMs) in front
+  of a busybox httpd that `prepare.yml` runs on 127.0.0.1; `prepare.yml` also
+  lowers `net.ipv4.ip_unprivileged_port_start` to 80 and installs ufw, inactive
+  (shared platforms). Before converge it runs converge in check mode on the
+  fresh hosts. `verify.yml` checks the redirect on 80 and both sites over HTTPS,
+  that a changed Caddyfile is reloaded without a restart and an invalid one
+  never installed, and that the role refuses the host while the sysctl is too
+  high or an active ufw blocks its ports, and accepts list and range rules.
 - `minecraft` builds the server image and starts it with a 1 GiB heap
   (2 vCPU and 3 GiB each: 6 vCPU, 9 GiB) with the Paper backend. Its first
   start downloads and patches the server, so the run takes a while.

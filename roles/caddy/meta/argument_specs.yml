@@ -1,0 +1,92 @@
+---
+argument_specs:
+  main:
+    short_description: Run Caddy as the host's reverse proxy in rootless podman
+    description:
+      - Runs the Caddy image (caddy_image) with afmigoo.selfhosted.container as the system account caddy_user, on the
+        host network (Network=host), serving HTTP on 80 and HTTPS on caddy_https_port, with automatic HTTPS (ACME)
+        for caddy_sites, each a reverse proxy to a TCP port on 127.0.0.1.
+      - Renders the Caddyfile from caddy_acme_email, caddy_https_port, caddy_global_extra and caddy_sites into
+        /var/lib/selfhosted/<name>/etc, checks it with caddy validate before installing it, and reloads Caddy (no
+        restart) when it changes. Certificates and state live in /var/lib/selfhosted/<name>/data and config. The admin
+        API listens on a unix socket in config, so only caddy_user can reach it.
+      - Checks, and never changes, two host settings, failing before it touches anything.
+        net.ipv4.ip_unprivileged_port_start must be at or below the lowest port Caddy binds (rootless Caddy can't
+        bind below it; afmigoo.provision.harden sets it with harden_os_sysctl_overwrite), and when ufw is active it
+        must allow every one of those ports over TCP (afmigoo.provision.harden's harden_ufw_allowed_ports).
+      - Needs podman >= 4.4 on the host (e.g. from afmigoo.provision.podman).
+    author: afmigoo
+    options:
+      caddy_enable:
+        type: bool
+        default: false
+        description: Master gate; the role does nothing unless true.
+      caddy_name:
+        type: str
+        default: caddy
+        description: Container and unit name; certificates and state live in /var/lib/selfhosted/<name>.
+      caddy_user:
+        type: str
+        default: selfhosted-{{ caddy_name }}
+        description: System account that owns the container, passed to the container role as container_user.
+      caddy_image:
+        type: str
+        default: docker.io/library/caddy:2.11.9
+        description: Caddy image to pull; the role relies on its caddy binary and /data, /config, /etc/caddy layout.
+      caddy_acme_email:
+        type: str
+        required: true
+        description: Account email for ACME certificates (Caddy's email global option).
+      caddy_https_port:
+        type: int
+        default: 443
+        description:
+          - Caddy's https_port global option, the HTTPS port of sites without an explicit one (e.g. 8443 behind a port
+            forward). HTTP is always on 80, for ACME HTTP challenges and redirects to HTTPS.
+      caddy_sites:
+        type: list
+        elements: dict
+        default: []
+        description: One site block per entry, a reverse proxy to a local upstream.
+        options:
+          address:
+            type: str
+            required: true
+            description:
+              - Caddy site address(es), e.g. files.example.com, or several separated by commas. An explicit port
+                (files.example.com:9443) also counts for the port checks.
+          upstream:
+            type: str
+            required: true
+            description: The reverse_proxy upstream, TCP on 127.0.0.1 as 127.0.0.1:<port>.
+          extra:
+            type: list
+            elements: str
+            default: []
+            description: Raw directives added to the site block after reverse_proxy, one item each (may span lines).
+      caddy_global_extra:
+        type: list
+        elements: str
+        default: []
+        description:
+          - Raw lines for the Caddyfile's global options block, e.g. local_certs. email, https_port and admin are set by
+            the role.
+  verification:
+    short_description: Verify Caddy
+    description:
+      - Checks that the service is active and its container running, and that Caddy listens on 80 and
+        caddy_https_port.
+    author: afmigoo
+    options:
+      caddy_name:
+        type: str
+        default: caddy
+        description: Container and unit name.
+      caddy_user:
+        type: str
+        default: selfhosted-{{ caddy_name }}
+        description: System account that owns the container.
+      caddy_https_port:
+        type: int
+        default: 443
+        description: HTTPS port to check.
