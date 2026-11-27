@@ -9,7 +9,7 @@
       ansible.builtin.include_vars:
         file: "{{ lookup('ansible.builtin.env', 'MOLECULE_PROJECT_DIRECTORY') }}/roles/minecraft/vars/test.yml"
 
-# What minecraft_full sets for the afmigoo.provision roles, so their verification checks it
+# What minecraft_from_scratch sets for the afmigoo.provision roles, so their verification checks it
 - name: Verify base setup, hardening and podman
   ansible.builtin.import_playbook: afmigoo.provision.verify
   vars:
