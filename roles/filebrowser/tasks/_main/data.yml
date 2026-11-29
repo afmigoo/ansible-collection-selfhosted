@@ -1,0 +1,51 @@
+---
+- name: Look up the service user
+  ansible.builtin.getent:
+    database: passwd
+    key: "{{ filebrowser_user }}"
+    fail_key: false
+
+# In check mode a new user doesn't exist yet to own the files
+- name: Write the config
+  when: (ansible_facts.getent_passwd | default({}))[filebrowser_user] | default(none) is not none
+  block:
+    # config: config.yaml alone (Quantum also reads *-config.yaml next to it), mounted read-only; database:
+    # filebrowser.sqlite; cache: thumbnails, downloads and the search index (sql/index_<source>.db)
+    - name: Create the config, database and cache dirs
+      ansible.builtin.file:
+        path: "{{ _filebrowser_home }}/{{ __filebrowser_dir }}"
+        state: directory
+        owner: "{{ filebrowser_user }}"
+        group: "{{ filebrowser_user }}"
+        mode: "0700"
+      loop: [config, database, cache]
+      loop_control:
+        loop_var: __filebrowser_dir
+
+    # No secrets in here: the admin password comes from the container's env file (container.yml); adminUsername
+    # names the account Quantum resets to it on every start. disableUpdateCheck: no requests to GitHub for new
+    # releases. trustProxyHeaders: the port is on 127.0.0.1 only, so whatever connects is the local reverse proxy, and
+    # Quantum then takes the client address for its login rate limits and lockout from X-Forwarded-For (rightmost)
+    # instead of locking out everyone behind the proxy at once. Search indexing stays on (Quantum's default)
+    - name: Write config.yaml
+      ansible.builtin.copy:
+        content: "{{ __filebrowser_config | to_nice_yaml(indent=2, sort_keys=false) }}"
+        dest: "{{ _filebrowser_home }}/config/config.yaml"
+        owner: "{{ filebrowser_user }}"
+        group: "{{ filebrowser_user }}"
+        mode: "0600"
+      vars:
+        __filebrowser_config:
+          server:
+            disableUpdateCheck: true
+            cacheDir: /cache
+            database:
+              path: /database/filebrowser.sqlite
+            sources: "{{ _filebrowser_sources }}"
+          auth:
+            adminUsername: "{{ filebrowser_admin_user }}"
+          http:
+            listen: 0.0.0.0
+            port: 80
+            trustProxyHeaders: true
+      register: __filebrowser_config_file

@@ -1,0 +1,44 @@
+---
+# systemd reads EnvironmentFile= as root before it drops to User=, so the secrets never need to be readable by the
+# service user
+- name: Create the secret environment directory
+  ansible.builtin.file:
+    path: "{{ _systemd_service_env_path | dirname }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0700"
+
+# systemd parses EnvironmentFile values like a shell would, without expansion, so shell quoting keeps them literal
+- name: Write the secret environment file
+  ansible.builtin.copy:
+    content: |
+      {% for key, value in systemd_service_secret_env | dictsort %}
+      {{ key }}={{ value | string | quote }}
+      {% endfor %}
+    dest: "{{ _systemd_service_env_path }}"
+    owner: root
+    group: root
+    mode: "0600"
+  when: systemd_service_secret_env | length > 0
+  no_log: true
+  notify: Restart the systemd service
+
+- name: Remove the secret environment file
+  ansible.builtin.file:
+    path: "{{ _systemd_service_env_path }}"
+    state: absent
+  when: systemd_service_secret_env | length == 0
+  notify: Restart the systemd service
+
+- name: Write the unit
+  ansible.builtin.template:
+    src: etc/systemd/system/service.service.j2
+    dest: "{{ _systemd_service_unit_path }}"
+    owner: root
+    group: root
+    mode: "0644"
+  register: __systemd_service_unit
+  notify:
+    - Reload systemd for the service unit
+    - Restart the systemd service

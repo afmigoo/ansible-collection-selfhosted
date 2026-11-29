@@ -20,3 +20,11 @@
         name: selfhosted-guardtest
         home: /home/selfhosted-guardtest
         create_home: true
+
+    # The "mountpoint" for container_host_mounts in roles/container/vars/test.yml: a tmpfs only its group can read
+    - name: Create the shared group
+      ansible.builtin.group:
+        name: molecule-share
+
+    - name: Mount it
+      ansible.builtin.include_tasks: tasks/share.yml

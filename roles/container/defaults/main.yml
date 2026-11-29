@@ -23,6 +23,14 @@ container_ports: []
 container_bind: 0.0.0.0
 # Volume= lines ("host path:container path[:options]"); host paths must exist and belong to the service user
 container_volumes: []
+# Host directories that are mountpoints of their own (e.g. an afmigoo.selfhosted.s3_mount bucket), bind-mounted with
+# rslave propagation so a mount that comes up after the container still reaches it. Entries:
+#   host, path: host and container paths; unlike container_volumes, host needn't belong to the service user
+#   read_only: mount it read-only, default true
+#   group: add the service user to this existing host group and keep it in the container (--group-add keep-groups)
+#   require_mountpoint: default true, fail the run when host isn't mounted, and keep the service from starting
+#     (it retries every 10 s) until it is
+container_host_mounts: []
 # Plain environment, written into the unit
 container_env: {}
 # Secret environment, written to a 0600 EnvironmentFile and never logged

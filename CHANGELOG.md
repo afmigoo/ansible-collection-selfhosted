@@ -10,6 +10,59 @@
 - Depends on `afmigoo.provision` v0.5.0 (was v0.4.1). Its `podman` role no longer installs `acl`, so `container`
   installs it itself: Ansible needs `setfacl` to run tasks as the service user when it logs in as a user other than
   root.
+- New role `systemd_service`: a library role that runs one host service as a systemd system unit
+  `/etc/systemd/system/<systemd_service_name>.service` under its own system account `systemd_service_user` (default
+  `selfhosted-<name>`, with a group of the same name, home `systemd_service_home`, default
+  `/var/lib/selfhosted/<name>`), with the same foreign-account guard as `container`. The caller passes raw `[Unit]`
+  and `[Service]` lines; the role adds `User=`, `Group=`, `Restart=on-failure` and `[Install]`
+  `WantedBy=multi-user.target`, writes secret env to a root-only 0600 EnvironmentFile in `/etc/selfhosted` (removed
+  when empty), enables and starts the unit and restarts it when the unit or its secrets change.
+  `systemd_service_state: absent` stops, disables and removes the unit and its env file. Molecule scenario
+  `systemd_service`, which also runs converge in check mode on the fresh hosts first.
+- `container`: `container_host_mounts`, for host directories that are mountpoints of their own (e.g. a FUSE mount).
+  Each entry (`host`, `path`, `read_only` default true, `group`, `require_mountpoint` default true) becomes
+  `Volume=<host>:<path>:rslave[,ro]`, without the ownership requirement of `container_volumes`. `group` adds the
+  service user to that host group (restarting its user systemd when that changes) and the container keeps it with
+  `--group-add keep-groups`. `require_mountpoint` fails the run while the host path isn't mounted and adds
+  `ExecStartPre=/usr/bin/mountpoint -q <host>` with `RestartSec=10` and no start limit, so the container never
+  starts on the empty directory underneath. The `container` scenario covers all of this with a tmpfs.
+- New role `s3_mount`: mounts each entry of `s3_mount_buckets` (`name`, `bucket`, `endpoint`, `access_key_id`,
+  `secret_access_key`, `cache_max_size`, and optional `prefix`, `provider` (default `Other`, `Cloudflare` for R2),
+  `region` (default `us-east-1`), `read_only`, `rclone_args` and `state`) at `/srv/s3/<name>` with the distro's `rclone
+  mount` (`Type=notify`, full VFS cache in `/var/cache/selfhosted-s3/<name>`, `--allow-other`, `--default-permissions`,
+  `--umask 002`), as the unit `selfhosted-s3-<name>.service` run with `systemd_service` by the shared account and group
+  `selfhosted-s3`. `rclone_args` is a dict of further `rclone mount` options combined over the role's defaults
+  (`vfs_cache_max_age: 24h`, `dir_cache_time: 1m`): `dir_cache_time: 5m` renders as `--dir-cache-time=5m`, `true` as a
+  bare flag, `false` or null drops the option. Credentials are `RCLONE_CONFIG_S3_*` variables in the unit's root-only
+  env file, with `no_check_bucket`. The directory under each mount is `selfhosted-s3`'s with mode 0700, so nothing is
+  written locally while it's unmounted. `state: absent` removes the unit, env file and cache and keeps the mountpoint.
+  Installs `rclone` and `fuse3`, sets `user_allow_other`, and where AppArmor confines `fusermount3` (Ubuntu 26.04)
+  allows `/srv/s3/*` in `/etc/apparmor.d/local/fusermount3`. `systemd_service` gets a `user` entry point for it.
+  Playbook `afmigoo.selfhosted.s3_mount`, and `afmigoo.selfhosted.verify` checks it. Molecule scenario `s3_mount`
+  against a Garage server in podman.
+- New role `filebrowser`: FileBrowser Quantum (`docker.io/gtstef/filebrowser:2.0.2-stable`) run with `container` as
+  `filebrowser_user` (default `selfhosted-filebrowser`), published on `127.0.0.1:<filebrowser_port>` (default 8080)
+  only. Its `config.yaml` (0600), database and cache (thumbnails, search index) live on local disk in
+  `/var/lib/selfhosted/<filebrowser_name>`. Each entry of `filebrowser_host_mounts` is passed to `container_host_mounts`
+  and becomes a Quantum source (`name`, default the last part of `path`; read-only when the mount is; `rules` passed
+  through to `sources[].config.rules`), so files move between buckets in Quantum's move dialog. The required
+  `filebrowser_admin_password` reaches Quantum as `FILEBROWSER_ADMIN_PASSWORD` in the container's 0600 env file
+  (`config.yaml` holds no secrets), for `filebrowser_admin_user` (default `admin`); Quantum applies it on every start,
+  so a change restarts the service and keeps the database. Search indexing stays on; the update check is off, and
+  Quantum trusts `X-Forwarded-For` from the local proxy for its login rate limits. Playbook
+  `afmigoo.selfhosted.filebrowser`, and `afmigoo.selfhosted.verify` checks it. Molecule scenario `filebrowser` against
+  real `s3_mount` buckets on Garage, including a move of several files at once.
+- New role `caddy`: Caddy (`docker.io/library/caddy:2.11.9`) as the host's reverse proxy and TLS terminator, run with
+  `container` as `caddy_user` (default `selfhosted-caddy`) with `Network=host`: HTTP on 80, HTTPS on `caddy_https_port`
+  (default 443, written into each site address without a port, so HTTP->HTTPS redirects keep it). The Caddyfile comes
+  from `caddy_acme_email` (required), `caddy_sites` (`address`, `upstream` on 127.0.0.1, raw `extra` directives) and
+  `caddy_global_extra`, is checked with `caddy validate` before it's installed and applied with `caddy reload`; the
+  admin API is a unix socket only the service account reaches. Data and config persist in
+  `/var/lib/selfhosted/<caddy_name>`. The role checks, and never sets, that
+  `net.ipv4.ip_unprivileged_port_start` is at or below the lowest port Caddy binds and that an active ufw allows its
+  ports, pointing at `harden_os_sysctl_overwrite` and `harden_ufw_allowed_ports` of `afmigoo.provision.harden`.
+  Playbook `afmigoo.selfhosted.caddy`, and `afmigoo.selfhosted.verify` checks it. Molecule scenario `caddy` with
+  Caddy's internal CA, which also checks the reload, validation and both host checks.
 
 ## 0.1.0
 

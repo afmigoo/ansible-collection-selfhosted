@@ -2,6 +2,11 @@
 # {{ ansible_managed }}
 [Unit]
 Description={{ container_name }} container (afmigoo.selfhosted)
+{% set required_mounts = _container_host_mounts | selectattr('require_mountpoint') | list %}
+{% if required_mounts | length > 0 %}
+# Keep retrying while a host mount is missing (e.g. at boot, before the mount is up)
+StartLimitIntervalSec=0
+{% endif %}
 
 [Container]
 ContainerName={{ container_name }}
@@ -12,6 +17,13 @@ PublishPort={{ port if port.split(':') | length > 2 else container_bind ~ ':' ~ 
 {% for volume in container_volumes %}
 Volume={{ volume }}
 {% endfor %}
+{# rslave: a mount that appears on the host later (the mount restarted, or came up after the container) reaches it #}
+{% for mount in _container_host_mounts %}
+Volume={{ mount.host }}:{{ mount.path }}:rslave{{ ',ro' if mount.read_only else '' }}
+{% endfor %}
+{% if _container_host_mounts | selectattr('group') | list | length > 0 %}
+PodmanArgs=--group-add keep-groups
+{% endif %}
 {# Quadlet copies these into ExecStart, where systemd would expand % specifiers and ${variables} #}
 {% for key, value in container_env | dictsort %}
 Environment={{ (key ~ '=' ~ value) | replace('%', '%%') | replace('$', '$$') | to_json(ensure_ascii=False) }}
@@ -27,6 +39,13 @@ EnvironmentFile={{ _container_home }}/.config/containers/{{ container_name }}.en
 Restart=always
 # Images are pulled or built before the unit starts, so this only covers starting the container
 TimeoutStartSec=300
+{% if required_mounts | length > 0 %}
+# Never start on the empty directory underneath a missing mount
+{% for mount in required_mounts %}
+ExecStartPre=/usr/bin/mountpoint -q {{ mount.host }}
+{% endfor %}
+RestartSec=10
+{% endif %}
 
 [Install]
 WantedBy=default.target

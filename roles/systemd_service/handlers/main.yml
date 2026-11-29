@@ -1,0 +1,13 @@
+---
+# main flushes them at its end. They name the unit through a fact, not systemd_service_name: when the role is included
+# in a loop, handlers see the role vars of the loop's last item
+- name: Reload systemd for the service unit
+  ansible.builtin.systemd_service:
+    daemon_reload: true
+
+# In check mode a new unit isn't loaded yet
+- name: Restart the systemd service
+  ansible.builtin.systemd_service:
+    name: "{{ _systemd_service_unit_path | basename }}"
+    state: restarted
+  when: not (ansible_check_mode and __systemd_service_unit | default({}) is changed)

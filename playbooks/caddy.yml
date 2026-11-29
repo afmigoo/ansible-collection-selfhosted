@@ -1,0 +1,14 @@
+---
+# Caddy as the host's reverse proxy and TLS terminator on 80 and caddy_https_port (default 443). Needs podman >= 4.4
+# on the host already (e.g. from afmigoo.provision.podman), net.ipv4.ip_unprivileged_port_start at or below 80 and,
+# with ufw active, Caddy's ports allowed (afmigoo.provision.harden: harden_os_sysctl_overwrite and
+# harden_ufw_allowed_ports; the role only checks them). Set caddy_acme_email and caddy_sites in the inventory:
+# ansible-playbook afmigoo.selfhosted.caddy
+- name: Caddy
+  hosts: "{{ selfhosted_hosts | default('all') }}"
+  gather_facts: false
+  become: true
+  vars:
+    caddy_enable: true
+  roles:
+    - role: afmigoo.selfhosted.caddy

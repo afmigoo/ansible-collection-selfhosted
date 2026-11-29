@@ -1,0 +1,33 @@
+---
+# User=0:0: Quantum runs as the container's root, which is filebrowser_user on the host, so it owns the config,
+# database and cache dirs and keeps filebrowser_user's groups (e.g. selfhosted-s3) for the host mounts. The image's
+# own user (uid 1000) would map to a subordinate id that owns nothing and has no groups
+- name: Run the File Browser container
+  ansible.builtin.include_role:
+    name: afmigoo.selfhosted.container
+    apply:
+      tags: [filebrowser, filebrowser_container]
+  vars:
+    container_enable: true
+    container_name: "{{ filebrowser_name }}"
+    container_user: "{{ filebrowser_user }}"
+    container_image: "{{ filebrowser_image }}"
+    container_ports: ["127.0.0.1:{{ filebrowser_port }}:80/tcp"]
+    container_volumes:
+      - "{{ _filebrowser_home }}/config:/config:ro"
+      - "{{ _filebrowser_home }}/database:/database"
+      - "{{ _filebrowser_home }}/cache:/cache"
+    container_host_mounts: "{{ _filebrowser_container_mounts }}"
+    # The image points both at /home/filebrowser/data; config.yaml sets the database path too
+    container_env:
+      FILEBROWSER_CONFIG: /config/config.yaml
+      FILEBROWSER_DATABASE_PATH: /database/filebrowser.sqlite
+    # Quantum reads FILEBROWSER_ADMIN_PASSWORD after config.yaml, as auth.adminPassword, and sets the admin account to
+    # it on every start. The container role keeps it in a 0600 env file (podman --env-file, taken literally) and
+    # restarts the service when it changes
+    container_secret_env:
+      FILEBROWSER_ADMIN_PASSWORD: "{{ filebrowser_admin_password }}"
+    container_extra:
+      - User=0:0
+    container_restart: "{{ __filebrowser_config_file is changed }}"
+  tags: [filebrowser, filebrowser_container]

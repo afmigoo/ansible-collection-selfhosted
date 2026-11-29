@@ -1,0 +1,48 @@
+---
+- name: Probe the mounts
+  tags: [s3_mount, s3_mount_verify]
+  vars:
+    # Entries without a state are present
+    __s3_mount_present: >-
+      {{ s3_mount_buckets | rejectattr('state', 'defined') | list
+         + s3_mount_buckets | selectattr('state', 'defined') | selectattr('state', '==', 'present') | list }}
+  block:
+    # A unit that was just (re)started may still be mounting
+    - name: Read the units' state
+      ansible.builtin.systemd_service:
+        name: selfhosted-s3-{{ __s3_mount_bucket.name }}.service
+      register: __s3_mount_units
+      failed_when: false
+      until: (__s3_mount_units.status.ActiveState | default('')) == 'active'
+      retries: 10
+      delay: 3
+      loop: "{{ __s3_mount_present }}"
+      loop_control:
+        loop_var: __s3_mount_bucket
+        label: "{{ __s3_mount_bucket.name }}"
+
+    - name: Probe the mountpoints
+      ansible.builtin.command: mountpoint -q /srv/s3/{{ __s3_mount_bucket.name }}
+      register: __s3_mount_mounted
+      changed_when: false
+      failed_when: false
+      check_mode: false
+      loop: "{{ __s3_mount_present }}"
+      loop_control:
+        loop_var: __s3_mount_bucket
+        label: "{{ __s3_mount_bucket.name }}"
+
+    - name: Assert every bucket's unit is active and mounted
+      ansible.builtin.assert:
+        that:
+          - (__s3_mount_unit.0.status.ActiveState | default('')) == 'active'
+          - __s3_mount_unit.1.rc == 0
+        fail_msg: >-
+          selfhosted-s3-{{ __s3_mount_unit.0.__s3_mount_bucket.name }}.service is
+          '{{ __s3_mount_unit.0.status.ActiveState | default('unknown') }}', /srv/s3/{{ __s3_mount_unit.0.__s3_mount_bucket.name }}
+          mounted: {{ __s3_mount_unit.1.rc == 0 }}. See journalctl -u selfhosted-s3-{{ __s3_mount_unit.0.__s3_mount_bucket.name }}.
+        quiet: true
+      loop: "{{ __s3_mount_units.results | zip(__s3_mount_mounted.results) }}"
+      loop_control:
+        loop_var: __s3_mount_unit
+        label: "{{ __s3_mount_unit.0.__s3_mount_bucket.name }}"

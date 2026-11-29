@@ -1,0 +1,22 @@
+---
+- name: Check the service and its container
+  ansible.builtin.include_role:
+    name: afmigoo.selfhosted.container
+    tasks_from: verification
+    apply:
+      tags: [caddy, caddy_verify]
+  vars:
+    container_name: "{{ caddy_name }}"
+    container_user: "{{ caddy_user }}"
+  tags: [caddy, caddy_verify]
+
+# Caddy is on the host network, so its ports are the host's
+- name: Check Caddy listens on its ports
+  ansible.builtin.wait_for:
+    host: 127.0.0.1
+    port: "{{ __caddy_port }}"
+    timeout: 30
+  loop: [80, "{{ caddy_https_port }}"]
+  loop_control:
+    loop_var: __caddy_port
+  tags: [caddy, caddy_verify]

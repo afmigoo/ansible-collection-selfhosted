@@ -1,0 +1,102 @@
+---
+argument_specs:
+  main:
+    short_description: Run one host service as a systemd system unit
+    description:
+      - Library role for roles that run a service on the host instead of in a container; they include it with
+        include_role and vars. It does nothing unless systemd_service_enable.
+      - Creates systemd_service_user (and a group of the same name, home systemd_service_home) if it doesn't exist
+        yet, refusing to touch an account that already exists under a different home, writes
+        /etc/systemd/system/<name>.service from the caller's raw [Unit] and [Service] lines, enables and starts it,
+        and restarts it when the unit or its secrets change.
+      - Secrets go to /etc/selfhosted/<name>.env (root, 0600); systemd reads it before it drops to User=.
+      - With systemd_service_state absent it stops and disables the unit and removes it and its env file; the user
+        and its home stay.
+    author: afmigoo
+    options:
+      systemd_service_enable:
+        type: bool
+        default: false
+        description: Master gate; the role does nothing unless true.
+      systemd_service_name:
+        type: str
+        required: true
+        description:
+          - Name of the unit (<name>.service) and of its env file; lowercase letters, digits, _ and -.
+          - Also the default suffix of systemd_service_user and systemd_service_home.
+      systemd_service_state:
+        type: str
+        default: present
+        choices: [present, absent]
+        description: present writes, enables and starts the unit; absent stops, disables and removes it and its env file.
+      systemd_service_user:
+        type: str
+        default: selfhosted-{{ systemd_service_name }}
+        description:
+          - System account the service runs as (User=; Group= is a group of the same name, which the role creates).
+            Namespaced by default so it can't collide with a distro account or another service's user.
+          - If the account already exists with a different home, the role fails instead of touching it.
+          - Several units may share one account if they also pass the same systemd_service_home.
+      systemd_service_home:
+        type: str
+        default: /var/lib/selfhosted/{{ systemd_service_name }}
+        description: Home of systemd_service_user, owned by it with mode 0750; its parent is created root:root, 0755.
+      systemd_service_unit:
+        type: list
+        elements: str
+        default: []
+        description:
+          - Raw lines for the [Unit] section (e.g. "After=network-online.target"), after the role's Description=.
+      systemd_service_service:
+        type: list
+        elements: str
+        default: []
+        description:
+          - Raw lines for the [Service] section (e.g. "ExecStart=/usr/bin/foo --serve"), after the role's defaults
+            User=, Group=, Restart=on-failure and RestartSec=5, which a later line overrides.
+          - systemd expands % specifiers and $variables in Exec lines; write %% and $$ for literal ones.
+      systemd_service_secret_env:
+        type: dict
+        default: {}
+        description:
+          - Secret environment variables, written to /etc/selfhosted/<name>.env (root, 0600) with no_log and loaded with
+            EnvironmentFile=. Values are taken literally.
+          - The file is removed when this is empty.
+  user:
+    short_description: Create a systemd service's user
+    description:
+      - Creates systemd_service_user (and a group of the same name, home systemd_service_home) if it doesn't exist
+        yet, refusing to touch an account that already exists under a different home.
+      - main runs this too. Callers run it first (tasks_from user) when the user has to own files before the unit
+        starts, or to share one user between several units.
+    author: afmigoo
+    options:
+      systemd_service_name:
+        type: str
+        required: true
+        description: Default suffix of systemd_service_user and systemd_service_home.
+      systemd_service_user:
+        type: str
+        default: selfhosted-{{ systemd_service_name }}
+        description:
+          - System account to create. If it already exists with a different home, the role fails instead of
+            touching it.
+      systemd_service_home:
+        type: str
+        default: /var/lib/selfhosted/{{ systemd_service_name }}
+        description: Home of systemd_service_user, owned by it with mode 0750; its parent is created root:root, 0755.
+  verification:
+    short_description: Verify a systemd service
+    description:
+      - Checks that the unit is enabled and active as systemd_service_user, and that its secret env file, if any, is
+        owned by root with mode 0600.
+    author: afmigoo
+    options:
+      systemd_service_name:
+        type: str
+        required: true
+        description: Name of the unit (<name>.service).
+      systemd_service_user:
+        type: str
+        default: selfhosted-{{ systemd_service_name }}
+        description: System account the service runs as.

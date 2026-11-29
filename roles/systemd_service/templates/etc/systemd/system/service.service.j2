@@ -1,0 +1,22 @@
+#jinja2: lstrip_blocks: True
+# {{ ansible_managed }}
+[Unit]
+Description={{ systemd_service_name }} (afmigoo.selfhosted)
+{% for line in systemd_service_unit %}
+{{ line }}
+{% endfor %}
+
+[Service]
+User={{ systemd_service_user }}
+Group={{ systemd_service_user }}
+Restart=on-failure
+RestartSec=5
+{% if systemd_service_secret_env | length > 0 %}
+EnvironmentFile={{ _systemd_service_env_path }}
+{% endif %}
+{% for line in systemd_service_service %}
+{{ line }}
+{% endfor %}
+
+[Install]
+WantedBy=multi-user.target

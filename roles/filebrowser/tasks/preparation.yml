@@ -1,0 +1,59 @@
+---
+# Quantum expands $VAR and ${VAR} in every string of its config, so no $ in what the role writes there (paths). The
+# password goes through the environment, so any single line will do
+- name: Check the inputs
+  ansible.builtin.assert:
+    that:
+      - filebrowser_admin_user is match('^[A-Za-z0-9][A-Za-z0-9._@-]{0,63}$')
+      - filebrowser_admin_password is string and filebrowser_admin_password | length >= 12
+      - filebrowser_admin_password is not search('\n')
+      - filebrowser_port | int >= 1 and filebrowser_port | int <= 65535
+    fail_msg: >-
+      filebrowser_admin_user must be letters, digits, ., _, @ and - (got '{{ filebrowser_admin_user }}'),
+      filebrowser_admin_password a single line of at least 12 characters, and filebrowser_port a port number (got {{ filebrowser_port }}).
+    quiet: true
+
+# Each host mount becomes a source, named in URLs and the sidebar
+- name: Check the host mounts
+  ansible.builtin.assert:
+    that:
+      - __filebrowser_mount.path | default('') is match('^/srv/[^:,%$\\s]+$')
+      - __filebrowser_mount.path | default('') is not search('(^|/)\.\.?(/|$)')
+      - >-
+        __filebrowser_mount.name | default(__filebrowser_mount.path | default('') | basename)
+        is match('^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$')
+      - __filebrowser_mount.rules | default([]) is sequence and __filebrowser_mount.rules | default([]) is not string
+    fail_msg: >-
+      Each filebrowser_host_mounts path must be below /srv, without . or .. parts, :, commas, %, $ or spaces (got
+      {{ __filebrowser_mount.path | default('none') }}); its name (default: the last part of path) letters, digits, .,
+      _ and -; and rules a list of Quantum rules.
+    quiet: true
+  loop: "{{ filebrowser_host_mounts }}"
+  loop_control:
+    loop_var: __filebrowser_mount
+    label: "{{ __filebrowser_mount.path | default('') }}"
+
+- name: Set File Browser's paths and sources
+  ansible.builtin.set_fact:
+    _filebrowser_home: /var/lib/selfhosted/{{ filebrowser_name }}
+    # name and rules are this role's; the container role gets the rest
+    _filebrowser_container_mounts: >-
+      {{ filebrowser_host_mounts | map('dict2items') | map('rejectattr', 'key', 'in', ['name', 'rules'])
+         | map('list') | map('items2dict') | list }}
+    # read_only defaults to true in container_host_mounts; the source follows it, so the UI offers no edits there
+    _filebrowser_sources: >-
+      {% set sources = [] %}{% for mount in filebrowser_host_mounts %}{% set _ = sources.append({
+        'path': mount.path,
+        'name': mount.name | default(mount.path | basename),
+        'config': {'readOnly': mount.read_only | default(true) | bool}
+                  | combine({'rules': mount.rules} if mount.rules | default([]) | length > 0 else {})})
+      %}{% endfor %}{{ sources }}
+
+- name: Check the source names are unique
+  ansible.builtin.assert:
+    that:
+      - _filebrowser_sources | map(attribute='name') | unique | length == _filebrowser_sources | length
+    fail_msg: >-
+      Two filebrowser_host_mounts share a source name (set name to tell them apart):
+      {{ _filebrowser_sources | map(attribute='name') | list }}
+    quiet: true

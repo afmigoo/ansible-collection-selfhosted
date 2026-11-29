@@ -1,0 +1,15 @@
+---
+galaxy_info:
+  author: afmigoo
+  description: Mount S3 buckets on the host with rclone, one systemd unit per bucket
+  license: MIT
+  min_ansible_version: "2.17"
+  platforms:
+    - name: Debian
+      versions:
+        - trixie
+    - name: Ubuntu
+      versions:
+        - noble
+        - resolute
+dependencies: []

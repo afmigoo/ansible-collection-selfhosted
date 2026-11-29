@@ -1,0 +1,47 @@
+---
+- name: Install rclone and FUSE 3
+  ansible.builtin.apt:
+    name: [rclone, fuse3]
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+
+# rclone runs as the mount user, and --allow-other lets the containers' users (and root) into its mounts
+- name: Allow FUSE mounts other users can access
+  ansible.builtin.lineinfile:
+    path: /etc/fuse.conf
+    regexp: '^#?\s*user_allow_other\s*$'
+    line: user_allow_other
+    create: true
+    owner: root
+    group: root
+    mode: "0644"
+
+# Ubuntu 26.04 confines fusermount3 with an AppArmor profile that only allows mounts under home, /mnt, /media, /tmp
+# and /run/user; its local/ include is the place to allow more
+- name: Look for an AppArmor profile for fusermount3
+  ansible.builtin.stat:
+    path: /etc/apparmor.d/fusermount3
+  register: __s3_mount_apparmor
+
+- name: Allow fusermount3 to mount and unmount under the mount root
+  ansible.builtin.blockinfile:
+    path: /etc/apparmor.d/local/fusermount3
+    marker: "# {mark} afmigoo.selfhosted.s3_mount"
+    block: |
+      mount fstype=@{fuse_types} options=(nosuid,nodev) options in (ro,rw,noatime,dirsync,nodiratime,noexec,sync) -> {{ _s3_mount_root }}/*/,
+      umount {{ _s3_mount_root }}/*/,
+    create: true
+    owner: root
+    group: root
+    mode: "0644"
+  register: __s3_mount_apparmor_local
+  when: __s3_mount_apparmor.stat.exists
+
+# Not a handler: the units start later in this run and need it in force
+- name: Reload the fusermount3 profile
+  ansible.builtin.command: apparmor_parser --replace --write-cache /etc/apparmor.d/fusermount3
+  changed_when: true
+  when:
+    - __s3_mount_apparmor_local is changed  # noqa: no-handler
+    - not ansible_check_mode

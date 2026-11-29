@@ -1,0 +1,18 @@
+---
+# A container that isn't running (yet) reads the new Caddyfile when it starts. The container role flushes handlers
+# before it starts the service, so on the first run this finds no container
+- name: Reload Caddy
+  ansible.builtin.shell:
+    cmd: |
+      set -eu
+      running=$(podman container inspect --format '{{ '{{' }}.State.Running{{ '}}' }}' {{ caddy_name }} 2>/dev/null || true)
+      if [ "$running" = true ]; then
+        podman exec {{ caddy_name }} caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile --address unix//config/admin.sock
+        echo reloaded
+      fi
+  become: true
+  become_user: "{{ caddy_user }}"
+  environment:
+    XDG_RUNTIME_DIR: /run/user/{{ _caddy_uid }}
+  register: __caddy_reload
+  changed_when: "'reloaded' in __caddy_reload.stdout"

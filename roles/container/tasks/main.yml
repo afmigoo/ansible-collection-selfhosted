@@ -18,6 +18,10 @@
     - name: Image, unit and service
       when: _container_uid | length > 0
       block:
+        - name: Host mounts
+          ansible.builtin.import_tasks: _main/host_mounts.yml
+          tags: [container, container_host_mounts]
+
         - name: Image
           ansible.builtin.import_tasks: _main/image.yml
           tags: [container, container_image]

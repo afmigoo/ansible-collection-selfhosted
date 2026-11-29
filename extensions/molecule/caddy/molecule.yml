@@ -1,0 +1,22 @@
+---
+# Tests the caddy role alone: converge and verify run it with roles/caddy/vars/test.yml (vars_from: test), two sites
+# with certificates from Caddy's internal CA in front of a busybox httpd that prepare.yml runs on 127.0.0.1:8081.
+# prepare.yml also installs podman and ufw and lowers net.ipv4.ip_unprivileged_port_start to 80, which the role
+# checks but never sets. check runs converge in check mode first, then converge, idempotence and its verification
+# entry point. verify.yml also requests both sites over HTTP and HTTPS, checks a changed Caddyfile is reloaded without
+# a restart and an invalid one never installed, and that the role refuses a host where the sysctl is too high or
+# ufw blocks its ports.
+provisioner:
+  name: ansible
+scenario:
+  test_sequence:
+    - dependency
+    - destroy
+    - syntax
+    - create
+    - prepare
+    - check
+    - converge
+    - idempotence
+    - verify
+    - destroy

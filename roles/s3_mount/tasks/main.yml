@@ -1,0 +1,48 @@
+---
+- name: S3 mounts
+  when: s3_mount_enable | bool
+  block:
+    - name: Preparation
+      ansible.builtin.import_tasks: preparation.yml
+      tags: [s3_mount, always]
+
+    - name: Packages and FUSE
+      ansible.builtin.import_tasks: _main/packages.yml
+      tags: [s3_mount, s3_mount_packages]
+
+    - name: Create the mount user
+      ansible.builtin.include_role:
+        name: afmigoo.selfhosted.systemd_service
+        tasks_from: user
+        apply:
+          tags: [s3_mount, s3_mount_user]
+      vars:
+        systemd_service_name: s3
+        systemd_service_user: "{{ _s3_mount_user }}"
+        systemd_service_home: "{{ _s3_mount_home }}"
+      tags: [s3_mount, s3_mount_user]
+
+    - name: Look up the mount user
+      ansible.builtin.getent:
+        database: passwd
+        key: "{{ _s3_mount_user }}"
+        fail_key: false
+      tags: [s3_mount, s3_mount_user, s3_mount_units]
+
+    # Empty in check mode when the user is new; there is nothing to own the directories then
+    - name: Remember the mount user's ids
+      ansible.builtin.set_fact:
+        _s3_mount_uid: "{{ (ansible_facts.getent_passwd | default({}))[_s3_mount_user][1] | default('', true) }}"
+        _s3_mount_gid: "{{ (ansible_facts.getent_passwd | default({}))[_s3_mount_user][2] | default('', true) }}"
+      tags: [s3_mount, s3_mount_user, s3_mount_units]
+
+    - name: Directories and units
+      when: _s3_mount_uid | length > 0
+      block:
+        - name: Directories
+          ansible.builtin.import_tasks: _main/directories.yml
+          tags: [s3_mount, s3_mount_units]
+
+        - name: Units
+          ansible.builtin.import_tasks: _main/units.yml
+          tags: [s3_mount, s3_mount_units]

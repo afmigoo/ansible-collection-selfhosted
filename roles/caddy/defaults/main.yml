@@ -1,0 +1,28 @@
+---
+# Master gate, the role does nothing unless enabled
+caddy_enable: false
+
+# Container and unit name; certificates and state live in /var/lib/selfhosted/<name>, owned by caddy_user
+caddy_name: caddy
+
+# System account that owns the container, passed to the container role as container_user
+caddy_user: selfhosted-{{ caddy_name }}
+
+# Pinned; bump it yourself
+caddy_image: docker.io/library/caddy:2.11.9
+
+# caddy_acme_email has no default: it is required, the account email for ACME (Let's Encrypt, ZeroSSL)
+
+# HTTPS port of site addresses without one of their own; the role writes it into each address, so HTTP->HTTPS
+# redirects keep it. HTTP stays on 80. Both need net.ipv4.ip_unprivileged_port_start at or below them, which the role
+# checks but never sets
+caddy_https_port: 443
+
+# One site block per entry:
+#   address: the site address(es), e.g. "files.example.com" or "files.example.com:9443, www.example.com"
+#   upstream: where to reverse_proxy to, TCP on 127.0.0.1, e.g. "127.0.0.1:8080"
+#   extra: raw directives for the site block, one list item each (default [])
+caddy_sites: []
+
+# Raw lines for the Caddyfile's global options block, e.g. ["local_certs"]
+caddy_global_extra: []

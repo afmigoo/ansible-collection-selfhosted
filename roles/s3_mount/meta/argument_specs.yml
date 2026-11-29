@@ -1,0 +1,99 @@
+---
+argument_specs:
+  main:
+    short_description: Mount S3 buckets on the host with rclone
+    description:
+      - Installs the distro's rclone and fuse3, sets user_allow_other in /etc/fuse.conf and mounts each entry of
+        s3_mount_buckets at /srv/s3/<name> with rclone mount (full VFS cache in /var/cache/selfhosted-s3/<name>),
+        as the system unit selfhosted-s3-<name>.service run with afmigoo.selfhosted.systemd_service.
+      - Every mount runs as the system account and group selfhosted-s3 (home /var/lib/selfhosted/s3). Files show as
+        owned by it with mode 0664 (directories 0775), so members of the group may write and other users read;
+        containers get in with afmigoo.selfhosted.container's container_host_mounts and group selfhosted-s3.
+      - The directory under each mount is selfhosted-s3's with mode 0700, so nothing lands on the local disk while
+        the bucket isn't mounted.
+      - Credentials live only in the unit's root-only env file, as rclone RCLONE_CONFIG_S3_* variables. The bucket
+        must already exist (no_check_bucket).
+    author: afmigoo
+    options:
+      s3_mount_enable:
+        type: bool
+        default: false
+        description: Master gate; the role does nothing unless true.
+      s3_mount_buckets:
+        type: list
+        elements: dict
+        default: []
+        description: The buckets to mount, one unit each.
+        options:
+          name:
+            type: str
+            required: true
+            description:
+              - Names the mountpoint /srv/s3/<name>, the unit selfhosted-s3-<name>.service, its env file and cache.
+                Lowercase letters, digits, _ and -, up to 32 characters.
+          state:
+            type: str
+            default: present
+            choices: [present, absent]
+            description:
+              - absent stops and disables the unit and removes it, its env file and its cache (uploads still pending in
+                the cache are lost); the empty mountpoint stays. An absent entry needs only name.
+          bucket:
+            type: str
+            description: Bucket name. Required unless state is absent.
+          prefix:
+            type: str
+            default: ""
+            description: Mount only this path inside the bucket (no quotes, backslashes, %, $ or spaces).
+          provider:
+            type: str
+            default: Other
+            description: rclone's S3 provider, e.g. Other, Cloudflare (R2), Minio, AWS.
+          endpoint:
+            type: str
+            description:
+              - S3 endpoint URL, e.g. https://<account id>.r2.cloudflarestorage.com. Required unless state is absent.
+          region:
+            type: str
+            default: us-east-1
+            description: Region to sign requests for; R2 accepts us-east-1 (or auto).
+          access_key_id:
+            type: str
+            description: Access key id. Required unless state is absent.
+          secret_access_key:
+            type: str
+            description: Secret access key (keep it in vault). Required unless state is absent.
+          cache_max_size:
+            type: str
+            description:
+              - Upper limit of the VFS cache on local disk, as an rclone size (e.g. 10G). Required unless state is
+                absent; files still open or waiting to upload can take it over the limit.
+          read_only:
+            type: bool
+            default: false
+            description: Mount the whole bucket read-only (rclone --read-only).
+          rclone_args:
+            type: dict
+            default: {}
+            description:
+              - "rclone mount options, combined over the role's defaults C({vfs_cache_max_age: 24h, dir_cache_time:
+                1m}) and appended to the unit's ExecStart. A key is the option without its leading -- (underscores
+                become dashes); a value renders as C(--key=value), C(true) as a bare flag, and C(false) or null leaves
+                the option out, which also drops a default. E.g. C({dir_cache_time: 5m, vfs_write_back: 30s,
+                vfs_fast_fingerprint: true, vfs_cache_max_age: false}). Values are quoted for systemd, so they may
+                hold spaces, but no quotes, backslashes or newlines."
+              - The role renders its design flags itself (C(--vfs-cache-mode full), C(--allow-other),
+                C(--default-permissions), C(--uid), C(--gid), C(--umask 002), C(--cache-dir), C(--vfs-cache-max-size),
+                C(--read-only)) and doesn't stop you from repeating one here; the later one wins, and the mount may
+                then break the permissions or cache layout described above.
+  verification:
+    short_description: Verify the S3 mounts
+    description:
+      - Checks that the unit of every present entry of s3_mount_buckets is active and its /srv/s3/<name> mounted.
+    author: afmigoo
+    options:
+      s3_mount_buckets:
+        type: list
+        elements: dict
+        default: []
+        description: The buckets to check; only name and state are used.

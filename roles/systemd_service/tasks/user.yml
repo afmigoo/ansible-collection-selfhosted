@@ -1,0 +1,69 @@
+---
+# main checks this too; repeated for callers of this entry point alone
+- name: Check systemd_service_user
+  ansible.builtin.assert:
+    that:
+      - systemd_service_user is match('^[a-z_][a-z0-9_-]{0,31}$')
+      - systemd_service_home is match('^/.+[^/]$')
+    fail_msg: >-
+      systemd_service_user must be a valid user name (lowercase, up to 32 characters) and systemd_service_home an
+      absolute path. Got '{{ systemd_service_user }}' and '{{ systemd_service_home }}'.
+    quiet: true
+
+- name: Create the parent of the service user's home
+  ansible.builtin.file:
+    path: "{{ systemd_service_home | dirname }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+# Read-only: safe before the guard below, and in check mode
+- name: Look up systemd_service_user before touching it
+  ansible.builtin.getent:
+    database: passwd
+    key: "{{ systemd_service_user }}"
+    fail_key: false
+
+# getent with fail_key: false sets the key to None (not undefined) when it's missing
+- name: Remember whether systemd_service_user already exists
+  ansible.builtin.set_fact:
+    _systemd_service_foreign: "{{ (ansible_facts.getent_passwd | default({}))[systemd_service_user] | default(none, true) }}"
+
+# Never usermod an account this role didn't create itself
+- name: Guard against a foreign account
+  ansible.builtin.assert:
+    that:
+      - _systemd_service_foreign is none or _systemd_service_foreign[4] == systemd_service_home
+    # fail_msg is rendered even when the assert passes, so this can't index _systemd_service_foreign unconditionally
+    fail_msg: >-
+      {{ systemd_service_user }} already exists with home
+      '{{ _systemd_service_foreign[4] if _systemd_service_foreign is not none else '' }}', not {{ systemd_service_home }}.
+      It's probably a package's or another service's account; choose another systemd_service_user.
+    quiet: true
+
+- name: Create the service group
+  ansible.builtin.group:
+    name: "{{ systemd_service_user }}"
+    system: true
+
+- name: Create the service user
+  ansible.builtin.user:
+    name: "{{ systemd_service_user }}"
+    comment: "{{ systemd_service_user }} (afmigoo.selfhosted)"
+    group: "{{ systemd_service_user }}"
+    system: true
+    home: "{{ systemd_service_home }}"
+    create_home: true
+    shell: /usr/sbin/nologin
+  register: __systemd_service_user
+
+# In check mode a new user doesn't exist yet to own it
+- name: Restrict the service user's home
+  ansible.builtin.file:
+    path: "{{ systemd_service_home }}"
+    state: directory
+    owner: "{{ systemd_service_user }}"
+    group: "{{ systemd_service_user }}"
+    mode: "0750"
+  when: not (ansible_check_mode and __systemd_service_user is changed)

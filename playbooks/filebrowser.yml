@@ -1,0 +1,13 @@
+---
+# FileBrowser Quantum on 127.0.0.1:8080, for a reverse proxy on the same host (e.g. the caddy playbook). Needs podman
+# >= 4.4 on the host already (e.g. from afmigoo.provision.podman), and filebrowser_admin_password (vault) and
+# filebrowser_host_mounts (e.g. buckets from the s3_mount playbook) in the inventory:
+# ansible-playbook afmigoo.selfhosted.filebrowser
+- name: File Browser
+  hosts: "{{ selfhosted_hosts | default('all') }}"
+  gather_facts: false
+  become: true
+  vars:
+    filebrowser_enable: true
+  roles:
+    - role: afmigoo.selfhosted.filebrowser

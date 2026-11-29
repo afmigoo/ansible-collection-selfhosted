@@ -1,0 +1,103 @@
+---
+# Addresses and extra lines go into the Caddyfile as they are; braces or a newline in an address would open or end
+# blocks of their own
+- name: Check the inputs
+  ansible.builtin.assert:
+    that:
+      - caddy_acme_email is match('^[^@\\s]+@[^@\\s]+$')
+      - caddy_https_port | int >= 1 and caddy_https_port | int <= 65535
+      - caddy_https_port | int != 80
+    fail_msg: >-
+      caddy_acme_email must be an email address (got '{{ caddy_acme_email }}'), and caddy_https_port a port number other
+      than 80, which is Caddy's HTTP port (got {{ caddy_https_port }}).
+    quiet: true
+
+- name: Check the sites
+  ansible.builtin.assert:
+    that:
+      - __caddy_site.address | default('') is match('^[^{}\\s][^{}\\n]*$')
+      - __caddy_site.upstream | default('') is match('^127\\.0\\.0\\.1:[0-9]{1,5}$')
+      - __caddy_site.extra | default([]) is sequence and __caddy_site.extra | default([]) is not string
+    fail_msg: >-
+      Each caddy_sites entry needs an address without braces or line breaks, an upstream 127.0.0.1:<port> (TCP on
+      the host's loopback; Caddy runs on the host network) and an optional list of extra lines. Got {{ __caddy_site }}.
+    quiet: true
+  loop: "{{ caddy_sites }}"
+  loop_control:
+    loop_var: __caddy_site
+    label: "{{ __caddy_site.address | default('') }}"
+
+# Caddy leaves the port out of its HTTP->HTTPS redirect unless the site address names it (even with its https_port
+# option set), so every HTTPS address gets one: caddy_https_port unless it has its own. http:// addresses and those
+# with a port stay as they are. Caddy omits 443 from redirects itself
+- name: Give every HTTPS site address a port
+  ansible.builtin.set_fact:
+    _caddy_sites: >-
+      {% set sites = [] %}{% for site in caddy_sites %}{% set addresses = [] %}{% for address in
+      site.address | regex_findall('[^,\\s]+') %}{% set scheme = address | regex_search('^[A-Za-z][A-Za-z0-9+.-]*://')
+      | default('', true) %}{% set rest = address[scheme | length:] %}{% set hostport = rest | regex_replace('/.*$', '')
+      %}{% if hostport is search(':[0-9]+$') or scheme | lower == 'http://' %}{% set _ = addresses.append(address) %}{%
+      else %}{% set _ = addresses.append(scheme ~ hostport ~ ':' ~ caddy_https_port ~ rest[hostport | length:]) %}{%
+      endif %}{% endfor %}{% set _ = sites.append({'extra': []} | combine(site, {'address': addresses | join(', ')}))
+      %}{% endfor %}{{ sites }}
+
+# HTTP on 80, HTTPS on caddy_https_port, and every port the site addresses name
+- name: Collect the ports Caddy binds
+  ansible.builtin.set_fact:
+    _caddy_ports: >-
+      {% set ports = [80, caddy_https_port | int] %}{% for site in _caddy_sites %}{% for address in
+      site.address | regex_findall('[^,\\s]+') %}{% set hostport = address | regex_replace('^[A-Za-z][A-Za-z0-9+.-]*://', '')
+      | regex_replace('/.*$', '') %}{% if hostport is search(':[0-9]+$') %}{% set _ = ports.append(hostport.split(':')
+      | last | int) %}{% endif %}{% endfor %}{% endfor %}{{ ports | unique | sort }}
+
+# Rootless Caddy shares the host's network namespace, where only this sysctl lets an unprivileged user bind low ports
+- name: Read net.ipv4.ip_unprivileged_port_start
+  ansible.builtin.slurp:
+    src: /proc/sys/net/ipv4/ip_unprivileged_port_start
+  register: __caddy_port_start
+
+- name: Check that Caddy may bind its ports
+  ansible.builtin.assert:
+    that:
+      - __caddy_port_start.content | b64decode | trim | int <= _caddy_ports | min
+    fail_msg: >-
+      net.ipv4.ip_unprivileged_port_start is {{ __caddy_port_start.content | b64decode | trim }}, above {{ _caddy_ports
+      | min }}, the lowest port Caddy binds ({{ _caddy_ports | join(', ') }}), so rootless Caddy can't bind it. This role
+      never changes it: set it to {{ _caddy_ports | min }} or lower, e.g. with afmigoo.provision.harden's
+      harden_os_sysctl_overwrite: {net.ipv4.ip_unprivileged_port_start: {{ _caddy_ports | min }}}.
+    quiet: true
+
+# Read-only, so it also runs in check mode. Fails quietly where ufw isn't installed
+- name: Read the ufw status
+  ansible.builtin.command: ufw status
+  register: __caddy_ufw
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+# `ufw status` starts each rule with its port(s) and protocol ("80/tcp", "80,443/tcp", "8000:8100/tcp", or "80" for
+# any protocol), then the action; IPv6 rules have "(v6)" in between and are left out
+- name: Find Caddy's ports ufw doesn't allow
+  ansible.builtin.set_fact:
+    _caddy_ufw_missing: >-
+      {% set allowed = [] %}{% for line in __caddy_ufw.stdout_lines | default([]) %}{% set fields = line.split() %}{% if
+      fields | length > 1 and fields[1] == 'ALLOW' %}{% set spec = fields[0].split('/') %}{% if spec | length == 1 or
+      spec[1] == 'tcp' %}{% for part in spec[0].split(',') %}{% set bounds = part.split(':') %}{% if bounds | first is
+      match('^[0-9]+$') and bounds | last is match('^[0-9]+$') %}{% for port in _caddy_ports %}{% if port >= bounds | first
+      | int and port <= bounds | last | int %}{% set _ = allowed.append(port) %}{% endif %}{% endfor %}{% endif %}{% endfor
+      %}{% endif %}{% endif %}{% endfor %}{{ _caddy_ports | difference(allowed) | sort }}
+
+- name: Check that ufw allows Caddy's ports
+  ansible.builtin.assert:
+    that:
+      - "__caddy_ufw.rc != 0 or 'Status: active' not in __caddy_ufw.stdout or _caddy_ufw_missing | length == 0"
+    fail_msg: >-
+      ufw is active and doesn't allow {{ _caddy_ufw_missing | map('string') | map('regex_replace', '$', '/tcp') | join(', ') }},
+      which Caddy binds. This role never changes the firewall: allow them, e.g. with afmigoo.provision.harden's
+      harden_ufw_allowed_ports: [{% for port in _caddy_ufw_missing %}{port: {{ port }}}{{ ', ' if not loop.last else '' }}{% endfor %}]
+      (ssh stays open through harden_ufw_ssh_port).
+    quiet: true
+
+- name: Set Caddy's paths
+  ansible.builtin.set_fact:
+    _caddy_home: /var/lib/selfhosted/{{ caddy_name }}

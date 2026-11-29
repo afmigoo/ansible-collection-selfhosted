@@ -1,0 +1,218 @@
+---
+- name: Verify
+  hosts: all
+  gather_facts: false
+  become: true
+  vars:
+    # Caddy's internal CA (local_certs in roles/caddy/vars/test.yml)
+    __caddy_ca: /var/lib/selfhosted/caddy/data/caddy/pki/authorities/local/root.crt
+    # roles/caddy/vars/test.yml's sites, plus a header on the first one, for the reload checks
+    __caddy_sites_reloaded:
+      - address: molecule.test
+        upstream: 127.0.0.1:8081
+        extra: [header X-Molecule reloaded]
+      - address: other.test:9443
+        upstream: 127.0.0.1:8081
+        extra: [header X-Site other]
+      - address: plain.test:443
+        upstream: 127.0.0.1:8081
+  tasks:
+    - name: Verify the caddy role with its test vars
+      ansible.builtin.import_role:
+        name: afmigoo.selfhosted.caddy
+        tasks_from: verification
+        vars_from: test
+
+    # molecule.test has no port of its own and caddy_https_port is 8443, which the redirect must keep
+    - name: Request the sites over HTTP
+      ansible.builtin.uri:
+        url: "{{ __caddy_url }}"
+        follow_redirects: none
+        status_code: [308]
+      register: __caddy_http
+      loop: [http://molecule.test/x, http://plain.test/x]
+      loop_control:
+        loop_var: __caddy_url
+
+    # The first certificates may still be on their way from the internal CA
+    - name: Request both sites over HTTPS
+      ansible.builtin.uri:
+        url: "{{ __caddy_url }}"
+        ca_path: "{{ __caddy_ca }}"
+        return_content: true
+      register: __caddy_https
+      until: __caddy_https.status == 200
+      retries: 10
+      delay: 3
+      loop: [https://molecule.test:8443/, https://other.test:9443/, https://plain.test/]
+      loop_control:
+        loop_var: __caddy_url
+
+    - name: Check HTTP redirects to the HTTPS port and every site reaches the backend
+      ansible.builtin.assert:
+        that:
+          - __caddy_http.results | map(attribute='location') | list == ['https://molecule.test:8443/x', 'https://plain.test/x']
+          - __caddy_https.results | map(attribute='content') | list == ['backend-ok', 'backend-ok', 'backend-ok']
+          - __caddy_https.results[1].x_site | default('') == 'other'
+        fail_msg: >-
+          HTTP redirects to {{ __caddy_http.results | map(attribute='location') | list }}; HTTPS returned
+          {{ __caddy_https.results | map(attribute='content') | list }}, other.test's X-Site:
+          '{{ __caddy_https.results[1].x_site | default('') }}'.
+        quiet: true
+
+    # A changed Caddyfile must reach Caddy by a reload, without restarting the container
+    - name: Read the container's start time
+      ansible.builtin.command: podman container inspect --format {{ '{{' }}.State.StartedAt{{ '}}' }} caddy
+      become: true
+      become_user: selfhosted-caddy
+      environment: &caddy_user_env
+        XDG_RUNTIME_DIR: /run/user/{{ ansible_facts.getent_passwd['selfhosted-caddy'][1] }}
+      register: __caddy_started_before
+      changed_when: false
+
+    - name: Change the Caddyfile
+      ansible.builtin.include_role:
+        name: afmigoo.selfhosted.caddy
+        vars_from: test
+      vars:
+        caddy_sites: "{{ __caddy_sites_reloaded }}"
+
+    - name: Request the changed site
+      ansible.builtin.uri:
+        url: https://molecule.test:8443/
+        ca_path: "{{ __caddy_ca }}"
+      register: __caddy_reloaded
+      until: __caddy_reloaded.x_molecule | default('') == 'reloaded'
+      retries: 10
+      delay: 2
+
+    - name: Read the container's start time again
+      ansible.builtin.command: podman container inspect --format {{ '{{' }}.State.StartedAt{{ '}}' }} caddy
+      become: true
+      become_user: selfhosted-caddy
+      environment: *caddy_user_env
+      register: __caddy_started_after
+      changed_when: false
+
+    - name: Check the change is live and the container wasn't restarted
+      ansible.builtin.assert:
+        that:
+          - __caddy_reloaded.x_molecule | default('') == 'reloaded'
+          - __caddy_started_after.stdout == __caddy_started_before.stdout
+        fail_msg: >-
+          X-Molecule: '{{ __caddy_reloaded.x_molecule | default('') }}'; started at {{ __caddy_started_before.stdout }},
+          now {{ __caddy_started_after.stdout }}.
+        quiet: true
+
+    # A Caddyfile that caddy validate refuses must never replace the one in use
+    - name: Read the Caddyfile in use
+      ansible.builtin.slurp:
+        src: /var/lib/selfhosted/caddy/etc/Caddyfile
+      register: __caddy_file_before
+
+    - name: Check an invalid Caddyfile is refused
+      block:
+        - name: Run the role with an unknown directive
+          ansible.builtin.include_role:
+            name: afmigoo.selfhosted.caddy
+            vars_from: test
+          vars:
+            caddy_sites:
+              - {address: molecule.test, upstream: 127.0.0.1:8081, extra: [molecule_bogus_directive]}
+
+        - name: Fail because validation did not stop the role
+          ansible.builtin.fail:
+            msg: The role installed a Caddyfile with an unknown directive.
+      rescue:
+        - name: Check the role failed on validation
+          ansible.builtin.assert:
+            that:
+              - "'failed to validate' in ansible_failed_result.msg"
+            fail_msg: "Unexpected failure, not validation: {{ ansible_failed_result.msg | default(ansible_failed_result) }}"
+            quiet: true
+
+    - name: Read the Caddyfile again
+      ansible.builtin.slurp:
+        src: /var/lib/selfhosted/caddy/etc/Caddyfile
+      register: __caddy_file_after
+
+    - name: Check the Caddyfile in use is unchanged
+      ansible.builtin.assert:
+        that:
+          - __caddy_file_after.content == __caddy_file_before.content
+        fail_msg: "The invalid Caddyfile replaced the one in use: {{ __caddy_file_after.content | b64decode }}"
+        quiet: true
+
+    # The role checks the sysctl and the firewall but never changes them
+    - name: Check the role refuses a too high net.ipv4.ip_unprivileged_port_start
+      block:
+        - name: Raise the sysctl
+          ansible.builtin.command: sysctl -w net.ipv4.ip_unprivileged_port_start=1024
+          changed_when: true
+
+        - name: Run the role
+          ansible.builtin.include_role:
+            name: afmigoo.selfhosted.caddy
+            vars_from: test
+          vars:
+            caddy_sites: "{{ __caddy_sites_reloaded }}"
+
+        - name: Fail because the check did not stop the role
+          ansible.builtin.fail:
+            msg: The role ran although net.ipv4.ip_unprivileged_port_start is 1024.
+      rescue:
+        - name: Check the role failed with the sysctl check's message
+          ansible.builtin.assert:
+            that:
+              - "'ip_unprivileged_port_start is 1024' in ansible_failed_result.msg"
+              - "'harden_os_sysctl_overwrite' in ansible_failed_result.msg"
+            fail_msg: "Unexpected failure, not the sysctl check: {{ ansible_failed_result.msg | default(ansible_failed_result) }}"
+            quiet: true
+      always:
+        - name: Lower the sysctl again
+          ansible.builtin.command: sysctl -w net.ipv4.ip_unprivileged_port_start=80
+          changed_when: true
+
+    - name: Check the role refuses a host whose active ufw blocks its ports
+      block:
+        # ssh first, or turning ufw on would cut off Ansible
+        - name: Turn ufw on with only ssh allowed
+          ansible.builtin.shell:
+            cmd: ufw allow 22/tcp && ufw --force enable
+          changed_when: true
+
+        - name: Run the role
+          ansible.builtin.include_role:
+            name: afmigoo.selfhosted.caddy
+            vars_from: test
+          vars:
+            caddy_sites: "{{ __caddy_sites_reloaded }}"
+
+        - name: Fail because the check did not stop the role
+          ansible.builtin.fail:
+            msg: The role ran although ufw blocks its ports.
+      rescue:
+        - name: Check the role failed with the ufw check's message
+          ansible.builtin.assert:
+            that:
+              - "'80/tcp, 443/tcp, 8443/tcp, 9443/tcp' in ansible_failed_result.msg"
+              - "'harden_ufw_allowed_ports' in ansible_failed_result.msg"
+            fail_msg: "Unexpected failure, not the ufw check: {{ ansible_failed_result.msg | default(ansible_failed_result) }}"
+            quiet: true
+
+        # One rule with a list and one with a range, the forms the check has to read
+        - name: Allow Caddy's ports
+          ansible.builtin.shell:
+            cmd: ufw allow 80,443,8443/tcp && ufw allow 9400:9500/tcp
+          changed_when: true
+
+        - name: Run the role with the ports allowed
+          ansible.builtin.include_role:
+            name: afmigoo.selfhosted.caddy
+            vars_from: test
+          vars:
+            caddy_sites: "{{ __caddy_sites_reloaded }}"
+      always:
+        - name: Turn ufw off and drop its rules
+          ansible.builtin.command: ufw --force reset
+          changed_when: true

@@ -1,0 +1,21 @@
+---
+# Network=host: Caddy binds the host's ports itself, sees clients' real addresses and reaches the upstreams on the
+# host's 127.0.0.1. It runs as the container's root, which is caddy_user on the host. A changed Caddyfile reloads
+# Caddy (handler) rather than restarting it
+- name: Run the Caddy container
+  ansible.builtin.include_role:
+    name: afmigoo.selfhosted.container
+    apply:
+      tags: [caddy, caddy_container]
+  vars:
+    container_enable: true
+    container_name: "{{ caddy_name }}"
+    container_user: "{{ caddy_user }}"
+    container_image: "{{ caddy_image }}"
+    container_volumes:
+      - "{{ _caddy_home }}/etc:/etc/caddy:ro"
+      - "{{ _caddy_home }}/data:/data"
+      - "{{ _caddy_home }}/config:/config"
+    container_extra:
+      - Network=host
+  tags: [caddy, caddy_container]

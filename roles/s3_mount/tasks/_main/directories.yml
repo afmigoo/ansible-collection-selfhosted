@@ -1,0 +1,54 @@
+---
+- name: Create the mount root
+  ansible.builtin.file:
+    path: "{{ _s3_mount_root }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Create the cache root
+  ansible.builtin.file:
+    path: "{{ _s3_mount_cache_root }}"
+    state: directory
+    owner: "{{ _s3_mount_user }}"
+    group: "{{ _s3_mount_user }}"
+    mode: "0700"
+
+# Read-only, so it also runs in check mode
+- name: Probe which buckets are mounted
+  ansible.builtin.command: mountpoint -q {{ _s3_mount_root }}/{{ __s3_mount_bucket.name }}
+  register: __s3_mount_mounted
+  changed_when: false
+  failed_when: false
+  check_mode: false
+  loop: "{{ _s3_mount_buckets | selectattr('state', '==', 'present') }}"
+  loop_control:
+    loop_var: __s3_mount_bucket
+    label: "{{ __s3_mount_bucket.name }}"
+
+# fusermount3 needs the mount user to be able to write here; nobody else may, so nothing lands on the local disk
+# while the bucket isn't mounted. A mounted one is left alone: these settings would land on the bucket's root
+- name: Create the mountpoints
+  ansible.builtin.file:
+    path: "{{ _s3_mount_root }}/{{ __s3_mount_probe.__s3_mount_bucket.name }}"
+    state: directory
+    owner: "{{ _s3_mount_user }}"
+    group: "{{ _s3_mount_user }}"
+    mode: "0700"
+  loop: "{{ __s3_mount_mounted.results | rejectattr('rc', '==', 0) }}"
+  loop_control:
+    loop_var: __s3_mount_probe
+    label: "{{ __s3_mount_probe.__s3_mount_bucket.name }}"
+
+- name: Create the caches
+  ansible.builtin.file:
+    path: "{{ _s3_mount_cache_root }}/{{ __s3_mount_bucket.name }}"
+    state: directory
+    owner: "{{ _s3_mount_user }}"
+    group: "{{ _s3_mount_user }}"
+    mode: "0700"
+  loop: "{{ _s3_mount_buckets | selectattr('state', '==', 'present') }}"
+  loop_control:
+    loop_var: __s3_mount_bucket
+    label: "{{ __s3_mount_bucket.name }}"

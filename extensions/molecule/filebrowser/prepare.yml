@@ -1,0 +1,24 @@
+---
+# The s3_mount scenario's Garage server, then its bucket mounted with the s3_mount role and its test vars (data, and
+# data-ro for the ro/ prefix), so Quantum browses real S3 mounts
+- name: Garage
+  ansible.builtin.import_playbook: ../s3_mount/prepare.yml
+
+- name: Prepare
+  hosts: all
+  gather_facts: false
+  become: true
+  tasks:
+    # What afmigoo.provision.podman installs: uidmap for rootless podman, and acl because Molecule
+    # logs in as vagrant, not root, so Ansible needs setfacl to become the service user
+    - name: Install podman
+      ansible.builtin.apt:
+        name: [podman, uidmap, acl]
+        state: present
+        update_cache: true
+        cache_valid_time: 3600
+
+    - name: Mount the bucket
+      ansible.builtin.import_role:
+        name: afmigoo.selfhosted.s3_mount
+        vars_from: test

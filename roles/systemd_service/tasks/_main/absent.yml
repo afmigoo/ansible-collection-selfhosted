@@ -1,0 +1,24 @@
+---
+# Read-only, so it also runs in check mode
+- name: Look for the unit
+  ansible.builtin.stat:
+    path: "{{ _systemd_service_unit_path }}"
+  register: __systemd_service_unit_file
+
+- name: Stop and disable the service
+  ansible.builtin.systemd_service:
+    name: "{{ systemd_service_name }}.service"
+    state: stopped
+    enabled: false
+  when: __systemd_service_unit_file.stat.exists
+
+- name: Remove the unit and its secret environment file
+  ansible.builtin.file:
+    path: "{{ __systemd_service_path }}"
+    state: absent
+  loop:
+    - "{{ _systemd_service_unit_path }}"
+    - "{{ _systemd_service_env_path }}"
+  loop_control:
+    loop_var: __systemd_service_path
+  notify: Reload systemd for the service unit
