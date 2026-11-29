@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Depends on `afmigoo.provision` v0.5.0 (was v0.4.1). Its `podman` role no longer installs `acl`, so `container`
+  installs it itself: Ansible needs `setfacl` to run tasks as the service user when it logs in as a user other than
+  root.
+
 ## 0.1.0
 
 - New role `container`: a library role that runs one container as a rootless podman Quadlet unit under its own

@@ -19,8 +19,8 @@ afmigoo.selfhosted.<role>`). Each role also has a `verification` entry point
 (`tasks_from: verification`).
 
 The roles need podman >= 4.4 (Quadlet) on the host and don't install it;
-`afmigoo.provision.podman` does. When Ansible logs in as a user other than root,
-it also needs `setfacl` (package `acl`) to run tasks as the service user. Debian 12 is
+`afmigoo.provision.podman` does. `container` installs `acl`: when Ansible logs in
+as a user other than root, it needs `setfacl` to run tasks as the service user. Debian 12 is
 not supported: its podman 4.3 has no Quadlet. Roles never pull in other roles
 as dependencies, so playbooks order them; app roles include `container`
 themselves. With the `<app>` playbooks, opening ports in the firewall is up to
@@ -42,9 +42,9 @@ roles from `afmigoo.provision`, which this collection depends on), then runs
 roles themselves.
 
 The `<app>_full` playbooks start like `afmigoo.provision.basic_hardening`: the
-`base` role (DNS, by default 1.1.1.1 and 8.8.8.8, the apt cache and a few
-packages), then hardening: IPv6 off, devsec OS and SSH hardening, and ufw with
-only ssh and the app's port open. The first run reboots the host. Pass `-e harden_enable=false` to skip it; extra vars are
+`base` role (the apt cache and a few packages), then hardening: DNS (by
+default 1.1.1.1 and 8.8.8.8), IPv6 off, devsec OS and SSH hardening, and ufw
+with only ssh and the app's port open. The first run reboots the host. Pass `-e harden_enable=false` to skip it; extra vars are
 needed because the playbook sets `harden_enable: true` as a play var, which
 beats inventory. Setting `harden_ufw_allowed_ports` with `-e` replaces the
 app's port, so list it there too.
@@ -240,4 +240,4 @@ needs one VM's memory but takes about three times as long. Don't pass
 `.gitleaks.toml`.
 
 Role conventions (variable prefixes, layout, check mode, tags, handlers) follow
-the `ansible-roles` skill that `afmigoo.provision.agent_sandbox` installs.
+the `ansible-roles` guide in afmigoo.provision (`docs/ansible-roles/SKILL.md`).
