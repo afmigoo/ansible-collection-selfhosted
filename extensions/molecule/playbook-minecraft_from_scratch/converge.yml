@@ -10,4 +10,4 @@
         file: "{{ lookup('ansible.builtin.env', 'MOLECULE_PROJECT_DIRECTORY') }}/roles/minecraft/vars/test.yml"
 
 - name: Converge
-  ansible.builtin.import_playbook: afmigoo.selfhosted.minecraft_full
+  ansible.builtin.import_playbook: afmigoo.selfhosted.minecraft_from_scratch

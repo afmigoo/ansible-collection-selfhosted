@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- Playbook `afmigoo.selfhosted.minecraft_full` renamed to `afmigoo.selfhosted.minecraft_from_scratch` (breaking).
+  The `<app>_full` naming convention for the "fresh host to working app" playbooks is renamed `<app>_from_scratch`
+  for this and future apps: "full" suggested everything enabled, while the playbooks only do the minimum to get
+  from a bare host to the app (`afmigoo.provision.base`, `harden` and `podman`, then `<app>`). The Molecule scenario
+  `playbook-minecraft_full` is renamed `playbook-minecraft_from_scratch` to match.
+
 ## 0.1.0
 
 - New role `container`: a library role that runs one container as a rootless podman Quadlet unit under its own
