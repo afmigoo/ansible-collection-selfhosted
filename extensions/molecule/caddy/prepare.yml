@@ -4,12 +4,11 @@
   gather_facts: false
   become: true
   tasks:
-    # What afmigoo.provision.podman installs: uidmap for rootless podman, and acl because Molecule
-    # logs in as vagrant, not root, so Ansible needs setfacl to become the service user. ufw stays inactive until
-    # verify.yml turns it on to check the role's firewall check
+    # What afmigoo.provision.podman installs: podman and uidmap for rootless podman (the container role installs
+    # acl itself). ufw stays inactive until verify.yml turns it on to check the role's firewall check
     - name: Install podman and ufw
       ansible.builtin.apt:
-        name: [podman, uidmap, acl, ufw]
+        name: [podman, uidmap, ufw]
         state: present
         update_cache: true
         cache_valid_time: 3600

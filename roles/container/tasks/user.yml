@@ -43,6 +43,16 @@
       container_user or container_name.
     quiet: true
 
+# Everything that runs as the service user (become_user) comes after this file, also in app roles that include only
+# tasks_from: user first; when Ansible logs in as another unprivileged user, it hands that user its temporary files
+# with setfacl
+- name: Install acl
+  ansible.builtin.apt:
+    name: acl
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+
 - name: Create the service user
   ansible.builtin.user:
     name: "{{ container_user }}"

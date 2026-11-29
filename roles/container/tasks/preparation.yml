@@ -11,15 +11,6 @@
       image '{{ container_image }}', build keys {{ container_build.keys() | list }}.
     quiet: true
 
-# The role runs modules as the service user (become_user); when Ansible logs in as another unprivileged user, it hands
-# them their temporary files with setfacl
-- name: Install acl
-  ansible.builtin.apt:
-    name: acl
-    state: present
-    update_cache: true
-    cache_valid_time: 3600
-
 # Quadlet arrived in podman 4.4; the role doesn't install podman, afmigoo.provision.podman does
 - name: Read the podman version
   ansible.builtin.command: podman --version
