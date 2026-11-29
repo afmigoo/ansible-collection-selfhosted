@@ -5,7 +5,8 @@ argument_specs:
     description:
       - Runs the Caddy image (caddy_image) with afmigoo.selfhosted.container as the system account caddy_user, on the
         host network (Network=host), serving HTTP on 80 and HTTPS on caddy_https_port, with automatic HTTPS (ACME)
-        for caddy_sites, each a reverse proxy to a TCP port on 127.0.0.1.
+        for caddy_sites, each a reverse proxy to a TCP port on 127.0.0.1. With caddy_acme_dns it builds the image with
+        a caddy-dns module and uses DNS-01 challenges.
       - Renders the Caddyfile from caddy_acme_email, caddy_https_port, caddy_global_extra and caddy_sites into
         /var/lib/selfhosted/<name>/etc, checks it with caddy validate before installing it, and reloads Caddy (no
         restart) when it changes. Certificates and state live in /var/lib/selfhosted/<name>/data and config. The admin
@@ -74,11 +75,51 @@ argument_specs:
         description:
           - Raw lines for the Caddyfile's global options block, e.g. local_certs. email and admin are set by
             the role.
+      caddy_acme_dns:
+        type: dict
+        default: {}
+        description:
+          - DNS-01 challenges for every site (Caddy's acme_dns), for names the CA can't reach over HTTP, such as
+            records pointing into a VPN. Empty means HTTP-01 and TLS-ALPN-01 with the stock image.
+          - When set, the role builds caddy_image with the module on the host (xcaddy in caddy_builder_image, as the
+            service user, about 1 GiB of memory and a few minutes) and runs that image instead, rebuilding and
+            restarting Caddy when the Containerfile changes.
+        options:
+          module:
+            type: str
+            required: true
+            description: Go module of the caddy-dns provider, optionally pinned with @version, e.g. github.com/caddy-dns/cloudflare.
+          provider:
+            type: str
+            required: true
+            description:
+              - Provider name and arguments as the Caddyfile takes them, with secrets as {env.NAME} placeholders
+                filled from caddy_secret_env, e.g. cloudflare {env.CLOUDFLARE_API_TOKEN}.
+      caddy_acme_dns_resolvers:
+        type: list
+        elements: str
+        default: []
+        description:
+          - Resolvers Caddy checks the challenge's TXT record with before the CA does, e.g. 1.1.1.1, for hosts whose
+            resolver doesn't see the public zone (split-horizon DNS). Empty uses the host's resolvers.
+          - Needs caddy_acme_dns. Rendered as cert_issuer acme blocks for Let's Encrypt and ZeroSSL, the issuers
+            acme_dns sets up, since acme_dns takes no resolvers.
+      caddy_builder_image:
+        type: str
+        default: "{{ caddy_image }}-builder"
+        description: Image with xcaddy the DNS module is compiled in, used only with caddy_acme_dns.
+      caddy_secret_env:
+        type: dict
+        default: {}
+        description:
+          - Secret environment for Caddy, e.g. the DNS provider's API token, never logged. The container gets it from
+            the container role's 0600 EnvironmentFile, caddy validate from a 0600 validate.env in the service user's
+            home. A change restarts Caddy.
   verification:
     short_description: Verify Caddy
     description:
-      - Checks that the service is active and its container running, and that Caddy listens on 80 and
-        caddy_https_port.
+      - Checks that the service is active and its container running, that Caddy listens on 80 and
+        caddy_https_port, and with caddy_acme_dns that it has the DNS provider's module.
     author: afmigoo
     options:
       caddy_name:
@@ -93,3 +134,7 @@ argument_specs:
         type: int
         default: 443
         description: HTTPS port to check.
+      caddy_acme_dns:
+        type: dict
+        default: {}
+        description: When set, also checks the running Caddy has the provider's dns.providers module.

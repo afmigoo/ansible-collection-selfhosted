@@ -283,6 +283,13 @@ admin turns them on in its settings.
         upstream: 127.0.0.1:8080            # TCP on 127.0.0.1 only
         # extra: ["encode zstd gzip"]       # raw directives in the site block
     # caddy_global_extra: []                # raw lines in the global options block
+    # DNS-01 instead of HTTP-01/TLS-ALPN-01, e.g. for names pointing into a VPN:
+    # caddy_acme_dns:
+    #   module: github.com/caddy-dns/cloudflare
+    #   provider: cloudflare {env.CLOUDFLARE_API_TOKEN}
+    # caddy_acme_dns_resolvers: [1.1.1.1]  # for split-horizon DNS
+    # caddy_secret_env:
+    #   CLOUDFLARE_API_TOKEN: "{{ vault_cloudflare_token }}"
   roles:
     - role: afmigoo.selfhosted.caddy
 ```
@@ -302,6 +309,21 @@ same image) before it replaces the old one, so a bad change never reaches the
 running Caddy, and a changed one is applied with `caddy reload`, without a
 restart. The admin API listens on a unix socket in `config` instead of
 `localhost:2019`, so only the service account can reach it.
+
+By default Caddy gets certificates with HTTP-01 and TLS-ALPN-01 challenges, so
+the CA must reach the site's name on ports 80 or 443. For names it can't reach,
+such as records that point into a VPN, set `caddy_acme_dns`: the role then
+builds `caddy_image` with that caddy-dns module on the host (`xcaddy` in
+`caddy_builder_image`, as the service account; it takes a few minutes and about
+1 GiB of memory, and is redone only when the Containerfile changes) and renders
+`acme_dns <provider>`, so every site uses DNS-01. Secrets such as the API token
+go in `caddy_secret_env` and the provider line names them as `{env.NAME}`; the
+container gets them from a 0600 env file, and so does `caddy validate`, since
+providers refuse an empty token. Caddy checks the TXT record has appeared
+before it asks the CA; where the host's resolver serves its own copy of the
+zone (split-horizon DNS) it never will, so name public resolvers in
+`caddy_acme_dns_resolvers`. Caddy still needs outbound access to the CA and the
+provider's API.
 
 The role never changes the host's network settings; it fails before touching
 anything unless:
@@ -463,7 +485,8 @@ the role's `verification` entry point on all of them at once, and destroys them.
   the read-only source refuses uploads, the port listens on 127.0.0.1 only,
   and that a changed admin password replaces the old one and keeps the
   database.
-- `caddy` serves three sites (two on explicit ports, one of them 443) with certificates from
+- `caddy` builds the image with the Cloudflare DNS module (1 vCPU and 2 GiB
+  each: 3 vCPU, 6 GiB) and serves three sites (two on explicit ports, one of them 443) with certificates from
   Caddy's internal CA (`local_certs`, since ACME can't reach the VMs) in front
   of a busybox httpd that `prepare.yml` runs on 127.0.0.1; `prepare.yml` also
   lowers `net.ipv4.ip_unprivileged_port_start` to 80 and installs ufw, inactive
@@ -471,7 +494,8 @@ the role's `verification` entry point on all of them at once, and destroys them.
   fresh hosts. `verify.yml` checks the redirects on 80 keep the HTTPS port (8443)
   and leave out 443, every site over HTTPS,
   that a changed Caddyfile is reloaded without a restart and an invalid one
-  never installed, and that the role refuses the host while the sysctl is too
+  never installed, that `caddy validate` and the running Caddy get the DNS
+  provider's token, and that the role refuses the host while the sysctl is too
   high or an active ufw blocks its ports, and accepts list and range rules.
 - `minecraft` builds the server image and starts it with a 1 GiB heap
   (2 vCPU and 3 GiB each: 6 vCPU, 9 GiB) with the Paper backend. Its first

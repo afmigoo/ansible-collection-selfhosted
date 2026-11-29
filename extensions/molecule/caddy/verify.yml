@@ -143,6 +143,50 @@
         fail_msg: "The invalid Caddyfile replaced the one in use: {{ __caddy_file_after.content | b64decode }}"
         quiet: true
 
+    # Without local_certs the DNS provider is provisioned, and the Cloudflare module refuses an empty token: caddy
+    # validate must get caddy_secret_env, and so must the running Caddy, which the reload provisions it in. tls internal
+    # keeps the sites on the internal CA, so nothing asks Cloudflare. Resolvers bring in the cert_issuer form as well
+    - name: Run the role with the DNS provider in use
+      ansible.builtin.include_role:
+        name: afmigoo.selfhosted.caddy
+        vars_from: test
+      vars:
+        caddy_global_extra: [skip_install_trust]
+        caddy_acme_dns_resolvers: [1.1.1.1]
+        caddy_sites: "{{ __caddy_sites_reloaded | map('combine', {'extra': ['tls internal']}) | list }}"
+
+    - name: Check the site still works with the DNS provider in use
+      ansible.builtin.uri:
+        url: https://molecule.test:8443/
+        ca_path: "{{ __caddy_ca }}"
+      register: __caddy_dns_site
+      until: __caddy_dns_site.status == 200
+      retries: 10
+      delay: 2
+
+    - name: Check caddy validate gets the secret environment
+      block:
+        - name: Run the role with the DNS provider in use and no token
+          ansible.builtin.include_role:
+            name: afmigoo.selfhosted.caddy
+            vars_from: test
+          vars:
+            caddy_global_extra: [skip_install_trust]
+            caddy_sites: "{{ __caddy_sites_reloaded | map('combine', {'extra': ['tls internal']}) | list }}"
+            caddy_secret_env: {}
+
+        - name: Fail because validation did not stop the role
+          ansible.builtin.fail:
+            msg: The role installed a Caddyfile whose DNS provider has no token.
+      rescue:
+        - name: Check the role failed on the missing token
+          ansible.builtin.assert:
+            that:
+              - "'failed to validate' in ansible_failed_result.msg"
+              - "'appears invalid' in ansible_failed_result.stderr | default('')"
+            fail_msg: "Unexpected failure, not the token: {{ ansible_failed_result.msg | default(ansible_failed_result) }}"
+            quiet: true
+
     # The role checks the sysctl and the firewall but never changes them
     - name: Check the role refuses a too high net.ipv4.ip_unprivileged_port_start
       block:

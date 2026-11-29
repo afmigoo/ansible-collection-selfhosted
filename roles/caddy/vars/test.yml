@@ -7,6 +7,14 @@ caddy_acme_email: molecule@example.com
 caddy_https_port: 8443
 # ACME can't reach the test VMs: certificates from Caddy's internal CA, which stays out of the container's trust store
 caddy_global_extra: [local_certs, skip_install_trust]
+# Builds the image with the Cloudflare module. local_certs leaves it unused, so nothing reaches Cloudflare; verify.yml
+# drops local_certs (which Caddy refuses next to the cert_issuer blocks resolvers need) to check caddy validate gets
+# the token. A made-up token in the format the module accepts
+caddy_acme_dns:
+  module: github.com/caddy-dns/cloudflare
+  provider: cloudflare {env.CLOUDFLARE_API_TOKEN}
+caddy_secret_env:
+  CLOUDFLARE_API_TOKEN: molecule0molecule0molecule0molecule00000
 caddy_sites:
   - address: molecule.test
     upstream: 127.0.0.1:8081

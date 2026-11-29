@@ -26,7 +26,7 @@
       loop_control:
         loop_var: __caddy_dir
 
-    # The container role pulls it too; validating the Caddyfile needs it first
+    # The container role pulls or builds it too; validating the Caddyfile needs it first
     - name: Pull the image as the service user
       containers.podman.podman_image:
         name: "{{ caddy_image }}"
@@ -35,6 +35,58 @@
       become_user: "{{ caddy_user }}"
       environment:
         XDG_RUNTIME_DIR: /run/user/{{ _caddy_uid }}
+      when: caddy_acme_dns | length == 0
+
+    # Same context dir, Containerfile and modes as the container role's build, which then has nothing left to do; so a
+    # rebuild here restarts Caddy through container_restart (container.yml)
+    - name: Build the image with the DNS module as the service user
+      when: caddy_acme_dns | length > 0
+      become: true
+      become_user: "{{ caddy_user }}"
+      environment:
+        XDG_RUNTIME_DIR: /run/user/{{ _caddy_uid }}
+      block:
+        - name: Create the build context
+          ansible.builtin.file:
+            path: "{{ _caddy_home }}/build"
+            state: directory
+            mode: "0700"
+
+        - name: Write the Containerfile
+          ansible.builtin.copy:
+            content: "{{ _caddy_containerfile }}"
+            dest: "{{ _caddy_home }}/build/Containerfile"
+            mode: "0600"
+
+        - name: Build the image
+          containers.podman.podman_image:
+            name: "{{ _caddy_image }}"
+            path: "{{ _caddy_home }}/build"
+            build:
+              file: "{{ _caddy_home }}/build/Containerfile"
+            state: build
+          register: __caddy_build
+
+    # A DNS provider may refuse an empty token, so caddy validate needs the secrets as well. A file of its own: writing
+    # the container role's here would hide a change from it, and with it the restart
+    - name: Write the secret environment for validation
+      ansible.builtin.copy:
+        content: |
+          {% for key, value in caddy_secret_env | dictsort %}
+          {{ key }}={{ value }}
+          {% endfor %}
+        dest: "{{ _caddy_home }}/validate.env"
+        owner: "{{ caddy_user }}"
+        group: "{{ caddy_user }}"
+        mode: "0600"
+      when: caddy_secret_env | length > 0
+      no_log: true
+
+    - name: Remove the secret environment for validation
+      ansible.builtin.file:
+        path: "{{ _caddy_home }}/validate.env"
+        state: absent
+      when: caddy_secret_env | length == 0
 
     # A Caddyfile Caddy refuses is never installed, so a running Caddy keeps its config. validate runs as root with
     # the candidate's path; the image runs as the service user and reads the candidate on stdin
@@ -47,6 +99,7 @@
         mode: "0640"
         validate: >-
           /bin/sh -c 'cd / && runuser -u {{ caddy_user }} -- env XDG_RUNTIME_DIR=/run/user/{{ _caddy_uid }}
-          podman run --rm --interactive --network=none {{ caddy_image }}
+          podman run --rm --interactive --network=none
+          {{ '--env-file ' ~ _caddy_home ~ '/validate.env' if caddy_secret_env | length > 0 else '' }} {{ _caddy_image }}
           caddy validate --adapter caddyfile --config /dev/stdin < "$1"' sh %s
       notify: Reload Caddy

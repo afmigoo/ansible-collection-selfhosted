@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- `caddy`: DNS-01 challenges, for names the CA can't reach (e.g. records pointing into a VPN). `caddy_acme_dns`
+  (`module`, `provider`) builds `caddy_image` with that caddy-dns module on the host (`xcaddy` in
+  `caddy_builder_image`, default `<caddy_image>-builder`) and renders `acme_dns <provider>`. `caddy_secret_env` passes
+  secrets such as the API token to the container and to `caddy validate` through 0600 env files, for `{env.NAME}`
+  placeholders in the provider line. `caddy_acme_dns_resolvers` sets the resolvers Caddy checks the TXT record with,
+  for split-horizon DNS. A rebuilt image or changed secrets restart Caddy. The `caddy` scenario builds the image with
+  the Cloudflare module and now needs 2 GiB per VM.
 - Playbook `afmigoo.selfhosted.minecraft_full` renamed to `afmigoo.selfhosted.minecraft_from_scratch` (breaking).
   The `<app>_full` naming convention for the "fresh host to working app" playbooks is renamed `<app>_from_scratch`
   for this and future apps: "full" suggested everything enabled, while the playbooks only do the minimum to get

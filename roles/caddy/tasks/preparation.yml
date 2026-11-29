@@ -98,6 +98,36 @@
       (ssh stays open through harden_ufw_ssh_port).
     quiet: true
 
-- name: Set Caddy's paths
+# The provider line and resolvers go into the Caddyfile, the module into the Containerfile's RUN line, the secrets into
+# env files of KEY=value lines. The messages leave the secrets out
+- name: Check the DNS challenge settings
+  ansible.builtin.assert:
+    that:
+      - caddy_acme_dns is mapping
+      - caddy_acme_dns | length == 0 or caddy_acme_dns.module | default('') is match('^[A-Za-z0-9._~/-]+(@[A-Za-z0-9._+-]+)?$')
+      - caddy_acme_dns | length == 0 or caddy_acme_dns.provider | default('') is match('^[a-z0-9_]+( [^\\n]*)?$')
+      - caddy_acme_dns | length > 0 or caddy_acme_dns_resolvers | length == 0
+      - caddy_acme_dns_resolvers | reject('match', '^[^{}\\s]+$') | list | length == 0
+    fail_msg: >-
+      caddy_acme_dns needs a module (a Go module path, optionally @version) and a provider line on one line, starting
+      with the provider's name; caddy_acme_dns_resolvers needs caddy_acme_dns, and resolvers without spaces or braces.
+      Got {{ caddy_acme_dns }}, resolvers {{ caddy_acme_dns_resolvers }}.
+    quiet: true
+
+- name: Check the secret environment
+  ansible.builtin.assert:
+    that:
+      - caddy_secret_env is mapping
+      - caddy_secret_env.keys() | reject('match', '^[A-Za-z_][A-Za-z0-9_]*$') | list | length == 0
+      - caddy_secret_env.values() | map('string') | select('search', '\\n') | list | length == 0
+    fail_msg: >-
+      caddy_secret_env needs environment variable names as keys and values without line breaks. Got the keys
+      {{ caddy_secret_env.keys() | list if caddy_secret_env is mapping else '(not a dict)' }}.
+    quiet: true
+
+# With a DNS module the container role builds the image and tags it localhost/<name>:latest
+- name: Set Caddy's paths and image
   ansible.builtin.set_fact:
     _caddy_home: /var/lib/selfhosted/{{ caddy_name }}
+    _caddy_image: "{{ 'localhost/' ~ caddy_name ~ ':latest' if caddy_acme_dns | length > 0 else caddy_image }}"
+    _caddy_containerfile: "{{ lookup('ansible.builtin.template', 'Containerfile.j2') if caddy_acme_dns | length > 0 else '' }}"
