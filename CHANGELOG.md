@@ -7,6 +7,9 @@
   for this and future apps: "full" suggested everything enabled, while the playbooks only do the minimum to get
   from a bare host to the app (`afmigoo.provision.base`, `harden` and `podman`, then `<app>`). The Molecule scenario
   `playbook-minecraft_full` is renamed `playbook-minecraft_from_scratch` to match.
+- Depends on `afmigoo.provision` v0.5.0 (was v0.4.1). Its `podman` role no longer installs `acl`, so `container`
+  installs it itself: Ansible needs `setfacl` to run tasks as the service user when it logs in as a user other than
+  root.
 
 ## 0.1.0
 
