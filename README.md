@@ -13,6 +13,7 @@ container a Quadlet unit in that user's systemd.
 | `afmigoo.selfhosted.container` | Library role for the app roles: one container per call. Creates the service account `container_user` (default `selfhosted-<name>`, home `container_base_dir/<name>`, default base dir `/var/lib/selfhosted`) with a subuid/subgid range and lingering, pulls or builds the image as that user, writes the Quadlet unit and starts it |
 | `afmigoo.selfhosted.systemd_service` | Library role for services that run on the host: one systemd system unit per call, under its own system account (default `selfhosted-<name>`), from the caller's raw `[Unit]` and `[Service]` lines, with secrets in a root-only EnvironmentFile; `state: absent` removes it |
 | `afmigoo.selfhosted.s3_mount` | Mounts S3 buckets (any S3-compatible backend, e.g. Cloudflare R2) on the host at `/srv/s3/<name>` with the distro's rclone and a full VFS cache, one systemd unit per bucket via `systemd_service`, for containers to use through `container_host_mounts` |
+| `afmigoo.selfhosted.dufs` | dufs file server (web UI and WebDAV) on `127.0.0.1:8080` for a reverse proxy, run with `container`; one root per instance, such as an `s3_mount` bucket, accounts with SHA-512 crypt password hashes in a 0600 config file, upload on, delete, search and zip off by default |
 | `afmigoo.selfhosted.caddy` | Caddy as the host's only reverse proxy and TLS terminator (automatic HTTPS), rootless on the host network via `container`: HTTP on 80, HTTPS on `caddy_https_port`, one site per `caddy_sites` entry proxying to 127.0.0.1; checks, never sets, the unprivileged port sysctl and ufw |
 | `afmigoo.selfhosted.minecraft` | Paper or Fabric Minecraft server. Builds its image on the host (mcrcon from source, Eclipse Temurin 25 JRE; the Paper jar or the Fabric installer checked against its sha256), downloads Fabric mods, manages `eula.txt` and chosen `server.properties` keys, runs it with `container` |
 
@@ -37,6 +38,7 @@ you (e.g. `harden_ufw_allowed_ports` in `afmigoo.provision.harden`); the
 | `afmigoo.selfhosted.minecraft` | `minecraft` |
 | `afmigoo.selfhosted.minecraft_from_scratch` | `afmigoo.provision.base`, `harden` and `podman`, then `minecraft` |
 | `afmigoo.selfhosted.s3_mount` | `s3_mount` |
+| `afmigoo.selfhosted.dufs` | `dufs` |
 | `afmigoo.selfhosted.caddy` | `caddy` |
 | `afmigoo.selfhosted.verify` | the `verification` entry point of every app role whose `<role>_enable` is true |
 
@@ -207,6 +209,67 @@ would hide the mount from the host, and `NoNewPrivileges=` breaks the setuid
 `fusermount3`. Where an AppArmor profile confines `fusermount3` to a few
 directories (Ubuntu 26.04), the role allows `/srv/s3/*` in
 `/etc/apparmor.d/local/fusermount3` and reloads the profile.
+
+### dufs
+
+```yaml
+- name: dufs on an S3 bucket
+  hosts: storage
+  gather_facts: false
+  become: true
+  vars:
+    s3_mount_enable: true
+    s3_mount_buckets: [...]                 # as above, e.g. files
+    dufs_enable: true
+    # dufs_port: 8080                       # default, published on 127.0.0.1 only
+    # dufs_serve_path: /srv/data            # default: the root dufs serves, in the container
+    dufs_host_mounts:                       # passed to container_host_mounts
+      - host: /srv/s3/files
+        path: /srv/data
+        read_only: false                    # default true
+        group: selfhosted-s3
+    dufs_users:                             # required
+      - name: me
+        password_hash: "{{ vault_dufs_me_hash }}"   # openssl passwd -6, "$6$..." only
+        read_write: true                    # default false: read-only
+        # paths: ["/"]                      # default, relative to dufs_serve_path
+      - name: family
+        password_hash: "{{ vault_dufs_family_hash }}"
+        paths: [/photos]
+    # dufs_allow_upload: true               # default
+    # dufs_allow_delete: false              # default; also needed to overwrite or move a file
+    # dufs_allow_search: false              # default; walks the whole tree per search
+    # dufs_allow_archive: false             # default; zip downloads read every file
+    # dufs_hidden: [".cache", "*.tmp"]      # names left out of listings
+  roles:
+    - role: afmigoo.selfhosted.s3_mount
+    - role: afmigoo.selfhosted.dufs
+```
+
+dufs (`docker.io/sigoden/dufs:v0.47.0`, a web UI plus WebDAV) listens on
+`127.0.0.1:8080` only; put a reverse proxy such as `caddy` in front of it. One
+instance serves one root: for a second bucket with its own accounts, run the
+role again with another `dufs_name` and `dufs_port`. The image has no `USER`,
+so dufs runs as the container's root, which is `selfhosted-dufs` on the host;
+`group: selfhosted-s3` lets it write to the bucket.
+
+The accounts, flags and password hashes go into
+`/var/lib/selfhosted/dufs/config/config.yaml` (0600), never on a command line,
+and a changed file restarts the service. dufs takes only SHA-512 crypt hashes
+(`openssl passwd -6`), and the role refuses anything else. With hashed
+passwords dufs falls back from Digest to Basic auth, so the password crosses
+the wire with every request: serve it over TLS only. Without accounts dufs
+would let everyone read and write, so `dufs_users` is required.
+
+Uploading new files and folders is on. dufs needs `dufs_allow_delete` to
+delete, and also to overwrite or move a file, so by default nothing that
+exists is ever changed. Search and zip downloads are off: dufs has no index
+and walks the whole tree on every search or zip, which on a bucket costs a
+LIST per folder each time, and a zip also downloads every file in it. Turn
+them on for small trees only. Plain downloads and Range requests (seeking in
+a video) read only the bytes asked for. Uploads are written straight to their
+final name; on an `s3_mount` bucket the VFS cache holds the file until it is
+closed, so an interrupted upload never reaches the bucket half-written.
 
 ### Caddy
 
@@ -385,8 +448,8 @@ make build      # collection tarball
 
 ### Molecule tests
 
-`extensions/molecule/` has one scenario per role (`container`, `systemd_service`, `s3_mount`, `caddy`,
-`minecraft`), plus
+`extensions/molecule/` has one scenario per role (`container`, `systemd_service`, `s3_mount`, `dufs`,
+`caddy`, `minecraft`), plus
 `minecraft-fabric` for the Fabric backend. Each runs its role alone with the
 role's test vars: `roles/<role>/vars/test.yml` (`import_role` with
 `vars_from: test`), or `test-<scenario>.yml` for a scenario of its own (the role
@@ -416,6 +479,15 @@ the role's `verification` entry point on all of them at once, and destroys them.
   checks that the mount group may write and others only read, that the
   read-only mount refuses even root, that nobody else can write to the
   directory under a stopped mount, and `state: absent`.
+- `dufs` serves a real S3 mount: `prepare.yml` runs the `s3_mount` scenario's
+  `prepare.yml` (the Garage server) and mounts its bucket with `s3_mount` and
+  its test vars (shared platforms). Before converge it runs converge in check
+  mode on the fresh hosts. `verify.yml` uploads a file through dufs and reads
+  it in Garage, lists an object written to Garage, reads a byte range, checks
+  that overwriting, deleting, search and zip downloads are refused by default
+  and that the read-only account can't upload, that dufs runs as the service
+  account with the hashes only in its 0600 `config.yaml`, and that the port
+  listens on 127.0.0.1 only.
 - `caddy` builds the image with the Cloudflare DNS module (1 vCPU and 2 GiB
   each: 3 vCPU, 6 GiB) and serves three sites (two on explicit ports, one of them 443) with certificates from
   Caddy's internal CA (`local_certs`, since ACME can't reach the VMs) in front

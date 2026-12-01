@@ -1,0 +1,165 @@
+---
+argument_specs:
+  main:
+    short_description: Run the dufs file server in rootless podman
+    description:
+      - Runs dufs (dufs_image), a file server with a web UI and WebDAV, with afmigoo.selfhosted.container as the system
+        account dufs_user, listening on 127.0.0.1:dufs_port only, for a reverse proxy on the same host (e.g.
+        afmigoo.selfhosted.caddy) to serve over TLS.
+      - One instance serves one root, dufs_serve_path, inside which the host mounts of dufs_host_mounts (e.g.
+        afmigoo.selfhosted.s3_mount buckets) appear. For another root, run the role again with another dufs_name and
+        dufs_port.
+      - Everything, the accounts' password hashes included, goes into a 0600 config.yaml in
+        /var/lib/selfhosted/<name>/config, never on a command line; a changed config.yaml restarts the service.
+        dufs_users is required, since dufs without accounts lets everyone read and write. Passwords are checked with
+        HTTP Basic auth, so serve it over TLS only.
+      - Uploads are on; overwriting, moving and deleting are off unless dufs_allow_delete. Search and zip downloads
+        are off by default, since both walk the whole tree on every request.
+      - Needs podman >= 4.4 on the host (e.g. from afmigoo.provision.podman).
+    author: afmigoo
+    options:
+      dufs_enable:
+        type: bool
+        default: false
+        description: Master gate; the role does nothing unless true.
+      dufs_name:
+        type: str
+        default: dufs
+        description: Container and unit name; config.yaml lives in /var/lib/selfhosted/<name>/config.
+      dufs_user:
+        type: str
+        default: selfhosted-{{ dufs_name }}
+        description: System account that owns the container, passed to the container role as container_user.
+      dufs_image:
+        type: str
+        default: docker.io/sigoden/dufs:v0.47.0
+        description:
+          - dufs image to pull. Pinned; v0.47.0 is the first release with the fixes of its security batch (WebDAV COPY
+            authorization, share tokens, Range DoS), so don't go below it.
+      dufs_port:
+        type: int
+        default: 8080
+        description: Host port, published on 127.0.0.1 only; dufs listens on 5000 inside the container.
+      dufs_serve_path:
+        type: str
+        default: /srv/data
+        description:
+          - The directory dufs serves, inside the container; /srv or a path below it (no :, commas, %, $ or spaces).
+          - Usually the path of the one dufs_host_mounts entry, or a directory above several of them.
+      dufs_host_mounts:
+        type: list
+        elements: dict
+        default: []
+        description:
+          - Host directories to serve, passed to afmigoo.selfhosted.container as container_host_mounts. Each path must be
+            under /srv, at or below dufs_serve_path to be served.
+          - "For an afmigoo.selfhosted.s3_mount bucket: C({host: /srv/s3/<name>, path: /srv/data, read_only: false,
+            group: selfhosted-s3})."
+        options:
+          host:
+            type: str
+            required: true
+            description: Absolute host path.
+          path:
+            type: str
+            required: true
+            description: Absolute path in the container, under /srv (no :, commas, %, $ or spaces).
+          read_only:
+            type: bool
+            default: true
+            description: Mount it read-only; false to let dufs upload to it.
+          group:
+            type: str
+            description: An existing host group that may access the mount (selfhosted-s3 for s3_mount buckets).
+          require_mountpoint:
+            type: bool
+            default: true
+            description:
+              - Fail the run while host isn't mounted, and keep the service from starting until it is.
+              - false for a plain directory.
+      dufs_users:
+        type: list
+        elements: dict
+        default: []
+        description:
+          - The accounts; the role fails without one. Each becomes a dufs auth rule C(name:hash@/path:rw,...) in config.yaml.
+          - Nobody gets in without an account; the role adds no anonymous rule.
+        options:
+          name:
+            type: str
+            required: true
+            description: User name (letters, digits, ., _ and -).
+          password_hash:
+            type: str
+            required: true
+            no_log: true
+            description:
+              - The password as a SHA-512 crypt hash (C($6$...)), e.g. from C(openssl passwd -6) or C(mkpasswd -m
+                sha-512); dufs supports no other format, and the role refuses anything else.
+              - Hashed passwords make dufs fall back from Digest to Basic auth, so the password crosses the wire with
+                every request; keep dufs behind TLS (e.g. afmigoo.selfhosted.caddy).
+          paths:
+            type: list
+            elements: str
+            default: ["/"]
+            description: Paths the account may access, relative to dufs_serve_path, each starting with /.
+          read_write:
+            type: bool
+            default: false
+            description:
+              - Grant write access on paths; still limited by dufs_allow_upload and dufs_allow_delete.
+              - false gives read-only access.
+      dufs_allow_upload:
+        type: bool
+        default: true
+        description: Allow uploading new files and creating folders.
+      dufs_allow_delete:
+        type: bool
+        default: false
+        description:
+          - Allow deleting; dufs also requires it to overwrite or move a file.
+      dufs_allow_search:
+        type: bool
+        default: false
+        description:
+          - Allow searching (C(?q=)). dufs walks the whole tree on every search, without an index; on a bucket mount
+            that is a LIST per folder per search.
+      dufs_allow_archive:
+        type: bool
+        default: false
+        description:
+          - Allow downloading a folder as a zip (C(?zip)). dufs walks the folder and reads every file in it; on a bucket
+            mount that is a LIST per folder and a GET per file.
+      dufs_allow_symlink:
+        type: bool
+        default: false
+        description: Follow symlinks that point outside dufs_serve_path.
+      dufs_hidden:
+        type: list
+        elements: str
+        default: []
+        description: File and folder names (globs, matched against names, not paths) to leave out of listings.
+      dufs_log_format:
+        type: str
+        description:
+          - dufs' access log format (e.g. C($remote_addr "$request" $status)); unset keeps dufs' default, an empty
+            string turns the log off.
+  verification:
+    short_description: Verify dufs
+    description:
+      - Checks that the service is active and its container running, that dufs answers its health check on
+        127.0.0.1:dufs_port, and that it refuses to list the root without credentials.
+    author: afmigoo
+    options:
+      dufs_name:
+        type: str
+        default: dufs
+        description: Container and unit name.
+      dufs_user:
+        type: str
+        default: selfhosted-{{ dufs_name }}
+        description: System account that owns the container.
+      dufs_port:
+        type: int
+        default: 8080
+        description: Host port to check.

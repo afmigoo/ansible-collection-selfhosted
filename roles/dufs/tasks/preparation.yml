@@ -1,0 +1,66 @@
+---
+# An auth rule is "name:hash@/path:rw,/other"; dufs splits it at "@/", ":" and ",", and rules at "|". dufs compares
+# against SHA-512 crypt hashes only; a plain password would be taken as one (and Digest auth with it)
+- name: Check the inputs
+  ansible.builtin.assert:
+    that:
+      - dufs_port | int >= 1 and dufs_port | int <= 65535
+      - dufs_serve_path is match('^/srv(/[^:,%$\\s]+)?$')
+      - dufs_serve_path is not search('(^|/)\.\.?(/|$)')
+      - dufs_users | length > 0
+      - dufs_hidden is sequence and dufs_hidden is not string
+      - dufs_log_format is none or dufs_log_format is string
+    fail_msg: >-
+      dufs_port must be a port number (got {{ dufs_port }}), dufs_serve_path /srv or a path below it without . or ..
+      parts, :, commas, %, $ or spaces (got {{ dufs_serve_path }}), dufs_hidden a list and dufs_log_format a string or
+      null. dufs_users must not be empty: without an account dufs lets everyone read and write.
+    quiet: true
+
+- name: Check the accounts
+  ansible.builtin.assert:
+    that:
+      - __dufs_account.name | default('') is match('^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$')
+      - __dufs_account.password_hash | default('') is match('^\$6\$[A-Za-z0-9./$]+$')
+      - __dufs_account.paths | default(['/']) is sequence and __dufs_account.paths | default(['/']) is not string
+      - __dufs_account.paths | default(['/']) | length > 0
+      - __dufs_account.paths | default(['/']) | reject('match', '^/[^:,|@\\s]*$') | list | length == 0
+    fail_msg: >-
+      Each dufs_users entry needs a name (letters, digits, ., _ and -), a password_hash in SHA-512 crypt format
+      ("$6$...", e.g. from openssl passwd -6), and paths a non-empty list of absolute paths without :, commas, |, @ or
+      spaces. Got name '{{ __dufs_account.name | default('') }}', paths {{ __dufs_account.paths | default(['/']) }}.
+    quiet: true
+  loop: "{{ dufs_users }}"
+  loop_control:
+    loop_var: __dufs_account
+    label: "{{ __dufs_account.name | default('') }}"
+
+- name: Check the account names are unique
+  ansible.builtin.assert:
+    that:
+      - dufs_users | map(attribute='name') | unique | length == dufs_users | length
+    fail_msg: "Two dufs_users entries share a name: {{ dufs_users | map(attribute='name') | list }}"
+    quiet: true
+
+- name: Check the host mounts
+  ansible.builtin.assert:
+    that:
+      - __dufs_mount.path | default('') is match('^/srv/[^:,%$\\s]+$')
+      - __dufs_mount.path | default('') is not search('(^|/)\.\.?(/|$)')
+    fail_msg: >-
+      Each dufs_host_mounts path must be below /srv, without . or .. parts, :, commas, %, $ or spaces (got
+      {{ __dufs_mount.path | default('none') }}).
+    quiet: true
+  loop: "{{ dufs_host_mounts }}"
+  loop_control:
+    loop_var: __dufs_mount
+    label: "{{ __dufs_mount.path | default('') }}"
+
+- name: Set dufs' paths and auth rules
+  ansible.builtin.set_fact:
+    _dufs_home: /var/lib/selfhosted/{{ dufs_name }}
+    _dufs_auth: >-
+      {% set rules = [] %}{% for account in dufs_users %}{% set _ = rules.append(account.name ~ ':'
+      ~ account.password_hash ~ '@' ~ account.paths | default(['/'])
+      | map('regex_replace', '$', ':rw' if account.read_write | default(false) | bool else ':ro') | join(',')) %}{%
+      endfor %}{{ rules }}
+  no_log: true

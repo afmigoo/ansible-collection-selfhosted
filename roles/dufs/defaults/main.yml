@@ -1,0 +1,43 @@
+---
+# Master gate, the role does nothing unless enabled
+dufs_enable: false
+
+# Container and unit name; config.yaml lives in /var/lib/selfhosted/<name>/config, owned by dufs_user. One instance
+# serves one root: for a second bucket, run the role again with another dufs_name and dufs_port
+dufs_name: dufs
+
+# System account that owns the container, passed to the container role as container_user
+dufs_user: selfhosted-{{ dufs_name }}
+
+# dufs, pinned (v0.47.0 fixes CVE-2026-129355 and the rest of its security batch); bump it yourself
+dufs_image: docker.io/sigoden/dufs:v0.47.0
+
+# Host port, published on 127.0.0.1 only (for a local reverse proxy such as afmigoo.selfhosted.caddy)
+dufs_port: 8080
+
+# The directory dufs serves, inside the container, under /srv: a dufs_host_mounts path, or a directory above several
+dufs_serve_path: /srv/data
+
+# Host directories to serve, passed to the container role as container_host_mounts (see its argument specs). Paths
+# must be under /srv; e.g.
+#   - {host: /srv/s3/files, path: /srv/data, read_only: false, group: selfhosted-s3}
+dufs_host_mounts: []
+
+# Accounts, required (with none, dufs would serve everyone read-write). Entries: name, password_hash (SHA-512 crypt,
+# "$6$...", from `openssl passwd -6`; dufs supports no other format), paths (default ["/"], relative to
+# dufs_serve_path), read_write (default false: read-only)
+dufs_users: []
+
+# Uploads (new files and folders) are on; overwriting, moving and deleting need dufs_allow_delete as well
+dufs_allow_upload: true
+dufs_allow_delete: false
+# Search and zip downloads walk the whole tree on every request, and zip reads every file: on a bucket that is a LIST
+# per folder and a GET per file each time. Opt in once you know the tree is small
+dufs_allow_search: false
+dufs_allow_archive: false
+# Follow symlinks that point outside the served root
+dufs_allow_symlink: false
+# File and folder names (globs, not paths) left out of listings, e.g. [".cache", "*.tmp"]
+dufs_hidden: []
+# dufs' access log format; null keeps dufs' default, "" turns the log off
+dufs_log_format: null

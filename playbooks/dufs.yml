@@ -1,0 +1,13 @@
+---
+# dufs on 127.0.0.1:8080, for a reverse proxy on the same host (e.g. the caddy playbook). Needs podman >= 4.4 on the
+# host already (e.g. from afmigoo.provision.podman), and dufs_users (password hashes from openssl passwd -6) and
+# dufs_host_mounts (e.g. a bucket from the s3_mount playbook) in the inventory:
+# ansible-playbook afmigoo.selfhosted.dufs
+- name: Dufs file server
+  hosts: "{{ selfhosted_hosts | default('all') }}"
+  gather_facts: false
+  become: true
+  vars:
+    dufs_enable: true
+  roles:
+    - role: afmigoo.selfhosted.dufs
