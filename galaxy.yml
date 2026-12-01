@@ -1,7 +1,7 @@
 ---
 namespace: afmigoo
 name: selfhosted
-version: 0.2.0-rc.2
+version: 0.2.0
 readme: README.md
 authors:
   - afmigoo

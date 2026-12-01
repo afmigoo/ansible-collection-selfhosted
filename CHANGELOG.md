@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.0
 
 - `caddy`: DNS-01 challenges, for names the CA can't reach (e.g. records pointing into a VPN). `caddy_acme_dns`
   (`module`, `provider`) builds `caddy_image` with that caddy-dns module on the host (`xcaddy` in
