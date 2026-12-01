@@ -20,3 +20,30 @@
   loop_control:
     loop_var: __caddy_port
   tags: [caddy, caddy_verify]
+
+- name: Check the DNS provider is built in
+  when: caddy_acme_dns | length > 0
+  tags: [caddy, caddy_verify]
+  block:
+    - name: Look up the service user
+      ansible.builtin.getent:
+        database: passwd
+        key: "{{ caddy_user }}"
+
+    - name: List Caddy's modules
+      ansible.builtin.command: podman exec {{ caddy_name }} caddy list-modules
+      become: true
+      become_user: "{{ caddy_user }}"
+      environment:
+        XDG_RUNTIME_DIR: /run/user/{{ ansible_facts.getent_passwd[caddy_user][1] }}
+      register: __caddy_modules
+      changed_when: false
+
+    - name: Check the provider's module is among them
+      ansible.builtin.assert:
+        that:
+          - ('dns.providers.' ~ caddy_acme_dns.provider.split() | first) in __caddy_modules.stdout_lines
+        fail_msg: >-
+          The running Caddy has no dns.providers.{{ caddy_acme_dns.provider.split() | first }} module; is
+          {{ caddy_acme_dns.module }} the module for that provider?
+        quiet: true

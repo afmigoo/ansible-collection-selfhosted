@@ -1,0 +1,7 @@
+# {{ ansible_managed }}
+FROM {{ caddy_builder_image }} AS builder
+# The Go caches (about 1.7 GB) go in the same step, so the layer podman commits holds little more than the binary
+RUN xcaddy build --with {{ caddy_acme_dns.module }} && go clean -cache -modcache
+
+FROM {{ caddy_image }}
+COPY --from=builder /usr/bin/caddy /usr/bin/caddy

@@ -4,6 +4,17 @@
 	email {{ caddy_acme_email }}
 	# Only the service user can reach this socket, unlike localhost:2019, which every local user could
 	admin unix//config/admin.sock
+{% if caddy_acme_dns | length > 0 and caddy_acme_dns_resolvers | length == 0 %}
+	acme_dns {{ caddy_acme_dns.provider }}
+{% elif caddy_acme_dns | length > 0 %}
+	{# acme_dns takes no resolvers: the two issuers it sets up, Let's Encrypt then ZeroSSL, each with them #}
+	{% for ca in ['', ' https://acme.zerossl.com/v2/DV90'] %}
+	cert_issuer acme{{ ca }} {
+		dns {{ caddy_acme_dns.provider }}
+		resolvers {{ caddy_acme_dns_resolvers | join(' ') }}
+	}
+	{% endfor %}
+{% endif %}
 {% for line in caddy_global_extra %}
 	{{ line | indent('\t') }}
 {% endfor %}
