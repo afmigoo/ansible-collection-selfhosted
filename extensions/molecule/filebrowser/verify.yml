@@ -1,0 +1,234 @@
+---
+- name: Verify
+  hosts: all
+  gather_facts: false
+  become: true
+  vars:
+    __fb_url: http://127.0.0.1:8080
+    __fb_new_password: molecule-Changed$fb%9352
+    __fb_keep_password: molecule-Kept-user-5150
+    __fb_moved: [move-1.txt, move-2.txt, move-3.txt]
+  tasks:
+    - name: Verify the filebrowser role with its test vars
+      ansible.builtin.import_role:
+        name: afmigoo.selfhosted.filebrowser
+        tasks_from: verification
+        vars_from: test
+
+    # For the admin password, and the rclone client below, which talks to Garage directly
+    - name: Load the roles' test vars
+      ansible.builtin.include_vars:
+        file: "{{ lookup('ansible.builtin.env', 'MOLECULE_PROJECT_DIRECTORY') }}/roles/{{ __test_vars }}/vars/test.yml"
+      loop: [filebrowser, s3_mount]
+      loop_control:
+        loop_var: __test_vars
+
+    # Quantum takes the password URL-encoded in a header and answers with a token
+    - name: Log in through the API
+      ansible.builtin.uri:
+        url: "{{ __fb_url }}/api/auth/login?username=admin"
+        method: POST
+        headers: {X-Password: "{{ filebrowser_admin_password | urlencode }}"}
+        return_content: true
+      register: __fb_login
+
+    - name: Remember the token
+      ansible.builtin.set_fact:
+        __fb_auth: {Authorization: "Bearer {{ __fb_login.content }}"}
+
+    # roles/filebrowser/vars/test.yml makes the bucket's mount /srv/s3/data the source data
+    - name: Upload files through the API
+      ansible.builtin.uri:
+        url: "{{ __fb_url }}/api/resources?source=data&path=/{{ __fb_file }}&override=true"
+        method: POST
+        headers: "{{ __fb_auth }}"
+        body: "{{ __fb_file }}"
+      loop: "{{ ['from-filebrowser.txt'] + __fb_moved }}"
+      loop_control:
+        loop_var: __fb_file
+
+    - name: Read the first one through Garage
+      ansible.builtin.command: rclone cat garage:molecule/from-filebrowser.txt
+      environment: &garage_client
+        RCLONE_CONFIG_GARAGE_TYPE: s3
+        RCLONE_CONFIG_GARAGE_PROVIDER: Other
+        RCLONE_CONFIG_GARAGE_ENDPOINT: "{{ s3_mount_buckets[0].endpoint }}"
+        RCLONE_CONFIG_GARAGE_REGION: "{{ s3_mount_buckets[0].region }}"
+        RCLONE_CONFIG_GARAGE_ACCESS_KEY_ID: "{{ s3_mount_buckets[0].access_key_id }}"
+        RCLONE_CONFIG_GARAGE_SECRET_ACCESS_KEY: "{{ s3_mount_buckets[0].secret_access_key }}"
+        RCLONE_CONFIG_GARAGE_NO_CHECK_BUCKET: "true"
+      register: __garage_read
+      changed_when: false
+      failed_when: false
+      until: __garage_read.stdout == 'from-filebrowser.txt'
+      retries: 20
+      delay: 3
+
+    - name: Check the upload reached Garage
+      ansible.builtin.assert:
+        that:
+          - __garage_read.stdout == 'from-filebrowser.txt'
+        fail_msg: "Garage has '{{ __garage_read.stdout }}' {{ __garage_read.stderr }}"
+        quiet: true
+
+    - name: Write an object through Garage
+      ansible.builtin.command:
+        cmd: rclone rcat garage:molecule/from-garage-fb.txt
+        stdin: from-garage
+      environment: *garage_client
+      changed_when: true
+
+    # The mount caches directory listings for 30 seconds (s3_mount's test vars: dir_cache_time 30s)
+    - name: List it through the API
+      ansible.builtin.uri:
+        url: "{{ __fb_url }}/api/resources?source=data&path=/"
+        headers: "{{ __fb_auth }}"
+        return_content: true
+      register: __fb_listing
+      until: "'from-garage-fb.txt' in __fb_listing.json.files | default([]) | map(attribute='name')"
+      retries: 30
+      delay: 3
+
+    # Several files in one request, the reason for Quantum
+    - name: Create a folder through the API
+      ansible.builtin.uri:
+        url: "{{ __fb_url }}/api/resources?source=data&path=/moved/&isDir=true"
+        method: POST
+        headers: "{{ __fb_auth }}"
+
+    - name: Move the files into it at once
+      ansible.builtin.uri:
+        url: "{{ __fb_url }}/api/resources"
+        method: PATCH
+        headers: "{{ __fb_auth }}"
+        body_format: json
+        body:
+          action: move
+          items: >-
+            {% set items = [] %}{% for file in __fb_moved %}{% set _ = items.append({'fromSource': 'data',
+            'fromPath': '/' ~ file, 'toSource': 'data', 'toPath': '/moved/' ~ file}) %}{% endfor %}{{ items }}
+        return_content: true
+      register: __fb_move
+
+    - name: List the bucket through Garage
+      ansible.builtin.command: rclone lsf -R garage:molecule
+      environment: *garage_client
+      register: __garage_list
+      changed_when: false
+      until: >-
+        __fb_moved | map('regex_replace', '^', 'moved/') | difference(__garage_list.stdout_lines) | length == 0
+        and __fb_moved | intersect(__garage_list.stdout_lines) | length == 0
+      retries: 20
+      delay: 3
+
+    - name: Check the move succeeded and reached Garage
+      ansible.builtin.assert:
+        that:
+          - __fb_move.json.failed | length == 0
+          - __fb_move.json.succeeded | length == 3
+          - __fb_moved | map('regex_replace', '^', 'moved/') | difference(__garage_list.stdout_lines) | length == 0
+          - __fb_moved | intersect(__garage_list.stdout_lines) | length == 0
+        fail_msg: "Move answered {{ __fb_move.json }}; Garage has {{ __garage_list.stdout_lines }}"
+        quiet: true
+
+    - name: Try to upload to the read-only source
+      ansible.builtin.uri:
+        url: "{{ __fb_url }}/api/resources?source=archive&path=/refused.txt"
+        method: POST
+        headers: "{{ __fb_auth }}"
+        body: refused
+        status_code: [200, 403]
+      register: __fb_readonly
+
+    - name: Check the read-only source refused it
+      ansible.builtin.assert:
+        that:
+          - __fb_readonly.status == 403
+        fail_msg: "Upload to the read-only source answered {{ __fb_readonly.status }}"
+        quiet: true
+
+    # The published port must not be reachable from outside the host
+    - name: Read the listening sockets on the port
+      ansible.builtin.command: ss -Htln sport = :8080
+      register: __fb_sockets
+      changed_when: false
+
+    - name: Check the port listens on 127.0.0.1 only
+      ansible.builtin.assert:
+        that:
+          - __fb_sockets.stdout_lines | length > 0
+          - __fb_sockets.stdout_lines | map('split') | map(attribute=3) | unique == ['127.0.0.1:8080']
+        fail_msg: "Listening on port 8080: {{ __fb_sockets.stdout_lines }}"
+        quiet: true
+
+    # A user lives in Quantum's database, so it shows whether a password change kept the database. Creating one takes
+    # the admin's own password again
+    - name: Create a user
+      ansible.builtin.uri:
+        url: "{{ __fb_url }}/api/users"
+        method: POST
+        headers: "{{ __fb_auth | combine({'X-Password': filebrowser_admin_password | urlencode}) }}"
+        body_format: json
+        body:
+          which: []
+          data: {username: molecule-keep, password: "{{ __fb_keep_password }}", loginMethod: password}
+        status_code: 201
+
+    # Only the env file changes with the password, so the restart that applies it has to come from there
+    - name: Look at config.yaml before the change
+      ansible.builtin.stat:
+        path: /var/lib/selfhosted/filebrowser/config/config.yaml
+      register: __fb_config_before
+
+    - name: Change the admin password
+      ansible.builtin.include_role:
+        name: afmigoo.selfhosted.filebrowser
+        vars_from: test
+      vars:
+        filebrowser_admin_password: "{{ __fb_new_password }}"
+
+    - name: Read config.yaml after the change
+      ansible.builtin.slurp:
+        path: /var/lib/selfhosted/filebrowser/config/config.yaml
+      register: __fb_config_after
+
+    - name: Check config.yaml didn't change and holds neither password
+      ansible.builtin.assert:
+        that:
+          - __fb_config_after.content | b64decode | hash('sha1') == __fb_config_before.stat.checksum
+          - filebrowser_admin_password not in __fb_config_after.content | b64decode
+          - __fb_new_password not in __fb_config_after.content | b64decode
+        fail_msg: config.yaml changed with the password, or holds one.
+        quiet: true
+
+    - name: Verify the role with the new password
+      ansible.builtin.include_role:
+        name: afmigoo.selfhosted.filebrowser
+        tasks_from: verification
+        vars_from: test
+      vars:
+        filebrowser_admin_password: "{{ __fb_new_password }}"
+
+    - name: Log in with the old and new admin password and as the user
+      ansible.builtin.uri:
+        url: "{{ __fb_url }}/api/auth/login?username={{ __fb_try.user }}"
+        method: POST
+        headers: {X-Password: "{{ __fb_try.password | urlencode }}"}
+        status_code: [200, 401, 403]
+      register: __fb_logins
+      loop:
+        - {user: admin, password: "{{ filebrowser_admin_password }}"}
+        - {user: admin, password: "{{ __fb_new_password }}"}
+        - {user: molecule-keep, password: "{{ __fb_keep_password }}"}
+      loop_control:
+        loop_var: __fb_try
+        label: "{{ __fb_try.user }}"
+
+    - name: Check only the new password works and the database kept the user
+      ansible.builtin.assert:
+        that:
+          - __fb_logins.results | map(attribute='status') | list == [401, 200, 200]
+        fail_msg: >-
+          Logins with the old and new admin password and as the user:
+          {{ __fb_logins.results | map(attribute='status') | list }}.
+        quiet: true

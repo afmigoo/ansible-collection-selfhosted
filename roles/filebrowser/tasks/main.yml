@@ -1,0 +1,27 @@
+---
+- name: File Browser
+  when: filebrowser_enable | bool
+  block:
+    - name: Preparation
+      ansible.builtin.import_tasks: preparation.yml
+      tags: [filebrowser, always]
+
+    # The user has to own the config, database and cache dirs before File Browser first starts
+    - name: Create the service user
+      ansible.builtin.include_role:
+        name: afmigoo.selfhosted.container
+        tasks_from: user
+        apply:
+          tags: [filebrowser, filebrowser_data]
+      vars:
+        container_name: "{{ filebrowser_name }}"
+        container_user: "{{ filebrowser_user }}"
+      tags: [filebrowser, filebrowser_data]
+
+    - name: Data
+      ansible.builtin.import_tasks: _main/data.yml
+      tags: [filebrowser, filebrowser_data]
+
+    - name: Container
+      ansible.builtin.import_tasks: _main/container.yml
+      tags: [filebrowser, filebrowser_container]

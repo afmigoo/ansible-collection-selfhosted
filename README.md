@@ -13,6 +13,7 @@ container a Quadlet unit in that user's systemd.
 | `afmigoo.selfhosted.container` | Library role for the app roles: one container per call. Creates the service account `container_user` (default `selfhosted-<name>`, home `container_base_dir/<name>`, default base dir `/var/lib/selfhosted`) with a subuid/subgid range and lingering, pulls or builds the image as that user, writes the Quadlet unit and starts it |
 | `afmigoo.selfhosted.systemd_service` | Library role for services that run on the host: one systemd system unit per call, under its own system account (default `selfhosted-<name>`), from the caller's raw `[Unit]` and `[Service]` lines, with secrets in a root-only EnvironmentFile; `state: absent` removes it |
 | `afmigoo.selfhosted.s3_mount` | Mounts S3 buckets (any S3-compatible backend, e.g. Cloudflare R2) on the host at `/srv/s3/<name>` with the distro's rclone and a full VFS cache, one systemd unit per bucket via `systemd_service`, for containers to use through `container_host_mounts` |
+| `afmigoo.selfhosted.filebrowser` | FileBrowser Quantum web file manager on `127.0.0.1:8080` for a reverse proxy, run with `container`; config, database and search index on local disk, the admin password set from a variable, one source per host mount such as an `s3_mount` bucket |
 | `afmigoo.selfhosted.caddy` | Caddy as the host's only reverse proxy and TLS terminator (automatic HTTPS), rootless on the host network via `container`: HTTP on 80, HTTPS on `caddy_https_port`, one site per `caddy_sites` entry proxying to 127.0.0.1; checks, never sets, the unprivileged port sysctl and ufw |
 | `afmigoo.selfhosted.minecraft` | Paper or Fabric Minecraft server. Builds its image on the host (mcrcon from source, Eclipse Temurin 25 JRE; the Paper jar or the Fabric installer checked against its sha256), downloads Fabric mods, manages `eula.txt` and chosen `server.properties` keys, runs it with `container` |
 
@@ -37,6 +38,7 @@ you (e.g. `harden_ufw_allowed_ports` in `afmigoo.provision.harden`); the
 | `afmigoo.selfhosted.minecraft` | `minecraft` |
 | `afmigoo.selfhosted.minecraft_from_scratch` | `afmigoo.provision.base`, `harden` and `podman`, then `minecraft` |
 | `afmigoo.selfhosted.s3_mount` | `s3_mount` |
+| `afmigoo.selfhosted.filebrowser` | `filebrowser` |
 | `afmigoo.selfhosted.caddy` | `caddy` |
 | `afmigoo.selfhosted.verify` | the `verification` entry point of every app role whose `<role>_enable` is true |
 
@@ -208,10 +210,67 @@ would hide the mount from the host, and `NoNewPrivileges=` breaks the setuid
 directories (Ubuntu 26.04), the role allows `/srv/s3/*` in
 `/etc/apparmor.d/local/fusermount3` and reloads the profile.
 
+### File Browser
+
+```yaml
+- name: File Browser on S3 buckets
+  hosts: storage
+  gather_facts: false
+  become: true
+  vars:
+    s3_mount_enable: true
+    s3_mount_buckets: [...]                 # as above, e.g. photos and backup
+    filebrowser_enable: true
+    filebrowser_admin_password: "{{ vault_filebrowser_admin_password }}"   # required
+    # filebrowser_admin_user: admin         # default
+    # filebrowser_port: 8080                # default, published on 127.0.0.1 only
+    filebrowser_host_mounts:                # one Quantum source each, passed to container_host_mounts
+      - host: /srv/s3/photos
+        path: /srv/photos                   # under /srv
+        read_only: false
+        group: selfhosted-s3
+        # name: photos                      # source name, default the last part of path
+      - host: /srv/s3/backup
+        path: /srv/backup                   # read_only defaults to true: a read-only source
+        group: selfhosted-s3
+        rules:                              # Quantum's sources[].config.rules, passed through
+          - folderName: .cache              # e.g. keep a folder out of the search index
+  roles:
+    - role: afmigoo.selfhosted.s3_mount
+    - role: afmigoo.selfhosted.filebrowser
+```
+
+FileBrowser Quantum (`docker.io/gtstef/filebrowser:2.0.2-stable`) listens
+on `127.0.0.1:8080` only; put a reverse proxy such as `caddy` in front of it.
+Its `config.yaml` (0600), SQLite database and cache (thumbnails and the
+search index) live on local disk in `/var/lib/selfhosted/filebrowser/config`,
+`database` and `cache`, owned by `selfhosted-filebrowser`, never on a bucket.
+Each host mount is a source of its own, read-only in Quantum when the mount
+is; Quantum's move and copy dialogs pick the destination source, so several
+files move between buckets at once (Quantum copies, then deletes). It runs as
+the container's root, which is the service account on the host, so
+`group: selfhosted-s3` lets it write to the bucket.
+
+The role writes `filebrowser_admin_user` into `config.yaml` as
+`auth.adminUsername` and passes `filebrowser_admin_password` (at least 12
+characters, taken literally) as `FILEBROWSER_ADMIN_PASSWORD` in the
+container's 0600 env file; `config.yaml` holds no secrets. Quantum sets that
+account's password on every start, so changing the variable restarts the
+service; the rest of the database stays. Its random first-start password is
+never used, and the password never appears on a command line.
+Set `filebrowser_admin_user` before the first start: renaming it later
+doesn't create the new account.
+
+Search indexing stays on. The role turns off Quantum's update check (requests
+to GitHub) and trusts `X-Forwarded-For` from the local proxy, so its login
+rate limits and lockout count per client instead of locking out everyone
+behind the proxy. Quantum's anonymous usage statistics stay off unless an
+admin turns them on in its settings.
+
 ### Caddy
 
 ```yaml
-- name: Caddy
+- name: Caddy in front of File Browser
   hosts: storage
   gather_facts: false
   become: true
@@ -385,8 +444,8 @@ make build      # collection tarball
 
 ### Molecule tests
 
-`extensions/molecule/` has one scenario per role (`container`, `systemd_service`, `s3_mount`, `caddy`,
-`minecraft`), plus
+`extensions/molecule/` has one scenario per role (`container`, `systemd_service`, `s3_mount`, `filebrowser`,
+`caddy`, `minecraft`), plus
 `minecraft-fabric` for the Fabric backend. Each runs its role alone with the
 role's test vars: `roles/<role>/vars/test.yml` (`import_role` with
 `vars_from: test`), or `test-<scenario>.yml` for a scenario of its own (the role
@@ -416,6 +475,16 @@ the role's `verification` entry point on all of them at once, and destroys them.
   checks that the mount group may write and others only read, that the
   read-only mount refuses even root, that nobody else can write to the
   directory under a stopped mount, and `state: absent`.
+- `filebrowser` browses real S3 mounts: `prepare.yml` runs the `s3_mount`
+  scenario's `prepare.yml` (the Garage server) and mounts its bucket with
+  `s3_mount` and its test vars, read-write and a prefix read-only, one source
+  each (shared platforms). Before converge it runs converge in check mode on
+  the fresh hosts. `verify.yml` logs in through Quantum's API, uploads files
+  and reads them in Garage, lists an object written to Garage, moves several
+  files into a folder in one request and finds them moved in Garage, checks
+  the read-only source refuses uploads, the port listens on 127.0.0.1 only,
+  and that a changed admin password replaces the old one and keeps the
+  database.
 - `caddy` builds the image with the Cloudflare DNS module (1 vCPU and 2 GiB
   each: 3 vCPU, 6 GiB) and serves three sites (two on explicit ports, one of them 443) with certificates from
   Caddy's internal CA (`local_certs`, since ACME can't reach the VMs) in front

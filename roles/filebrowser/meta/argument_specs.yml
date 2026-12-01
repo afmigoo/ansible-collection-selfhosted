@@ -1,0 +1,131 @@
+---
+argument_specs:
+  main:
+    short_description: Run FileBrowser Quantum in rootless podman
+    description:
+      - Runs FileBrowser Quantum (filebrowser_image) with afmigoo.selfhosted.container as the system account
+        filebrowser_user, listening on 127.0.0.1:filebrowser_port only, for a reverse proxy on the same host (e.g.
+        afmigoo.selfhosted.caddy) to serve.
+      - Its config.yaml (0600), database and cache (thumbnails and the search index) live on local disk in
+        /var/lib/selfhosted/<name>/config, database and cache, never on a mount. Each entry of
+        filebrowser_host_mounts (e.g. an afmigoo.selfhosted.s3_mount bucket) is a Quantum source of its own; search
+        indexing is on.
+      - The admin account filebrowser_admin_user (auth.adminUsername in config.yaml) gets filebrowser_admin_password
+        through the environment variable FILEBROWSER_ADMIN_PASSWORD, from the container's 0600 env file, which
+        Quantum applies on every start; a changed password restarts the service and leaves the rest of the database
+        alone. config.yaml holds no secrets.
+      - Quantum's update check is off and it trusts X-Forwarded-For from the local proxy for its login rate limits.
+        Its anonymous usage statistics are off unless an admin turns them on in the UI.
+      - Needs podman >= 4.4 on the host (e.g. from afmigoo.provision.podman).
+    author: afmigoo
+    options:
+      filebrowser_enable:
+        type: bool
+        default: false
+        description: Master gate; the role does nothing unless true.
+      filebrowser_name:
+        type: str
+        default: filebrowser
+        description: Container and unit name; config, database and cache live in /var/lib/selfhosted/<name>.
+      filebrowser_user:
+        type: str
+        default: selfhosted-{{ filebrowser_name }}
+        description: System account that owns the container, passed to the container role as container_user.
+      filebrowser_image:
+        type: str
+        default: docker.io/gtstef/filebrowser:2.0.2-stable
+        description: FileBrowser Quantum image to pull; the role relies on its 2.0 config.yaml format and API.
+      filebrowser_port:
+        type: int
+        default: 8080
+        description: Host port, published on 127.0.0.1 only; Quantum listens on 80 inside the container.
+      filebrowser_admin_user:
+        type: str
+        default: admin
+        description:
+          - Name of the admin account (Quantum's auth.adminUsername). A new database starts with it.
+          - Renaming it later doesn't create the new account; create it in Quantum first, and the role sets its
+            password on the next start.
+      filebrowser_admin_password:
+        type: str
+        required: true
+        no_log: true
+        description:
+          - Password of filebrowser_admin_user (keep it in vault), a single line of at least 12 characters; taken
+            literally, $, % and quotes included.
+          - Passed as FILEBROWSER_ADMIN_PASSWORD in the container role's 0600 env file, never in config.yaml or on a
+            command line. Quantum resets the account to it on every start, so changing it restarts the service;
+            nothing else in the database changes.
+      filebrowser_host_mounts:
+        type: list
+        elements: dict
+        default: []
+        description:
+          - Host directories to browse, each one a Quantum source, passed to afmigoo.selfhosted.container as
+            container_host_mounts (without name and rules). Each path must be under /srv.
+          - Moving files between sources works (the move dialog picks the destination source); across mounts Quantum
+            copies and then deletes.
+          - "For an afmigoo.selfhosted.s3_mount bucket: C({host: /srv/s3/<name>, path: /srv/<name>, read_only: false,
+            group: selfhosted-s3})."
+        options:
+          host:
+            type: str
+            required: true
+            description: Absolute host path.
+          path:
+            type: str
+            required: true
+            description: Absolute path in the container, under /srv (no :, commas, %, $ or spaces).
+          name:
+            type: str
+            description:
+              - The source's name in Quantum's sidebar and URLs (letters, digits, ., _ and -); defaults to the last
+                part of path. Renaming a source changes its links and shares.
+          read_only:
+            type: bool
+            default: true
+            description: Mount it read-only and make the source read-only in Quantum; false to upload and edit.
+          group:
+            type: str
+            description: An existing host group that may access the mount (selfhosted-s3 for s3_mount buckets).
+          require_mountpoint:
+            type: bool
+            default: true
+            description:
+              - Fail the run while host isn't mounted, and keep the service from starting until it is.
+              - false for a plain directory.
+          rules:
+            type: list
+            elements: dict
+            default: []
+            description:
+              - "Quantum's indexing rules for this source (sources[].config.rules), passed through as they are, e.g.
+                C([{folderName: .cache}, {fileEndsWith: .tmp}]). See Quantum's config reference for the keys; no $ in
+                values."
+  verification:
+    short_description: Verify FileBrowser Quantum
+    description:
+      - Checks that the service is active and its container running, that Quantum answers its health check on
+        127.0.0.1:filebrowser_port, and that filebrowser_admin_user can log in when filebrowser_admin_password is set.
+    author: afmigoo
+    options:
+      filebrowser_name:
+        type: str
+        default: filebrowser
+        description: Container and unit name.
+      filebrowser_user:
+        type: str
+        default: selfhosted-{{ filebrowser_name }}
+        description: System account that owns the container.
+      filebrowser_port:
+        type: int
+        default: 8080
+        description: Host port to check.
+      filebrowser_admin_user:
+        type: str
+        default: admin
+        description: Admin account to log in with.
+      filebrowser_admin_password:
+        type: str
+        no_log: true
+        description: Its password; the login is skipped without one.
