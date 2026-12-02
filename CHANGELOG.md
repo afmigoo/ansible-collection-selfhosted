@@ -8,7 +8,8 @@
   with `dufs_host_mounts` passed to `container_host_mounts` (e.g. an `s3_mount` bucket with `group: selfhosted-s3`).
   Accounts come from `dufs_users` (`name`, `password_hash`, `paths`, `read_write`), required, with SHA-512 crypt
   hashes only (`$6$`, asserted); everything goes into a 0600 `config.yaml`, never on a command line, and a change
-  restarts the service. Uploads are on; overwriting, moving and deleting need `dufs_allow_delete` (default false);
+  restarts the service. Uploads are on; overwriting, moving and deleting need `dufs_allow_delete` (default false),
+  though `read_write` accounts can still append to existing files;
   search and zip downloads (`dufs_allow_search`, `dufs_allow_archive`) are off by default because both walk the whole
   tree per request, which on a bucket costs a LIST per folder (and a GET per file for zip). The image has no `USER`, so
   dufs runs as the container's root, the service account on the host, without a `User=` override. Playbook

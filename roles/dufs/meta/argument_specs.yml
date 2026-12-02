@@ -13,7 +13,8 @@ argument_specs:
         /var/lib/selfhosted/<name>/config, never on a command line; a changed config.yaml restarts the service.
         dufs_users is required, since dufs without accounts lets everyone read and write. Passwords are checked with
         HTTP Basic auth, so serve it over TLS only.
-      - Uploads are on; overwriting, moving and deleting are off unless dufs_allow_delete. Search and zip downloads
+      - Uploads are on; overwriting, moving and deleting are off unless dufs_allow_delete, but read_write accounts can
+        still append to existing files and write into empty ones (dufs has no option against that). Search and zip downloads
         are off by default, since both walk the whole tree on every request.
       - Needs podman >= 4.4 on the host (e.g. from afmigoo.provision.podman).
     author: afmigoo
@@ -51,8 +52,9 @@ argument_specs:
         elements: dict
         default: []
         description:
-          - Host directories to serve, passed to afmigoo.selfhosted.container as container_host_mounts. Each path must be
-            under /srv, at or below dufs_serve_path to be served.
+          - Host directories to serve, passed to afmigoo.selfhosted.container as container_host_mounts. Required, with at
+            least one entry, and dufs_serve_path must be one of the paths or a directory above one (the role checks it).
+            Each path must be under /srv, at or below dufs_serve_path to be served.
           - "For an afmigoo.selfhosted.s3_mount bucket: C({host: /srv/s3/<name>, path: /srv/data, read_only: false,
             group: selfhosted-s3})."
         options:
@@ -117,7 +119,9 @@ argument_specs:
         type: bool
         default: false
         description:
-          - Allow deleting; dufs also requires it to overwrite or move a file.
+          - Allow deleting; dufs also requires it to overwrite or move a file. Without it, read_write accounts can still
+            append to an existing file (PATCH with X-Update-Range append, dufs' resumable upload) or write into an empty
+            one, so grant read_write only where that is acceptable.
       dufs_allow_search:
         type: bool
         default: false

@@ -18,8 +18,8 @@ dufs_port: 8080
 # The directory dufs serves, inside the container, under /srv: a dufs_host_mounts path, or a directory above several
 dufs_serve_path: /srv/data
 
-# Host directories to serve, passed to the container role as container_host_mounts (see its argument specs). Paths
-# must be under /srv; e.g.
+# Host directories to serve, passed to the container role as container_host_mounts (see its argument specs).
+# Required: at least one, with dufs_serve_path at or above one of the paths. Paths must be under /srv; e.g.
 #   - {host: /srv/s3/files, path: /srv/data, read_only: false, group: selfhosted-s3}
 dufs_host_mounts: []
 
@@ -28,7 +28,9 @@ dufs_host_mounts: []
 # dufs_serve_path), read_write (default false: read-only)
 dufs_users: []
 
-# Uploads (new files and folders) are on; overwriting, moving and deleting need dufs_allow_delete as well
+# Uploads (new files and folders) are on; overwriting, moving and deleting need dufs_allow_delete as well. Even
+# without it, read_write accounts can append to existing files (PATCH with X-Update-Range: append, dufs' resumable
+# upload) and fill in empty ones; dufs has no option against that
 dufs_allow_upload: true
 dufs_allow_delete: false
 # Search and zip downloads walk the whole tree on every request, and zip reads every file: on a bucket that is a LIST

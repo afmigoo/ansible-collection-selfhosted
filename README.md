@@ -223,7 +223,7 @@ directories (Ubuntu 26.04), the role allows `/srv/s3/*` in
     dufs_enable: true
     # dufs_port: 8080                       # default, published on 127.0.0.1 only
     # dufs_serve_path: /srv/data            # default: the root dufs serves, in the container
-    dufs_host_mounts:                       # passed to container_host_mounts
+    dufs_host_mounts:                       # required; passed to container_host_mounts
       - host: /srv/s3/files
         path: /srv/data
         read_only: false                    # default true
@@ -237,7 +237,7 @@ directories (Ubuntu 26.04), the role allows `/srv/s3/*` in
         password_hash: "{{ vault_dufs_family_hash }}"
         paths: [/photos]
     # dufs_allow_upload: true               # default
-    # dufs_allow_delete: false              # default; also needed to overwrite or move a file
+    # dufs_allow_delete: false              # default; also needed to overwrite or move a file (not to append)
     # dufs_allow_search: false              # default; walks the whole tree per search
     # dufs_allow_archive: false             # default; zip downloads read every file
     # dufs_hidden: [".cache", "*.tmp"]      # names left out of listings
@@ -262,8 +262,12 @@ the wire with every request: serve it over TLS only. Without accounts dufs
 would let everyone read and write, so `dufs_users` is required.
 
 Uploading new files and folders is on. dufs needs `dufs_allow_delete` to
-delete, and also to overwrite or move a file, so by default nothing that
-exists is ever changed. Search and zip downloads are off: dufs has no index
+delete, and also to overwrite or move a file. It doesn't stop appending,
+though: a `read_write` account can add bytes to the end of any existing file
+(`PATCH` with `X-Update-Range: append`, dufs' resumable upload) and write
+into an empty one, and dufs (v0.47.0) has no option against that. Grant
+`read_write` only on paths where that is acceptable, or refuse `PATCH` in the
+reverse proxy (which also stops resuming interrupted uploads). Search and zip downloads are off: dufs has no index
 and walks the whole tree on every search or zip, which on a bucket costs a
 LIST per folder each time, and a zip also downloads every file in it. Turn
 them on for small trees only. Plain downloads and Range requests (seeking in
