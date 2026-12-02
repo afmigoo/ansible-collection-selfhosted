@@ -17,3 +17,46 @@
         return_content: true
       register: __container_hello
       failed_when: __container_hello.content != 'shared'
+
+    # The pair from converge.yml: one account, one network, pair-client ordered after pair-web and reaching it by name
+    - name: Look up the shared user
+      ansible.builtin.getent:
+        database: passwd
+        key: selfhosted-pair
+
+    - name: Check the pair as its user
+      become: true
+      become_user: selfhosted-pair
+      environment:
+        XDG_RUNTIME_DIR: /run/user/{{ ansible_facts.getent_passwd['selfhosted-pair'][1] }}
+      block:
+        - name: Fetch pair-web from pair-client by name
+          ansible.builtin.command: podman exec pair-client wget -q -O - http://pair-web:8080/
+          register: __pair_fetch
+          changed_when: false
+          failed_when: false
+          until: __pair_fetch.rc == 0
+          retries: 10
+          delay: 3
+
+        - name: Read pair-client's unit
+          ansible.builtin.systemd_service:
+            name: pair-client.service
+            scope: user
+          register: __pair_client
+
+    - name: Check the pair shares the account, reaches by name and is ordered
+      ansible.builtin.assert:
+        that:
+          - ansible_facts.getent_passwd['selfhosted-pair'][4] == '/var/lib/selfhosted/pair'
+          - __pair_fetch.stdout == 'paired'
+          - __pair_client.status.ActiveState == 'active'
+          - "'pair-web.service' in __pair_client.status.After"
+          - "'pair-network.service' in __pair_client.status.Requires"
+          - __pair_client.status.TimeoutStartUSec == '2min'
+        fail_msg: >-
+          Home {{ ansible_facts.getent_passwd['selfhosted-pair'][4] }}; fetch rc {{ __pair_fetch.rc }}
+          '{{ __pair_fetch.stdout }}{{ __pair_fetch.stderr }}'; pair-client {{ __pair_client.status.ActiveState }},
+          After '{{ __pair_client.status.After }}', Requires '{{ __pair_client.status.Requires }}',
+          TimeoutStartUSec {{ __pair_client.status.TimeoutStartUSec }}.
+        quiet: true

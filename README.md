@@ -10,7 +10,7 @@ container a Quadlet unit in that user's systemd.
 
 | Role | What it does |
 |------|--------------|
-| `afmigoo.selfhosted.container` | Library role for the app roles: one container per call. Creates the service account `container_user` (default `selfhosted-<name>`, home `container_base_dir/<name>`, default base dir `/var/lib/selfhosted`) with a subuid/subgid range and lingering, pulls or builds the image as that user, writes the Quadlet unit and starts it |
+| `afmigoo.selfhosted.container` | Library role for the app roles: one container per call; several calls may share one account (`container_home`), a private Quadlet network and unit ordering. Creates the service account `container_user` (default `selfhosted-<name>`, home `container_home`, default `container_base_dir/<name>`, default base dir `/var/lib/selfhosted`) with a subuid/subgid range and lingering, pulls or builds the image as that user, writes the Quadlet unit and starts it |
 | `afmigoo.selfhosted.systemd_service` | Library role for services that run on the host: one systemd system unit per call, under its own system account (default `selfhosted-<name>`), from the caller's raw `[Unit]` and `[Service]` lines, with secrets in a root-only EnvironmentFile; `state: absent` removes it |
 | `afmigoo.selfhosted.s3_mount` | Mounts S3 buckets (any S3-compatible backend, e.g. Cloudflare R2) on the host at `/srv/s3/<name>` with the distro's rclone and a full VFS cache, one systemd unit per bucket via `systemd_service`, for containers to use through `container_host_mounts` |
 | `afmigoo.selfhosted.dufs` | dufs file server (web UI and WebDAV) on `127.0.0.1:8080` for a reverse proxy, run with `container`; one root per instance, such as an `s3_mount` bucket, accounts with SHA-512 crypt password hashes in a 0600 config file, upload on, delete, search and zip off by default |
@@ -513,6 +513,10 @@ with its inputs as `vars:` and `apply: tags:` so the app's tags reach it:
     container_env: {TZ: UTC}
     container_secret_env: {API_TOKEN: "{{ vault_myapp_token }}"}   # 0600 EnvironmentFile
     container_extra: ["PodmanArgs=--stop-timeout=30"]              # raw [Container] lines
+    # container_unit_extra: []                  # raw [Unit] lines, e.g. ordering (see below)
+    # container_service_extra: []               # raw [Service] lines, after (and overriding) the role's
+    # container_network: ""                     # private Quadlet network shared by the user's containers
+    # container_network_extra: []               # raw [Network] lines, e.g. [Subnet=10.89.0.0/24]
     container_restart: "{{ __myapp_config is changed }}"           # restart for the app's own config files
   tags: [myapp]
 ```
@@ -527,6 +531,52 @@ fails instead of touching it — pick another `container_user` or
 secret env file restarts the service. When the app role has to write files the
 user owns before the container first starts, it creates the user first with
 `tasks_from: user` (as `minecraft` does).
+
+Several containers can share one service account, and with it one rootless
+podman, its networks and its systemd: pass the same `container_user` and
+`container_home` in each call. They can then join a private network
+(`container_network`): the role writes the Quadlet unit
+`<home>/.config/containers/systemd/<network>.network` (podman network
+`<network>`, `container_network_extra` adds raw `[Network]` lines) and adds
+`Network=<network>.network`, so each container's unit requires the network's
+and the containers reach each other by `container_name`. `container_unit_extra`
+orders them (`Requires=` and `After=` on another container's `<name>.service`),
+and `container_service_extra` adds or overrides `[Service]` settings such as
+`TimeoutStartSec=`. This needs no pods, so it works on podman 4.4+ (Ubuntu
+24.04 has 4.9). Every container on a network must pass the same
+`container_network_extra`; podman creates the network once, so a change needs
+`podman network rm` with its containers stopped. With a network the role
+creates `/var/lib/cni` if it's missing: podman 4 otherwise hides all of
+`/var/lib` from a rootless network, and with it the account's network
+configs, so the containers fail with "network not found". The account's comment is
+taken from its home's name, and a build context is `~/build-<name>` when the
+home isn't named after the container.
+
+One `include_role` per container, not a loop: the handlers of a looped
+`include_role` see only the last item's variables, so they would restart the
+wrong container.
+
+```yaml
+- name: Run the app's database
+  ansible.builtin.include_role:
+    name: afmigoo.selfhosted.container
+  vars: &myapp
+    container_enable: true
+    container_name: myapp-db
+    container_user: selfhosted-myapp
+    container_home: /var/lib/selfhosted/myapp
+    container_image: docker.io/library/postgres:17
+    container_network: myapp
+
+- name: Run the app's web server, which reaches the database as myapp-db
+  ansible.builtin.include_role:
+    name: afmigoo.selfhosted.container
+  vars:
+    <<: *myapp
+    container_name: myapp-web
+    container_image: docker.io/library/nginx:1.29
+    container_unit_extra: [Requires=myapp-db.service, After=myapp-db.service]
+```
 
 `container_host_mounts` is for host directories that are mountpoints of their
 own, such as a FUSE mount. Each one becomes `Volume=<host>:<path>:rslave`

@@ -1,6 +1,6 @@
 ---
 # The container role with every option (roles/container/vars/test-full.yml), on the container-defaults scenario's
-# prepare.yml.
+# prepare.yml. converge.yml also runs two containers of one account on a private network, one ordered after the other.
 provisioner:
   name: ansible
   playbooks:

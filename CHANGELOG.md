@@ -22,6 +22,18 @@
   given to Immich read-only through `immich_external_mounts` as one watched external library) and a disposable Immich
   bucket for Immich's own folders, with uploads to Immich refused (storage quota 0 per user, optionally a Caddy rule
   on the upload endpoints). Separate buckets or prefixes remain the simple setup when nothing is shared.
+- `container`: several containers can share one service account, a private network and start-up ordering, without
+  pods (so it works on podman 4.9). `container_home` (default `container_base_dir/container_name`, as before) decouples
+  the account's home from the container's name: calls with the same `container_user` and `container_home` share the
+  account and its rootless podman. `container_network` writes the Quadlet `<name>.network` unit (podman network
+  `<name>`, raw `[Network]` lines in `container_network_extra`) and joins the container to it, so containers reach each
+  other by name. `container_unit_extra` and `container_service_extra` add raw `[Unit]` (e.g. `Requires=`/`After=` on
+  another container's unit) and `[Service]` lines. With none of them set, the units, accounts and files are the same
+  as before. The account's comment now comes from its home's name (the container's name by default), and a build
+  context is `~/build-<name>` when the home isn't named after the container. With a network the role creates
+  `/var/lib/cni` if missing: podman 4 (Ubuntu 24.04) otherwise mounts an empty directory over `/var/lib` for rootless
+  networks, hiding the account's network configs ("network not found"). The `container-full` scenario also runs two
+  containers of one account on a network.
 
 ## 0.2.0
 

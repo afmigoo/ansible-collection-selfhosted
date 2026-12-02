@@ -8,3 +8,37 @@
       ansible.builtin.import_role:
         name: afmigoo.selfhosted.container
         vars_from: test-full
+
+    # Two containers of one user (same container_user and container_home) on a private network: pair-client starts
+    # after pair-web and reaches it by name. One include each: handlers of a looped include_role would see only the
+    # last item's vars. The block's vars beat the test-full vars above, which the pair resets where it doesn't use them
+    - name: Run two containers sharing a user and a network
+      vars:
+        container_enable: true
+        container_user: selfhosted-pair
+        container_home: /var/lib/selfhosted/pair
+        container_image: docker.io/library/busybox:1.37
+        container_build: {}
+        container_network: pair
+        container_network_extra: [Subnet=10.89.42.0/24]
+        container_ports: []
+        container_volumes: []
+        container_host_mounts: []
+        container_env: {}
+        container_secret_env: {}
+        container_service_extra: [TimeoutStartSec=120]
+      block:
+        - name: Run pair-web
+          ansible.builtin.include_role:
+            name: afmigoo.selfhosted.container
+          vars:
+            container_name: pair-web
+            container_extra: ["Exec=sh -c 'echo paired > /tmp/index.html && httpd -f -p 8080 -h /tmp'"]
+
+        - name: Run pair-client after it
+          ansible.builtin.include_role:
+            name: afmigoo.selfhosted.container
+          vars:
+            container_name: pair-client
+            container_unit_extra: [Requires=pair-web.service, After=pair-web.service]
+            container_extra: [Exec=sleep infinity]
