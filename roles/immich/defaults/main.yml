@@ -1,0 +1,107 @@
+---
+# Master gate, the role does nothing unless enabled
+immich_enable: false
+
+# Prefix of the containers and units (<name>-server, -ml, -postgres, -redis) and name of their private network. They
+# all run as immich_user, home /var/lib/selfhosted/<name>
+immich_name: immich
+
+# System account that owns all of Immich's containers (container_user of each)
+immich_user: selfhosted-{{ immich_name }}
+
+# Server and machine learning must be the same version; both pinned, bump them yourself (and the two images below
+# from that release's docker-compose.yml)
+immich_version: v3.4.2
+immich_server_image: ghcr.io/immich-app/immich-server:{{ immich_version }}
+# CPU image; hardware acceleration needs one of its -cuda, -openvino, ... tags
+immich_ml_image: ghcr.io/immich-app/immich-machine-learning:{{ immich_version }}
+# Exactly as the v3.4.2 release's docker-compose.yml pins them
+immich_postgres_image: >-
+  ghcr.io/immich-app/postgres:14-vectorchord0.4.3-pgvectors0.2.0@sha256:bcf63357191b76a916ae5eb93464d65c07511da41e3bf7a8416db519b40b1c23
+immich_valkey_image: docker.io/valkey/valkey:9@sha256:418652cfb58ef879d4978c33553735d7147016032d5aefaa14c828e611eb9dfd
+
+# Host port of the server, published on 127.0.0.1 only (for a local reverse proxy such as afmigoo.selfhosted.caddy)
+immich_port: 2283
+
+# immich_db_password has no default: it is required (keep it in vault), letters and digits only, at least 16. Postgres
+# takes it when it creates the database, so changing it later needs ALTER USER in the database too
+
+# Machine learning (smart search, faces, OCR) in its own container; needs about 1-2 GB of memory more
+immich_ml_enable: true
+
+# The containers' private network; X-Forwarded-For is trusted from it, which is where connections to the published
+# port come from (rootless podman forwards them from inside the network)
+immich_network_subnet: 10.89.0.0/24
+immich_trusted_proxies: "{{ immich_network_subnet }}"
+
+# Local directories: Immich's /data (holds the folders that aren't elsewhere), the database and the model cache. The
+# database must be on local disk
+immich_data_dir: /var/lib/selfhosted/{{ immich_name }}/data
+immich_postgres_dir: /var/lib/selfhosted/{{ immich_name }}/postgres
+immich_ml_cache_dir: /var/lib/selfhosted/{{ immich_name }}/model-cache
+
+# Where each of Immich's folders lives on the host, mounted at /data/<folder>:
+#   - {{ immich_data_dir }}/<folder>: inside the data dir (no mount of its own)
+#   - a path under /srv/s3: an afmigoo.selfhosted.s3_mount bucket (or prefix) mounted there, with owner immich_user;
+#     the run fails, and the server waits, while it isn't mounted
+#   - any other path: a local directory, created by the role
+# By default the originals (library, with the storage template on), thumbnails, encoded videos and database dumps go
+# to S3, and uploads (a landing buffer) and profile pictures stay local
+immich_library_location: /srv/s3/{{ immich_name }}-library
+immich_thumbs_location: /srv/s3/{{ immich_name }}-thumbs
+immich_encoded_video_location: /srv/s3/{{ immich_name }}-encoded-video
+immich_backups_location: /srv/s3/{{ immich_name }}-backups
+immich_upload_location: "{{ immich_data_dir }}/upload"
+immich_profile_location: "{{ immich_data_dir }}/profile"
+
+# Run the checksum integrity check (reads every original) once a month, on the 1st at 04:00; off by default, like the
+# other two integrity checks
+immich_checksum_check: false
+
+# Immich's system config, deep-merged (combine recursive; lists are replaced) over the role's defaults below and
+# rendered to the file IMMICH_CONFIG_FILE points at. That makes the settings read-only in the web UI. Keys as in
+# Immich's config file docs, e.g. {newVersionCheck: {enabled: false}, ffmpeg: {transcode: all}}
+immich_config: {}
+
+# Private, not meant to be overridden; see immich_config. Every key is from v3.4.2's server/src/dtos/config.dto.ts.
+# Off: the integrity checks and the external library scan (each walks or reads the whole library every night, which
+# on S3 means a LIST per folder or a GET per file) and file watching. On: the storage template (originals move from the
+# local upload folder to library), the nightly tasks, the database dump and machine learning
+_immich_config_defaults:
+  integrityChecks:
+    missingFiles:
+      enabled: false
+    untrackedFiles:
+      enabled: false
+    checksumFiles:
+      enabled: "{{ immich_checksum_check | bool }}"
+      cronExpression: 0 4 1 * *
+  library:
+    scan:
+      enabled: false
+    watch:
+      enabled: false
+  storageTemplate:
+    enabled: true
+    hashVerificationEnabled: true
+  backup:
+    database:
+      enabled: true
+  nightlyTasks:
+    databaseCleanup: true
+    generateMemories: true
+    syncQuotaUsage: true
+    missingThumbnails: true
+    clusterNewFaces: true
+  machineLearning:
+    enabled: "{{ immich_ml_enable | bool }}"
+    urls: ["http://{{ immich_name }}-ml:3003"]
+    clip:
+      enabled: true
+    facialRecognition:
+      enabled: true
+    ocr:
+      enabled: true
+# The folders under /data (v3.4.2's StorageFolder) and where s3_mount mounts buckets
+_immich_folders: [library, upload, thumbs, encoded-video, profile, backups]
+_immich_s3_root: /srv/s3

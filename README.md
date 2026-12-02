@@ -10,9 +10,10 @@ container a Quadlet unit in that user's systemd.
 
 | Role | What it does |
 |------|--------------|
-| `afmigoo.selfhosted.container` | Library role for the app roles: one container per call. Creates the service account `container_user` (default `selfhosted-<name>`, home `container_base_dir/<name>`, default base dir `/var/lib/selfhosted`) with a subuid/subgid range and lingering, pulls or builds the image as that user, writes the Quadlet unit and starts it |
+| `afmigoo.selfhosted.container` | Library role for the app roles: one container per call; several calls may share one account (`container_home`), a private Quadlet network and unit ordering. Creates the service account `container_user` (default `selfhosted-<name>`, home `container_home`, default `container_base_dir/<name>`, default base dir `/var/lib/selfhosted`) with a subuid/subgid range and lingering, pulls or builds the image as that user, writes the Quadlet unit and starts it |
 | `afmigoo.selfhosted.systemd_service` | Library role for services that run on the host: one systemd system unit per call, under its own system account (default `selfhosted-<name>`), from the caller's raw `[Unit]` and `[Service]` lines, with secrets in a root-only EnvironmentFile; `state: absent` removes it |
 | `afmigoo.selfhosted.s3_mount` | Mounts S3 buckets (any S3-compatible backend, e.g. Cloudflare R2) on the host at `/srv/s3/<name>` with the distro's rclone and a full VFS cache, one systemd unit per bucket via `systemd_service`, for containers to use through `container_host_mounts` |
+| `afmigoo.selfhosted.immich` | Immich photo server: server, machine learning, Postgres and Valkey as four containers of one account on a private network, server on `127.0.0.1:2283` for a reverse proxy; originals, thumbnails, encoded videos and database dumps on `s3_mount` buckets by default, everything else local; system config rendered from variables |
 | `afmigoo.selfhosted.caddy` | Caddy as the host's only reverse proxy and TLS terminator (automatic HTTPS), rootless on the host network via `container`: HTTP on 80, HTTPS on `caddy_https_port`, one site per `caddy_sites` entry proxying to 127.0.0.1; checks, never sets, the unprivileged port sysctl and ufw |
 | `afmigoo.selfhosted.minecraft` | Paper or Fabric Minecraft server. Builds its image on the host (mcrcon from source, Eclipse Temurin 25 JRE; the Paper jar or the Fabric installer checked against its sha256), downloads Fabric mods, manages `eula.txt` and chosen `server.properties` keys, runs it with `container` |
 
@@ -37,6 +38,7 @@ you (e.g. `harden_ufw_allowed_ports` in `afmigoo.provision.harden`); the
 | `afmigoo.selfhosted.minecraft` | `minecraft` |
 | `afmigoo.selfhosted.minecraft_from_scratch` | `afmigoo.provision.base`, `harden` and `podman`, then `minecraft` |
 | `afmigoo.selfhosted.s3_mount` | `s3_mount` |
+| `afmigoo.selfhosted.immich` | `immich` (its `user` entry point), `s3_mount`, then `immich` |
 | `afmigoo.selfhosted.caddy` | `caddy` |
 | `afmigoo.selfhosted.verify` | the `verification` entry point of every app role whose `<role>_enable` is true |
 
@@ -168,6 +170,8 @@ password as `MCRCON_PASS`, so `mcrcon` needs no `-p`.
         cache_max_size: 20G             # required: local disk for the VFS cache
         # prefix: ""                    # mount only a path inside the bucket
         # read_only: false
+        # owner: selfhosted-myapp       # files show as this account's (default selfhosted-s3)
+        # umask: "007"                  # quoted; other users can't read (default "002": they may)
         # rclone_args:                  # rclone mount options over the role's defaults
         #   dir_cache_time: 5m          # --dir-cache-time=5m (default 1m)
         #   vfs_write_back: 30s         # --vfs-write-back=30s
@@ -180,20 +184,33 @@ password as `MCRCON_PASS`, so `mcrcon` needs no `-p`.
 
 The role installs the distro's `rclone` and `fuse3` and runs each mount as
 the system account and group `selfhosted-s3` with `--vfs-cache-mode full`
-(cache in `/var/cache/selfhosted-s3/<name>`, at most `cache_max_size`, files
-dropped after 24 hours) and a one-minute directory cache, so objects added
-behind its back show up within a minute. Files show as `selfhosted-s3`'s with
-mode 0664 (directories 0775): its group may write, other users only read. A
-container gets in with `container_host_mounts` and `group: selfhosted-s3`.
+(cache in `/var/cache/selfhosted-s3/<name>`, files dropped after 24 hours)
+and a one-minute directory cache, so objects added behind its back show up
+within a minute. `cache_max_size` is a soft cap: rclone never evicts files
+that are open or not uploaded yet, so a large import, or the S3 side being
+down or refusing the key, grows the cache by everything still waiting. Leave
+headroom for the largest batch you write at once, and don't delete a cache
+(or set the entry `state: absent`) while uploads are pending: until they're
+uploaded, the cache holds the only copy. Files show as `selfhosted-s3`'s with
+mode 0664 (directories 0775, `umask: "002"`): its group may write, and every
+local account may read. `umask: "007"` (0660 and 0770) shuts out everyone but
+the owner and the group; use it for private data. A container gets in with
+`container_host_mounts` and `group: selfhosted-s3`.
 
 `rclone_args` tunes the rest of `rclone mount`: it is combined over the
 role's defaults (`vfs_cache_max_age: 24h`, `dir_cache_time: 1m`), each key
 rendered as `--key-with-dashes=value`, `true` as a bare flag, and `false` or
 null leaving the option out. The flags the layout above depends on (cache
-mode and dir, `--allow-other`, `--default-permissions`, uid, gid, umask,
-`--read-only`, `--vfs-cache-max-size`) are rendered by the role; nothing
+mode and dir, `--allow-other`, `--default-permissions`, uid, gid, umask
+(set it with `umask`), `--read-only`, `--vfs-cache-max-size`) are rendered by the role; nothing
 stops you from repeating one in `rclone_args`, where it wins, but the mount
 may then no longer behave as described here.
+With `owner`, files and directories show as owned by that existing account
+instead of `selfhosted-s3` (the group and modes stay), for an app that must
+own its files: the kernel lets only a file's owner set its modification time,
+so `group: selfhosted-s3` alone isn't enough for Immich, which sets it after
+moving an upload into its library. Create the account before the mount (the
+`immich` playbook does).
 The credentials are rclone `RCLONE_CONFIG_S3_*` variables in the unit's
 root-only env file; there is no `rclone.conf`. The bucket must exist already,
 since the remote doesn't try to create it (bucket-scoped R2 tokens can't).
@@ -207,6 +224,160 @@ would hide the mount from the host, and `NoNewPrivileges=` breaks the setuid
 `fusermount3`. Where an AppArmor profile confines `fusermount3` to a few
 directories (Ubuntu 26.04), the role allows `/srv/s3/*` in
 `/etc/apparmor.d/local/fusermount3` and reloads the profile.
+
+### Immich
+
+```yaml
+- name: Immich with its originals on R2
+  hosts: photos
+  gather_facts: false
+  become: true
+  vars:
+    immich_enable: true
+    immich_db_password: "{{ vault_immich_db_password }}"   # required, 16+ letters and digits
+    # immich_port: 2283                     # default, published on 127.0.0.1 only
+    # immich_ml_enable: true                # default; smart search, faces, OCR (1-2 GB of memory)
+    # immich_thumbs_location: /var/lib/selfhosted/immich/data/thumbs   # keep thumbnails local
+    # immich_checksum_check: false          # true: a monthly checksum run over the originals
+    # immich_config:                        # deep-merged over the role's defaults
+    #   newVersionCheck: {enabled: false}
+    s3_mount_enable: true
+    s3_mount_buckets:                       # one mount per folder; owner: Immich's account
+      - &immich_r2
+        name: immich-library                # /srv/s3/immich-library, the default immich_library_location
+        bucket: photos
+        prefix: library
+        owner: selfhosted-immich
+        umask: "007"                        # no other local account reads the photos or database dumps
+        provider: Cloudflare
+        endpoint: https://<account id>.r2.cloudflarestorage.com
+        access_key_id: "{{ vault_r2_access_key_id }}"
+        secret_access_key: "{{ vault_r2_secret_access_key }}"
+        cache_max_size: 2G
+        rclone_args: {dir_cache_time: 168h, vfs_fast_fingerprint: true, s3_chunk_size: 64M}
+      - {<<: *immich_r2, name: immich-thumbs, prefix: thumbs, cache_max_size: 1500M}
+      - {<<: *immich_r2, name: immich-encoded-video, prefix: encoded-video, cache_max_size: 256M}
+      - {<<: *immich_r2, name: immich-backups, bucket: photos-backups, prefix: "", cache_max_size: 256M}
+  tasks:
+    - name: Create Immich's account, which owns the files in its mounts
+      ansible.builtin.include_role:
+        name: afmigoo.selfhosted.immich
+        tasks_from: user
+    - name: Mount the buckets
+      ansible.builtin.include_role:
+        name: afmigoo.selfhosted.s3_mount
+    - name: Run Immich
+      ansible.builtin.include_role:
+        name: afmigoo.selfhosted.immich
+```
+
+The `immich` playbook runs the same three steps. Immich (`v3.4.2`) runs as
+four containers of the one account `selfhosted-immich` (home
+`/var/lib/selfhosted/immich`) on a private podman network (`immich`, subnet
+`immich_network_subnet`): `immich-server`, `immich-ml`, `immich-postgres` and
+`immich-redis` (Valkey, no password, reachable only from the network). Only
+the server publishes a port, `127.0.0.1:2283`; put `caddy` in front of it
+(`upstream: 127.0.0.1:2283`). Rootless podman hands connections to that port
+in from inside the network, so `IMMICH_TRUSTED_PROXIES` is the network's
+subnet. The server's unit requires the database's and Valkey's, so it starts
+after them and restarts with them. Server and machine learning are pinned to
+`immich_version`; Postgres and Valkey to the digests of that release's
+`docker-compose.yml`, so bump all of them together. The database password goes
+to the containers in 0600 env files; Postgres takes it only when it creates
+the database.
+
+Each of Immich's folders lives where its `immich_<folder>_location` says and
+is mounted at `/data/<folder>`: `<immich_data_dir>/<folder>` stays inside the
+local data dir, a path under `/srv/s3` must be an `s3_mount` mount (the run
+fails, and the server waits, while it isn't mounted), and any other path is a
+local directory the role creates. rclone 1.60 can't keep empty directories on
+S3, so each S3 folder is a mount of its own (a bucket, or a `prefix` of one)
+rather than local folders on top of one bucket. The defaults:
+
+| Folder | Default | Why |
+|--------|---------|-----|
+| `library` | S3 (`/srv/s3/immich-library`) | the originals; the storage template moves uploads here, one PUT each |
+| `thumbs` | S3 (`/srv/s3/immich-thumbs`) | thumbnails and previews, 10-20 % of the library |
+| `encoded-video` | S3 (`/srv/s3/immich-encoded-video`) | transcoded videos |
+| `backups` | S3 (`/srv/s3/immich-backups`, may be another bucket) | the nightly database dumps (14 kept), the one thing that can't be rebuilt |
+| `upload` | local | the landing buffer: metadata is read from local disk, aborted uploads never reach S3 |
+| `profile` | local | profile pictures |
+
+The S3 entries need `owner: selfhosted-immich`: after copying an upload into
+the library, Immich sets the file's modification time, which the kernel
+allows only the file's owner (the group `selfhosted-s3` isn't enough). The
+role fails while an S3 folder isn't owned by it (in check mode it only checks
+that the folders are mounted). Give them `umask: "007"` too: with the default
+`"002"` every local account on the host can read the originals and the
+database dumps (account emails, password hashes, OAuth and SMTP settings),
+which the local data dir (0750) and Postgres dir (0700) keep private.
+Uploads are on local disk until the storage template's move succeeds; if a
+move fails, the file stays in `upload/` until the job runs again, so back
+`upload/` up too or check now and then that it holds only `.immich`.
+
+Local disk, for a budget of about 10 GB:
+
+| What | Where | Size |
+|------|-------|------|
+| Postgres | `immich_postgres_dir` | 1-3 GB, growing with the library |
+| Model cache | `immich_ml_cache_dir` | about 1 GB with the default models |
+| rclone VFS caches | `/var/cache/selfhosted-s3/<name>` | the sum of `cache_max_size`, e.g. 2G + 1500M + 256M + 256M = 4 GB, plus whatever isn't uploaded yet |
+| `upload/`, `profile/` | `immich_data_dir` | uploads in flight, profile pictures |
+| Container images | the account's podman storage | about 4 GB more, not Immich data |
+
+`cache_max_size` is soft: files not uploaded yet stay in the cache. During a
+first bulk import, or while R2 is down or refuses the token, the library
+cache grows by the whole backlog, and once Immich has removed an upload from
+`upload/` that cache holds the only copy until rclone has uploaded it. Leave
+headroom for the largest import batch (a full disk also stops Postgres on the
+same filesystem), and never delete `/var/cache/selfhosted-s3/<name>`, or set
+its entry `state: absent`, while uploads are pending.
+
+With thumbnails on S3, every timeline view reads them from the thumbs mount's
+cache, and from R2 (one Class B GET each, cached afterwards) once they've
+dropped out of it: past `cache_max_size`, or after `vfs_cache_max_age` (24
+hours by default; raise it on the thumbs entry, e.g. `vfs_cache_max_age:
+720h`, to keep them longer within the size cap). Set
+`immich_thumbs_location: /var/lib/selfhosted/immich/data/thumbs` to keep them
+local instead, at 10-20 % of the library's size. Machine learning reads the
+previews, never the originals. Videos in accepted codecs stream the original
+from the library mount; `immich_config: {ffmpeg: {transcode: all}}` keeps a
+transcoded copy of each in `encoded-video` instead. A library cache smaller
+than an upload batch means thumbnail generation downloads some originals
+again (Class B, free egress on R2).
+
+Recommended `s3_mount` settings for Immich's mounts, as above:
+`dir_cache_time: 168h` (R2 has no change notifications, so rclone otherwise
+lists a directory again every minute something looks at it), `vfs_fast_fingerprint:
+true` (no HEAD request to open a cached file), `s3_chunk_size: 64M` (a 1 GB
+video in 16 multipart parts, Class A operations, instead of 200) and a
+`cache_max_size` cap per mount. Leave `no_modtime` and `use_server_modtime`
+unset: Immich reads modification times as the date of photos without EXIF
+dates. The long directory cache assumes Immich is the only writer: anything
+written to those prefixes behind the mount's back shows up only after a week
+or a restart of the mount.
+
+The system config is rendered to `/var/lib/selfhosted/immich/config/immich.json`
+(`IMMICH_CONFIG_FILE`) from the role's defaults with `immich_config`
+deep-merged over them; a change restarts the server, and Immich's settings
+page becomes read-only. The defaults turn off the three integrity checks (each
+night they list every folder, stat every original, or read originals for an
+hour, all on S3), the external library scan and file watching; they turn on
+the storage template, the nightly tasks, the daily database dump and machine
+learning (smart search, faces and OCR, reading the previews). With the
+integrity checks off nothing reports damaged originals, which is left to the
+bucket's durability; `immich_checksum_check: true` runs the checksum check on
+the 1st of each month (up to an hour). Every other setting keeps Immich's
+default; see Immich's config file docs for the keys.
+
+Immich needs 6 GB of memory with machine learning (`immich_ml_enable`), 4 GB
+without; turning it off later leaves the machine learning container running
+until you stop it. Manage the containers as the account:
+
+```sh
+sudo -u selfhosted-immich XDG_RUNTIME_DIR=/run/user/$(id -u selfhosted-immich) systemctl --user status immich-server
+sudo -u selfhosted-immich XDG_RUNTIME_DIR=/run/user/$(id -u selfhosted-immich) journalctl --user -u immich-server -f
+```
 
 ### Caddy
 
@@ -310,6 +481,10 @@ with its inputs as `vars:` and `apply: tags:` so the app's tags reach it:
     container_env: {TZ: UTC}
     container_secret_env: {API_TOKEN: "{{ vault_myapp_token }}"}   # 0600 EnvironmentFile
     container_extra: ["PodmanArgs=--stop-timeout=30"]              # raw [Container] lines
+    # container_unit_extra: []                  # raw [Unit] lines, e.g. ordering (see below)
+    # container_service_extra: []               # raw [Service] lines, after (and overriding) the role's
+    # container_network: ""                     # private Quadlet network shared by the user's containers
+    # container_network_extra: []               # raw [Network] lines, e.g. [Subnet=10.89.0.0/24]
     container_restart: "{{ __myapp_config is changed }}"           # restart for the app's own config files
   tags: [myapp]
 ```
@@ -324,6 +499,52 @@ fails instead of touching it — pick another `container_user` or
 secret env file restarts the service. When the app role has to write files the
 user owns before the container first starts, it creates the user first with
 `tasks_from: user` (as `minecraft` does).
+
+Several containers can share one service account, and with it one rootless
+podman, its networks and its systemd: pass the same `container_user` and
+`container_home` in each call. They can then join a private network
+(`container_network`): the role writes the Quadlet unit
+`<home>/.config/containers/systemd/<network>.network` (podman network
+`<network>`, `container_network_extra` adds raw `[Network]` lines) and adds
+`Network=<network>.network`, so each container's unit requires the network's
+and the containers reach each other by `container_name`. `container_unit_extra`
+orders them (`Requires=` and `After=` on another container's `<name>.service`),
+and `container_service_extra` adds or overrides `[Service]` settings such as
+`TimeoutStartSec=`. This needs no pods, so it works on podman 4.4+ (Ubuntu
+24.04 has 4.9). Every container on a network must pass the same
+`container_network_extra`; podman creates the network once, so a change needs
+`podman network rm` with its containers stopped. With a network the role
+creates `/var/lib/cni` if it's missing: podman 4 otherwise hides all of
+`/var/lib` from a rootless network, and with it the account's network
+configs, so the containers fail with "network not found". The account's comment is
+taken from its home's name, and a build context is `~/build-<name>` when the
+home isn't named after the container.
+
+One `include_role` per container, not a loop: the handlers of a looped
+`include_role` see only the last item's variables, so they would restart the
+wrong container.
+
+```yaml
+- name: Run the app's database
+  ansible.builtin.include_role:
+    name: afmigoo.selfhosted.container
+  vars: &myapp
+    container_enable: true
+    container_name: myapp-db
+    container_user: selfhosted-myapp
+    container_home: /var/lib/selfhosted/myapp
+    container_image: docker.io/library/postgres:17
+    container_network: myapp
+
+- name: Run the app's web server, which reaches the database as myapp-db
+  ansible.builtin.include_role:
+    name: afmigoo.selfhosted.container
+  vars:
+    <<: *myapp
+    container_name: myapp-web
+    container_image: docker.io/library/nginx:1.29
+    container_unit_extra: [Requires=myapp-db.service, After=myapp-db.service]
+```
 
 `container_host_mounts` is for host directories that are mountpoints of their
 own, such as a FUSE mount. Each one becomes `Volume=<host>:<path>:rslave`
@@ -385,8 +606,8 @@ make build      # collection tarball
 
 ### Molecule tests
 
-`extensions/molecule/` has one scenario per role (`container`, `systemd_service`, `s3_mount`, `caddy`,
-`minecraft`), plus
+`extensions/molecule/` has one scenario per role (`container`, `systemd_service`, `s3_mount`, `immich`,
+`caddy`, `minecraft`), plus
 `minecraft-fabric` for the Fabric backend. Each runs its role alone with the
 role's test vars: `roles/<role>/vars/test.yml` (`import_role` with
 `vars_from: test`), or `test-<scenario>.yml` for a scenario of its own (the role
@@ -403,6 +624,8 @@ the role's `verification` entry point on all of them at once, and destroys them.
   the container reads it through that group, can't write to it, sees a mount made
   under it later (rslave), doesn't start while it's unmounted and starts by
   itself once it's back, and that the run fails on a host path that isn't mounted.
+  Two more busybox containers share one account and a private network: one
+  fetches from the other by name, and its unit is ordered after it.
 - `systemd_service` runs a shell loop as a system unit (shared platforms, as
   `container`). Before converge it runs converge in check mode on the fresh
   hosts. `verify.yml` also checks that the service gets its secrets literally,
@@ -413,9 +636,23 @@ the role's `verification` entry point on all of them at once, and destroys them.
   podman on each VM, with the bucket and key from the role's test vars
   (shared platforms). Before converge it runs converge in check mode on the
   fresh hosts. `verify.yml` moves files both ways between Garage and the mount,
-  checks that the mount group may write and others only read, that the
+  checks that the mount group may write and others only read (nothing with
+  `umask: "007"`), that `owner` replaces the files' owner, that the
   read-only mount refuses even root, that nobody else can write to the
-  directory under a stopped mount, and `state: absent`.
+  directory under a stopped mount, `state: absent` (with a stale `owner`),
+  and that an owner that doesn't exist fails the run before a unit is written.
+- `immich` runs Immich without machine learning (2 vCPU and 3 GiB each: 6 vCPU,
+  9 GiB; `SERIAL=1` on a smaller host). `prepare.yml` runs the `s3_mount`
+  scenario's `prepare.yml` (the Garage server), adds a second bucket, creates
+  Immich's account and mounts library, thumbs and encoded-video (prefixes of
+  one bucket) and backups (the other bucket) with the recommended rclone
+  settings, owned by that account with `umask: "007"`. Before converge it runs converge in check
+  mode. `verify.yml` signs up an admin, checks the rendered system config,
+  uploads a photo through the API and finds it moved into the library mount
+  with its modification time and in Garage, its thumbnails in the thumbs
+  mount, a database dump in the backups bucket, that one account runs the
+  containers with the server's unit ordered after the database's, that a
+  changed config restarts only the server, and the port on 127.0.0.1 only.
 - `caddy` builds the image with the Cloudflare DNS module (1 vCPU and 2 GiB
   each: 3 vCPU, 6 GiB) and serves three sites (two on explicit ports, one of them 443) with certificates from
   Caddy's internal CA (`local_certs`, since ACME can't reach the VMs) in front

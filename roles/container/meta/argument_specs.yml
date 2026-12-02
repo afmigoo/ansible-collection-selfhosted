@@ -4,10 +4,14 @@ argument_specs:
     short_description: Run one container as a rootless podman Quadlet unit
     description:
       - Library role for app roles, which include it with include_role and vars; it does nothing unless container_enable.
-      - Creates container_user (home container_base_dir/container_name) with a subuid/subgid range and lingering if
-        it doesn't exist yet, refusing to touch an account that already exists under a different home, pulls
-        container_image or builds container_build as that user, writes the Quadlet unit to
+      - Creates container_user (home container_home, default container_base_dir/container_name) with a subuid/subgid
+        range and lingering if it doesn't exist yet, refusing to touch an account that already exists under a different
+        home, pulls container_image or builds container_build as that user, writes the Quadlet unit to
         ~/.config/containers/systemd/<name>.container and starts it in the user's systemd.
+      - Several containers share one user when their calls pass the same container_user and container_home; they can
+        then share a private Quadlet network (container_network), reach each other by container name, and order
+        their units with container_unit_extra (e.g. Requires= and After= on <other name>.service). No pods, so this
+        works on podman 4.4+.
       - Needs podman >= 4.4 (Quadlet) on the host; it doesn't install it. It installs acl, whose setfacl Ansible
         needs to run tasks as the service user when it logs in as a user other than root. Firewall rules and port
         redirects are out of scope.
@@ -25,14 +29,21 @@ argument_specs:
         type: str
         default: selfhosted-{{ container_name }}
         description:
-          - System account that owns the container, home container_base_dir/container_name. Namespaced by default so
-            it can't collide with a distro account or another service's user.
+          - System account that owns the container, home container_home. Namespaced by default so it can't collide with
+            a distro account or another service's user.
           - If the account already exists with a different home, the role fails instead of touching it; pick another
             container_user or container_name.
       container_base_dir:
         type: str
         default: /var/lib/selfhosted
-        description: Base directory for container_user's home (container_base_dir/container_name); created root:root, 0755.
+        description: Base directory for the default container_home; created root:root, 0755.
+      container_home:
+        type: str
+        default: "{{ container_base_dir }}/{{ container_name }}"
+        description:
+          - Home of container_user, where its Quadlet units, env files and podman storage live.
+          - Containers that share a user must pass the same container_user and container_home; the role refuses an
+            existing account under a different home.
       container_image:
         type: str
         default: ""
@@ -116,6 +127,38 @@ argument_specs:
         elements: str
         default: []
         description: Raw lines added to the unit's [Container] section (e.g. "Exec=httpd -f -p 8080").
+      container_unit_extra:
+        type: list
+        elements: str
+        default: []
+        description:
+          - Raw lines added to the unit's [Unit] section, e.g. C(["Requires=myapp-db.service",
+            "After=myapp-db.service"]) to start after, and stop with, another container of the same user.
+      container_service_extra:
+        type: list
+        elements: str
+        default: []
+        description:
+          - Raw lines added to the unit's [Service] section after the role's own (Restart=always,
+            TimeoutStartSec=300, ...), so a single-value setting given here overrides the role's.
+      container_network:
+        type: str
+        default: ""
+        description:
+          - Name of a private network (lowercase letters, digits, _ and -) for containers of the same user. The role
+            writes the Quadlet unit ~/.config/containers/systemd/<name>.network (podman network <name>) and adds
+            Network=<name>.network, so the container's unit requires the network's; containers on it reach each
+            other by container_name.
+          - Empty keeps podman's default network. Don't combine it with a Network= line in container_extra.
+      container_network_extra:
+        type: list
+        elements: str
+        default: []
+        description:
+          - Raw lines for the network's [Network] section (e.g. C(["Subnet=10.89.0.0/24"])). Every container on the
+            network must pass the same lines, or the calls rewrite each other's file.
+          - podman creates the network once (podman network create --ignore); a change takes effect only after
+            the network is removed, with its containers stopped.
       container_restart:
         type: bool
         default: false
@@ -131,7 +174,7 @@ argument_specs:
   user:
     short_description: Create a container's service user
     description:
-      - Creates container_user (home container_base_dir/container_name) if it doesn't exist yet, gives it a
+      - Creates container_user (home container_home) if it doesn't exist yet, gives it a
         subuid/subgid range and enables lingering. Refuses to touch an account that already exists under a
         different home.
       - main runs this too. App roles call it first (tasks_from user) when they need the user to own files before the
@@ -146,14 +189,21 @@ argument_specs:
         type: str
         default: selfhosted-{{ container_name }}
         description:
-          - System account that owns the container, home container_base_dir/container_name. Namespaced by default so
-            it can't collide with a distro account or another service's user.
+          - System account that owns the container, home container_home. Namespaced by default so it can't collide with
+            a distro account or another service's user.
           - If the account already exists with a different home, the role fails instead of touching it; pick another
             container_user or container_name.
       container_base_dir:
         type: str
         default: /var/lib/selfhosted
-        description: Base directory for container_user's home (container_base_dir/container_name); created root:root, 0755.
+        description: Base directory for the default container_home; created root:root, 0755.
+      container_home:
+        type: str
+        default: "{{ container_base_dir }}/{{ container_name }}"
+        description:
+          - Home of container_user, where its Quadlet units, env files and podman storage live.
+          - Containers that share a user must pass the same container_user and container_home; the role refuses an
+            existing account under a different home.
       container_subid_start:
         type: int
         default: 100000

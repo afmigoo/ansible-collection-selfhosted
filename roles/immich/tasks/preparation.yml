@@ -1,0 +1,64 @@
+---
+# immich_name prefixes container names (<name>-postgres, the longest, must stay a valid 32-character user name too),
+# and the default immich_user is selfhosted-<name>, which must also fit in 32 characters.
+# Immich's docs allow only letters and digits in the database password
+- name: Check the inputs
+  ansible.builtin.assert:
+    that:
+      - immich_name is match('^[a-z][a-z0-9-]{0,22}$')
+      - immich_user is match('^[a-z_][a-z0-9_-]{0,31}$')
+      - immich_db_password is defined and immich_db_password is string and immich_db_password is match('^[A-Za-z0-9]{16,}$')
+      - immich_port | int >= 1 and immich_port | int <= 65535
+      - immich_config is mapping
+      - immich_network_subnet is match('^[0-9.]+/[0-9]+$')
+      - >-
+        [immich_data_dir, immich_postgres_dir, immich_ml_cache_dir] | reject('match', '^/[^:,%\\s]*[^/:,%\\s]$')
+        | list | length == 0
+    fail_msg: >-
+      immich_name must be lowercase letters, digits and - (up to 23 characters, starting with a letter; got
+      '{{ immich_name }}'), immich_user a user name of up to 32 characters (got '{{ immich_user }}'; the default
+      selfhosted-<name> allows a name of up to 21), immich_db_password (required, keep it in vault) at least 16 letters and digits,
+      immich_port a port number, immich_config a dict, immich_network_subnet a CIDR, and immich_data_dir,
+      immich_postgres_dir and immich_ml_cache_dir absolute paths without a trailing /, :, commas, % or spaces.
+    quiet: true
+
+# Each folder: inside the data dir, an S3 mount (under /srv/s3, a mountpoint of its own) or another local directory
+- name: Sort Immich's folders by where they live
+  ansible.builtin.set_fact:
+    _immich_home: /var/lib/selfhosted/{{ immich_name }}
+    _immich_locations: >-
+      {% set locations = [] %}{% for folder in _immich_folders %}{% set host = lookup('ansible.builtin.vars',
+      'immich_' ~ folder | replace('-', '_') ~ '_location') %}{% set _ = locations.append({'folder': folder,
+      'host': host, 'kind': 'data' if host == immich_data_dir ~ '/' ~ folder else ('s3' if host is match(
+      _immich_s3_root ~ '/') else 'local')}) %}{% endfor %}{{ locations }}
+
+- name: Check the folders' locations
+  ansible.builtin.assert:
+    that:
+      - __immich_location.host is match('^/[^:,%\\s]*[^/:,%\\s]$')
+      - __immich_location.host is not search('(^|/)\.\.?(/|$)')
+      - _immich_locations | selectattr('host', '==', __immich_location.host) | list | length == 1
+      - __immich_location.kind == 'data' or not __immich_location.host.startswith(immich_data_dir ~ '/')
+    fail_msg: >-
+      immich_{{ __immich_location.folder | replace('-', '_') }}_location must be an absolute path without . or ..
+      parts, a trailing /, :, commas, % or spaces, used by no other folder, and inside immich_data_dir only as
+      {{ immich_data_dir }}/{{ __immich_location.folder }}. Got '{{ __immich_location.host }}'.
+    quiet: true
+  loop: "{{ _immich_locations }}"
+  loop_control:
+    loop_var: __immich_location
+    label: "{{ __immich_location.folder }}"
+
+- name: Set the containers' mounts
+  ansible.builtin.set_fact:
+    # owner immich_user on the s3_mount entry lets the server set the files' times; the group lets it in at all
+    _immich_host_mounts: >-
+      {% set mounts = [] %}{% for location in _immich_locations | selectattr('kind', '==', 's3') %}{% set _ =
+      mounts.append({'host': location.host, 'path': '/data/' ~ location.folder, 'read_only': false,
+      'group': 'selfhosted-s3'}) %}{% endfor %}{{ mounts }}
+    _immich_local_volumes: >-
+      {{ _immich_locations | selectattr('kind', '==', 'local') | map(attribute='host')
+         | zip(_immich_locations | selectattr('kind', '==', 'local') | map(attribute='folder')
+               | map('regex_replace', '^', '/data/'))
+         | map('join', ':') | list }}
+    _immich_config: "{{ _immich_config_defaults | combine(immich_config, recursive=true) }}"

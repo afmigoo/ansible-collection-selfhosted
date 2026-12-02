@@ -1,0 +1,20 @@
+---
+- name: Immich
+  when: immich_enable | bool
+  block:
+    - name: Preparation
+      ansible.builtin.import_tasks: preparation.yml
+      tags: [immich, always]
+
+    # The user has to own the data and config dirs before the containers first start
+    - name: Create the service user
+      ansible.builtin.import_tasks: user.yml
+      tags: [immich, immich_data]
+
+    - name: Data
+      ansible.builtin.import_tasks: _main/data.yml
+      tags: [immich, immich_data]
+
+    - name: Containers
+      ansible.builtin.import_tasks: _main/containers.yml
+      tags: [immich, immich_containers]

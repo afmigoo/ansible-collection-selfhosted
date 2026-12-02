@@ -1,0 +1,66 @@
+---
+# The s3_mount scenario's Garage server (bucket molecule), plus a bucket for the database dumps; then Immich's account,
+# which owns the files in its mounts, and the mounts themselves
+- name: Garage
+  ansible.builtin.import_playbook: ../s3_mount/prepare.yml
+
+- name: Prepare
+  hosts: all
+  gather_facts: false
+  become: true
+  tasks:
+    - name: Create the backups bucket
+      ansible.builtin.shell:
+        cmd: |
+          set -euo pipefail
+          g() { podman exec garage /garage "$@"; }
+          if g bucket info molecule-backups >/dev/null 2>&1; then exit 0; fi
+          g bucket create molecule-backups
+          g bucket allow --read --write --owner molecule-backups --key molecule
+          echo changed
+        executable: /bin/bash
+      register: __garage_backups
+      changed_when: "'changed' in __garage_backups.stdout"
+
+    # What afmigoo.provision.podman installs: podman and uidmap for rootless podman (the container role installs
+    # acl itself)
+    - name: Install podman
+      ansible.builtin.apt:
+        name: [podman, uidmap]
+        state: present
+        update_cache: true
+        cache_valid_time: 3600
+
+    - name: Create Immich's account
+      ansible.builtin.import_role:
+        name: afmigoo.selfhosted.immich
+        tasks_from: user
+        vars_from: test
+
+    # Library, thumbs and encoded-video under prefixes of the bucket, backups in a bucket of their own, at the role's
+    # default locations, owned by Immich's account and closed to other users, with the rclone settings the README
+    # recommends for Immich; immich-unowned, without owner, is for verify.yml to check the role refuses it. The
+    # credentials are those of roles/s3_mount/vars/test.yml
+    - name: Load the s3_mount test vars for the Garage credentials
+      ansible.builtin.include_vars:
+        file: "{{ lookup('ansible.builtin.env', 'MOLECULE_PROJECT_DIRECTORY') }}/roles/s3_mount/vars/test.yml"
+        name: __s3_test
+
+    - name: Mount the buckets
+      ansible.builtin.include_role:
+        name: afmigoo.selfhosted.s3_mount
+      vars:
+        s3_mount_enable: true
+        s3_mount_buckets: >-
+          {% set buckets = [] %}{% for name, bucket in [['library', 'molecule'], ['thumbs', 'molecule'],
+          ['encoded-video', 'molecule'], ['backups', 'molecule-backups']] %}{% set _ = buckets.append(
+          __s3_test.s3_mount_buckets[0] | combine({
+            'name': 'immich-' ~ name,
+            'bucket': bucket,
+            'prefix': 'immich/' ~ name if bucket == 'molecule' else '',
+            'owner': 'selfhosted-immich',
+            'umask': '007',
+            'cache_max_size': '200M',
+            'rclone_args': {'dir_cache_time': '168h', 'vfs_fast_fingerprint': true, 's3_chunk_size': '64M'}})) %}{%
+          endfor %}{{ buckets + [__s3_test.s3_mount_buckets[0] | combine({'name': 'immich-unowned', 'prefix': 'immich/unowned',
+          'cache_max_size': '50M'})] }}

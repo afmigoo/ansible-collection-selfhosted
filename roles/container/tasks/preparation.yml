@@ -5,10 +5,12 @@
       - container_name is match('^[a-z_][a-z0-9_-]{0,31}$')
       - (container_image | length > 0) != (container_build | length > 0)
       - container_build | length == 0 or (container_build.containerfile | default('') | length > 0)
+      - container_network is match('^([a-z0-9][a-z0-9_-]{0,62})?$')
     fail_msg: >-
-      container_name must be a valid user name (lowercase, up to 32 characters), and exactly one of container_image and
-      container_build (with its containerfile) must be set. Got name {{ container_name }},
-      image '{{ container_image }}', build keys {{ container_build.keys() | list }}.
+      container_name must be a valid user name (lowercase, up to 32 characters), exactly one of container_image and
+      container_build (with its containerfile) must be set, and container_network empty or a name of lowercase
+      letters, digits, _ and -. Got name {{ container_name }}, image '{{ container_image }}', build keys
+      {{ container_build.keys() | list }}, network '{{ container_network }}'.
     quiet: true
 
 # Quadlet arrived in podman 4.4; the role doesn't install podman, afmigoo.provision.podman does

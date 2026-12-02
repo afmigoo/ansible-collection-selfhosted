@@ -9,9 +9,13 @@ container_enable: false
 # another service's user (e.g. a plain "postgres"); the role refuses to touch an existing account under another home
 container_user: selfhosted-{{ container_name }}
 
-# Home of container_user is {{ container_base_dir }}/{{ container_name }}; the role creates this base dir itself
-# (root:root, 0755) before creating the user
+# The role creates this base dir itself (root:root, 0755) before creating the user
 container_base_dir: /var/lib/selfhosted
+
+# Home of container_user. Several containers share one user (and its rootless podman, networks and systemd) when
+# their calls pass the same container_user and container_home, e.g. {{ container_base_dir }}/myapp for myapp-db and
+# myapp-web
+container_home: "{{ container_base_dir }}/{{ container_name }}"
 
 # Exactly one of the two: an image to pull, or a Containerfile to build on the host as the service user
 container_image: ""
@@ -37,6 +41,20 @@ container_env: {}
 container_secret_env: {}
 # Raw lines for the unit's [Container] section (e.g. "Exec=httpd -f", "PodmanArgs=--stop-timeout=60")
 container_extra: []
+# Raw lines for the unit's [Unit] section, e.g. ordering after another container of the same user:
+# ["Requires=myapp-db.service", "After=myapp-db.service"]
+container_unit_extra: []
+# Raw lines for the unit's [Service] section, after the role's own (so a single-value setting such as
+# TimeoutStartSec= overrides it)
+container_service_extra: []
+
+# A private network for containers of the same user: the role writes the Quadlet <name>.network unit (podman network
+# <name>) and joins the container to it, where the others reach it by its container_name. Empty: podman's default
+# network. Every container on the network must pass the same container_network_extra
+container_network: ""
+# Raw lines for the network's [Network] section (e.g. "Subnet=10.89.0.0/24", "Internal=true"). podman creates the
+# network once; later changes need it removed first (podman network rm, with its containers stopped)
+container_network_extra: []
 
 # Subordinate id ranges are handed out from here when the service user has none
 container_subid_start: 100000

@@ -1,6 +1,8 @@
 ---
-# rclone_args is combined over the role's rclone defaults, so an entry can override or drop single options
+# rclone_args is combined over the role's rclone defaults, so an entry can override or drop single options. no_log:
+# the result holds the secret keys
 - name: Fill in the buckets' defaults
+  no_log: true
   ansible.builtin.set_fact:
     _s3_mount_buckets: >-
       {% set buckets = [] %}{% for bucket in s3_mount_buckets %}{% set _ = buckets.append(_s3_mount_bucket_defaults
@@ -8,12 +10,17 @@
       %}{% endfor %}{{ buckets }}
 
 # The name ends up in a unit name, a path and an env file name; the bucket, prefix and rclone_args keys in the unit's
-# ExecStart (rclone_args values are quoted there, so they may hold spaces, but no quotes, backslashes or newlines)
+# ExecStart (rclone_args values are quoted there, so they may hold spaces, but no quotes, backslashes or newlines).
+# The loop runs over indexes: a loop item is part of the task's result (shown with -v), and an entry holds its secret key
 - name: Check the buckets
+  vars:
+    __s3_mount_bucket: "{{ _s3_mount_buckets[__s3_mount_index] }}"
   ansible.builtin.assert:
     that:
       - __s3_mount_bucket.name | default('') is match('^[a-z0-9][a-z0-9_-]{0,31}$')
       - __s3_mount_bucket.state in ['present', 'absent']
+      - __s3_mount_bucket.owner is match('^([a-z_][a-z0-9_-]{0,31})?$')
+      - __s3_mount_bucket.umask is string and __s3_mount_bucket.umask is match('^0[0-7]{2}$')
       - >-
         __s3_mount_bucket.state == 'absent' or (
         __s3_mount_bucket.bucket | default('') is match('^[a-z0-9][a-z0-9._-]{1,62}$')
@@ -32,14 +39,15 @@
       Bucket '{{ __s3_mount_bucket.name | default('') }}': name must be lowercase letters, digits, _ and - (up to 32
       characters, starting with a letter or digit) and state present or absent. A present entry also needs a bucket
       name, endpoint, access_key_id, secret_access_key and cache_max_size (an rclone size such as 10G), and a prefix
-      without quotes, backslashes, %, $ or spaces. rclone_args must be a dict of option names (lowercase letters,
+      without quotes, backslashes, %, $ or spaces. owner, if set, must be a user name, and umask a quoted
+      octal string that keeps the owner's rights ('002' or '007'). rclone_args must be a dict of option names (lowercase letters,
       digits, _ and -, without the leading --) to strings, numbers, booleans or null; values without quotes,
       backslashes or newlines.
     quiet: true
-  loop: "{{ _s3_mount_buckets }}"
+  loop: "{{ range(_s3_mount_buckets | length) | list }}"
   loop_control:
-    loop_var: __s3_mount_bucket
-    label: "{{ __s3_mount_bucket.name | default('') }}"
+    loop_var: __s3_mount_index
+    label: "{{ _s3_mount_buckets[__s3_mount_index].name | default('') }}"
 
 - name: Check the bucket names are unique
   ansible.builtin.assert:

@@ -1,0 +1,188 @@
+---
+argument_specs:
+  main:
+    short_description: Run Immich in rootless podman
+    description:
+      - Runs Immich (server, machine learning, Postgres with VectorChord, Valkey) as four Quadlet containers of one
+        system account, immich_user, with afmigoo.selfhosted.container, on a private podman network; only the server
+        publishes a port, 127.0.0.1:immich_port, for a reverse proxy on the same host (e.g. afmigoo.selfhosted.caddy).
+        The server's unit requires the database's and Valkey's. Needs podman >= 4.4 on the host; no pods, so podman
+        4.9 (Ubuntu 24.04) works.
+      - Each of Immich's folders lives where its immich_<folder>_location says, mounted at /data/<folder>. By default
+        the originals (library), thumbnails, encoded videos and database dumps are on afmigoo.selfhosted.s3_mount
+        buckets (paths under /srv/s3, owner immich_user), and the upload folder (a landing buffer the storage template
+        empties), profile pictures, the database and the model cache stay on local disk.
+      - The system config is rendered from the role's defaults and immich_config to a file IMMICH_CONFIG_FILE points
+        at, which makes Immich's settings read-only in the web UI. The defaults turn off the integrity checks, the
+        external library scan and file watching (each walks or reads the whole library) and turn on the storage
+        template, the nightly tasks, the database dump and machine learning (smart search, faces, OCR).
+      - Secrets (the database password) reach the containers through 0600 env files.
+    author: afmigoo
+    options:
+      immich_enable:
+        type: bool
+        default: false
+        description: Master gate; the role does nothing unless true.
+      immich_name:
+        type: str
+        default: immich
+        description:
+          - Prefix of the containers and units (<name>-server, <name>-ml, <name>-postgres, <name>-redis), name of their
+            network, and the home /var/lib/selfhosted/<name>. Lowercase letters, digits and -, up to 23 characters
+            (up to 21 with the default immich_user, which must fit in 32).
+      immich_user:
+        type: str
+        default: selfhosted-{{ immich_name }}
+        description: System account that owns all four containers (a user name of up to 32 characters).
+      immich_version:
+        type: str
+        default: v3.4.2
+        description: Version tag of the server and machine learning images, which must match.
+      immich_server_image:
+        type: str
+        default: ghcr.io/immich-app/immich-server:{{ immich_version }}
+        description: Server image.
+      immich_ml_image:
+        type: str
+        default: ghcr.io/immich-app/immich-machine-learning:{{ immich_version }}
+        description: Machine learning image, the CPU one; append e.g. -openvino to the tag for hardware acceleration.
+      immich_postgres_image:
+        type: str
+        default: ghcr.io/immich-app/postgres:14-vectorchord0.4.3-pgvectors0.2.0@sha256:bcf63357191b76a916ae5eb93464d65c07511da41e3bf7a8416db519b40b1c23
+        description: Postgres image, pinned by digest as in the v3.4.2 release's docker-compose.yml; update it with immich_version.
+      immich_valkey_image:
+        type: str
+        default: docker.io/valkey/valkey:9@sha256:418652cfb58ef879d4978c33553735d7147016032d5aefaa14c828e611eb9dfd
+        description: Valkey image, pinned by digest as in the v3.4.2 release's docker-compose.yml; update it with immich_version.
+      immich_port:
+        type: int
+        default: 2283
+        description: Host port of the server, published on 127.0.0.1 only.
+      immich_db_password:
+        type: str
+        no_log: true
+        description:
+          - Database password, required (keep it in vault); at least 16 letters and digits, as Immich allows no other
+            characters.
+          - Postgres takes it only when it creates the database. Changing it later restarts the containers with the
+            new one, which the database then refuses until you change it there too (ALTER USER postgres PASSWORD).
+      immich_ml_enable:
+        type: bool
+        default: true
+        description:
+          - Run the machine learning container and turn machine learning on in the config. It needs about 1-2 GB of
+            memory more; Immich wants 6 GB in total with it, 4 GB without.
+          - Turning it off later leaves the existing container running; stop it yourself.
+      immich_network_subnet:
+        type: str
+        default: 10.89.0.0/24
+        description:
+          - Subnet of the containers' private network. podman creates the network once; changing it later needs the
+            network removed (podman network rm <name>, with the containers stopped).
+      immich_trusted_proxies:
+        type: str
+        default: "{{ immich_network_subnet }}"
+        description:
+          - IMMICH_TRUSTED_PROXIES, the addresses (comma-separated, CIDR allowed) whose X-Forwarded-For Immich trusts.
+            Rootless podman forwards connections to the published port from inside the network, so that is where a
+            local reverse proxy's requests come from.
+      immich_data_dir:
+        type: str
+        default: /var/lib/selfhosted/{{ immich_name }}/data
+        description: Local directory mounted at /data; holds every folder whose location is <immich_data_dir>/<folder>.
+      immich_postgres_dir:
+        type: str
+        default: /var/lib/selfhosted/{{ immich_name }}/postgres
+        description:
+          - The database's directory, on local disk (Immich doesn't support network shares for it). Created only when
+            missing; Postgres then owns it (a subordinate id of immich_user).
+      immich_ml_cache_dir:
+        type: str
+        default: /var/lib/selfhosted/{{ immich_name }}/model-cache
+        description: Local directory for downloaded models (about 1 GB with the defaults).
+      immich_library_location:
+        type: str
+        default: /srv/s3/{{ immich_name }}-library
+        description:
+          - "Host location of library/, the originals (the storage template moves uploads here). Every location takes
+            one of: <immich_data_dir>/<folder> (inside the data dir); a path under /srv/s3, an s3_mount mount (must be
+            mounted, entry with owner immich_user, which the role checks; mounted with group selfhosted-s3); any other
+            absolute path, a local directory the role creates and mounts."
+      immich_thumbs_location:
+        type: str
+        default: /srv/s3/{{ immich_name }}-thumbs
+        description:
+          - Host location of thumbs/, thumbnails and previews. On S3 every timeline view reads them from the mount's
+            cache, or from S3 when they've dropped out of it. <immich_data_dir>/thumbs keeps them local (10-20 % of the
+            library's size).
+      immich_encoded_video_location:
+        type: str
+        default: /srv/s3/{{ immich_name }}-encoded-video
+        description: Host location of encoded-video/, the transcoded videos.
+      immich_backups_location:
+        type: str
+        default: /srv/s3/{{ immich_name }}-backups
+        description: Host location of backups/, the nightly database dumps; may be a mount of a separate bucket.
+      immich_upload_location:
+        type: str
+        default: "{{ immich_data_dir }}/upload"
+        description:
+          - Host location of upload/, where uploads land before the storage template moves them to library. Local by
+            default, so metadata extraction reads local disk and aborted uploads never reach S3.
+      immich_profile_location:
+        type: str
+        default: "{{ immich_data_dir }}/profile"
+        description: Host location of profile/, the users' profile pictures.
+      immich_checksum_check:
+        type: bool
+        default: false
+        description:
+          - Turn on the checksum integrity check monthly (1st of the month, 04:00), which reads originals for up to an
+            hour per run (Immich's default limits). The other two integrity checks stay off.
+      immich_config:
+        type: dict
+        default: {}
+        description:
+          - "Immich system config, deep-merged over the role's defaults (lists replace) and rendered to
+            /var/lib/selfhosted/<name>/config/immich.json; a change restarts the server. Keys as in Immich's config
+            file docs, e.g. C({ffmpeg: {transcode: all}, newVersionCheck: {enabled: false}})."
+          - Immich ignores unknown keys with a warning and refuses to start on invalid values.
+  user:
+    short_description: Create Immich's service user
+    description:
+      - Creates immich_user (home /var/lib/selfhosted/<immich_name>) with afmigoo.selfhosted.container's user entry
+        point. main runs this too; run it first (tasks_from user) when s3_mount entries name immich_user as owner,
+        since the account must exist before those buckets are mounted (the immich playbook does).
+    author: afmigoo
+    options:
+      immich_name:
+        type: str
+        default: immich
+        description: Names the home /var/lib/selfhosted/<name>.
+      immich_user:
+        type: str
+        default: selfhosted-{{ immich_name }}
+        description: System account that owns Immich's containers.
+  verification:
+    short_description: Verify Immich
+    description:
+      - Checks that the services are active and their containers running (machine learning only with
+        immich_ml_enable), and that the server answers /api/server/ping on 127.0.0.1:immich_port.
+    author: afmigoo
+    options:
+      immich_name:
+        type: str
+        default: immich
+        description: Prefix of the containers and units.
+      immich_user:
+        type: str
+        default: selfhosted-{{ immich_name }}
+        description: System account that owns the containers.
+      immich_ml_enable:
+        type: bool
+        default: true
+        description: Whether to check the machine learning container too.
+      immich_port:
+        type: int
+        default: 2283
+        description: Host port to check.

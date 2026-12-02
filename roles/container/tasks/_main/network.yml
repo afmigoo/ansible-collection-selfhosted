@@ -12,3 +12,15 @@
   ansible.builtin.systemd_service:
     name: network-online.target
     state: started
+
+# Podman 4 (e.g. 4.9 on Ubuntu 24.04) gives rootless containers on a network of their own a mount namespace where it
+# hides /var/lib/cni, or the nearest existing parent of it, under an empty directory. Without /var/lib/cni that is
+# /var/lib, and with it the service user's home and its network configs, so podman then can't find the network
+- name: Create /var/lib/cni for podman 4's rootless networks
+  ansible.builtin.file:
+    path: /var/lib/cni
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  when: container_network | length > 0

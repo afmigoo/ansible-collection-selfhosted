@@ -1,0 +1,10 @@
+#jinja2: lstrip_blocks: True
+# {{ ansible_managed }}
+[Unit]
+Description={{ container_network }} network (afmigoo.selfhosted)
+
+[Network]
+NetworkName={{ container_network }}
+{% for line in container_network_extra %}
+{{ line }}
+{% endfor %}

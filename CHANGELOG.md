@@ -1,5 +1,43 @@
 # Changelog
 
+## Unreleased
+
+- `container`: several containers can share one service account, a private network and start-up ordering, without
+  pods (so it works on podman 4.9). `container_home` (default `container_base_dir/container_name`, as before) decouples
+  the account's home from the container's name: calls with the same `container_user` and `container_home` share the
+  account and its rootless podman. `container_network` writes the Quadlet `<name>.network` unit (podman network
+  `<name>`, raw `[Network]` lines in `container_network_extra`) and joins the container to it, so containers reach each
+  other by name. `container_unit_extra` and `container_service_extra` add raw `[Unit]` (e.g. `Requires=`/`After=` on
+  another container's unit) and `[Service]` lines. With none of them set, the units, accounts and files are the same
+  as before. The account's comment now comes from its home's name (the container's name by default), and a build
+  context is `~/build-<name>` when the home isn't named after the container. With a network the role creates
+  `/var/lib/cni` if missing: podman 4 (Ubuntu 24.04) otherwise mounts an empty directory over `/var/lib` for rootless
+  networks, hiding the account's network configs ("network not found"). The `container` scenario also runs two
+  containers of one account on a network.
+- `s3_mount`: an entry's `owner` makes its files and directories show as owned by that existing account (rclone
+  `--uid`) instead of `selfhosted-s3`; group and modes stay. For apps that must own their files, e.g. to set their
+  modification times, which `group: selfhosted-s3` doesn't allow. An entry's `umask` (default `"002"`, as before)
+  sets rclone `--umask`; `"007"` keeps other local accounts out of the files. The docs now say `cache_max_size` is a
+  soft cap. The loops over the entries no longer show their secret keys with `-v`.
+- New role `immich`: Immich `v3.4.2` (`immich_version`, server and machine learning; Postgres and Valkey pinned by
+  digest as in the release's `docker-compose.yml`) as four containers of one account `immich_user` (default
+  `selfhosted-immich`) on a private podman network, using the new `container` options; the server's unit requires
+  the database's and Valkey's, and only the server publishes a port, `127.0.0.1:<immich_port>` (default 2283), with
+  `IMMICH_TRUSTED_PROXIES` set to the network's subnet. Each folder's host location is a variable
+  (`immich_<folder>_location`): inside the local data dir, an `s3_mount` mount under `/srv/s3` (required to be mounted,
+  with `group: selfhosted-s3`), or another local directory. By default library (originals, storage template on),
+  thumbs, encoded-video and backups (the database dumps) are on S3 mounts and upload and profile stay local, as do
+  Postgres and the model cache. The system config is rendered to `IMMICH_CONFIG_FILE` from the role's defaults with
+  `immich_config` deep-merged over them: integrity checks, external library scan and file watching off
+  (`immich_checksum_check` for a monthly checksum run), storage template, nightly tasks, database dump and machine
+  learning (smart search, faces, OCR) on. `immich_ml_enable` (default true) switches the machine learning container.
+  The required `immich_db_password` reaches the containers in 0600 env files. The `user` entry point creates the
+  account before the mounts, whose entries need `owner: selfhosted-immich` (the role checks it) and should have
+  `umask: "007"`; the role adds the account to `selfhosted-s3` before any container starts; the README documents the recommended
+  rclone settings, a local disk budget and the single-writer assumption. Playbook `afmigoo.selfhosted.immich` (account,
+  `s3_mount`, then the role), and `afmigoo.selfhosted.verify` checks it. Molecule scenario `immich` against Garage,
+  machine learning off.
+
 ## 0.2.0
 
 - `caddy`: DNS-01 challenges, for names the CA can't reach (e.g. records pointing into a VPN). `caddy_acme_dns`

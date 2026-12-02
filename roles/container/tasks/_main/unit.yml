@@ -11,6 +11,16 @@
         state: directory
         mode: "0700"
 
+    # Every container on the network writes the same file; Quadlet turns it into <name>-network.service, which the
+    # container's unit requires
+    - name: Write the Quadlet network
+      ansible.builtin.template:
+        src: config/containers/systemd/network.network.j2
+        dest: "{{ _container_home }}/.config/containers/systemd/{{ container_network }}.network"
+        mode: "0600"
+      when: container_network | length > 0
+      notify: Reload the container's user systemd
+
     # podman --env-file format: KEY=value, the value taken literally up to the end of the line
     - name: Write the secret environment file
       ansible.builtin.copy:
@@ -55,7 +65,10 @@
         that:
           - __container_quadlet.rc == 0
           - ('---' ~ container_name ~ '.service---') in __container_quadlet.stdout
-        fail_msg: "Quadlet did not generate {{ container_name }}.service: {{ __container_quadlet.stderr | default('') }}"
+          - container_network | length == 0 or ('---' ~ container_network ~ '-network.service---') in __container_quadlet.stdout
+        fail_msg: >-
+          Quadlet did not generate {{ container_name }}.service{{ (' or ' ~ container_network ~ '-network.service')
+          if container_network | length > 0 else '' }}: {{ __container_quadlet.stderr | default('') }}
         quiet: true
       when: not (ansible_check_mode and __container_unit is changed)
 
