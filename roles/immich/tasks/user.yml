@@ -1,0 +1,14 @@
+---
+# Also an entry point of its own (tasks_from: user): s3_mount entries with owner immich_user need the account before
+# the buckets are mounted, and the mounts before the rest of this role runs
+- name: Create Immich's service user
+  ansible.builtin.include_role:
+    name: afmigoo.selfhosted.container
+    tasks_from: user
+    apply:
+      tags: [immich, immich_data, immich_user]
+  vars:
+    container_name: "{{ immich_name }}-server"
+    container_user: "{{ immich_user }}"
+    container_home: /var/lib/selfhosted/{{ immich_name }}
+  tags: [immich, immich_data, immich_user]

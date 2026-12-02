@@ -1,0 +1,39 @@
+---
+- name: Check the services and their containers
+  ansible.builtin.include_role:
+    name: afmigoo.selfhosted.container
+    tasks_from: verification
+    apply:
+      tags: [immich, immich_verify]
+  vars:
+    container_name: "{{ immich_name }}-{{ __immich_container }}"
+    container_user: "{{ immich_user }}"
+  loop: "{{ ['postgres', 'redis'] + (['ml'] if immich_ml_enable | bool else []) + ['server'] }}"
+  loop_control:
+    loop_var: __immich_container
+  tags: [immich, immich_verify]
+
+- name: Probe Immich
+  tags: [immich, immich_verify]
+  block:
+    # The server may still be starting (the first start migrates the database)
+    - name: Ping the server
+      ansible.builtin.uri:
+        url: http://127.0.0.1:{{ immich_port }}/api/server/ping
+        return_content: true
+      register: __immich_ping
+      failed_when: false
+      check_mode: false
+      until: __immich_ping.status == 200
+      retries: 60
+      delay: 5
+
+    - name: Assert the server answers
+      ansible.builtin.assert:
+        that:
+          - __immich_ping.status == 200
+          - __immich_ping.json.res | default('') == 'pong'
+        fail_msg: >-
+          Ping on 127.0.0.1:{{ immich_port }}: {{ __immich_ping.status }} {{ __immich_ping.msg | default('') }}.
+          See journalctl --user -u {{ immich_name }}-server as {{ immich_user }}.
+        quiet: true

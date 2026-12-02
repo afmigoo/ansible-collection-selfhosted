@@ -1,0 +1,270 @@
+---
+- name: Verify
+  hosts: all
+  gather_facts: false
+  become: true
+  vars:
+    __immich_url: http://127.0.0.1:2283/api
+    __immich_admin: {email: molecule@example.com, password: molecule-Immich-Admin-7731, name: Molecule}
+    # 2024-05-06T07:08:09Z: the upload's modification time, which Immich sets on the file and keeps through the move
+    __immich_mtime: 1714979289
+    __immich_home: /var/lib/selfhosted/immich
+    __immich_xdg: /run/user/{{ ansible_facts.getent_passwd['selfhosted-immich'][1] }}
+  tasks:
+    - name: Verify the immich role with its test vars
+      ansible.builtin.import_role:
+        name: afmigoo.selfhosted.immich
+        tasks_from: verification
+        vars_from: test
+
+    - name: Load the s3_mount test vars, for the Garage client below
+      ansible.builtin.include_vars:
+        file: "{{ lookup('ansible.builtin.env', 'MOLECULE_PROJECT_DIRECTORY') }}/roles/s3_mount/vars/test.yml"
+
+    # A fresh server has no users; the first sign-up makes the admin (400 when verify runs again)
+    - name: Sign up the admin
+      ansible.builtin.uri:
+        url: "{{ __immich_url }}/auth/admin-sign-up"
+        method: POST
+        body_format: json
+        body: "{{ __immich_admin }}"
+        status_code: [201, 400]
+
+    - name: Log in
+      ansible.builtin.uri:
+        url: "{{ __immich_url }}/auth/login"
+        method: POST
+        body_format: json
+        body: {email: "{{ __immich_admin.email }}", password: "{{ __immich_admin.password }}"}
+        status_code: 201
+      register: __immich_login
+
+    - name: Remember the token
+      ansible.builtin.set_fact:
+        __immich_auth: {Authorization: "Bearer {{ __immich_login.json.accessToken }}"}
+
+    # The rendered system config: the role's defaults, immich_config's extra key, and read-only in the UI
+    - name: Read the system config and the server's features
+      ansible.builtin.uri:
+        url: "{{ __immich_url }}/{{ __immich_path }}"
+        headers: "{{ __immich_auth }}"
+      register: __immich_settings
+      loop: [system-config, server/features]
+      loop_control:
+        loop_var: __immich_path
+
+    - name: Check the config came from the role
+      ansible.builtin.assert:
+        that:
+          - __immich_config.integrityChecks.missingFiles.enabled is false
+          - __immich_config.integrityChecks.untrackedFiles.enabled is false
+          - __immich_config.integrityChecks.checksumFiles.enabled is false
+          - __immich_config.library.scan.enabled is false
+          - __immich_config.library.watch.enabled is false
+          - __immich_config.storageTemplate.enabled is true
+          - __immich_config.backup.database.enabled is true
+          - __immich_config.machineLearning.enabled is false
+          - __immich_config.machineLearning.urls == ['http://immich-ml:3003']
+          - __immich_config.newVersionCheck.enabled is false
+          - __immich_settings.results[1].json.configFile is true
+        fail_msg: "System config: {{ __immich_config }}; features: {{ __immich_settings.results[1].json }}"
+        quiet: true
+      vars:
+        __immich_config: "{{ __immich_settings.results[0].json }}"
+
+    # uri reads multipart files on the controller
+    - name: Upload the test photo through the API
+      ansible.builtin.uri:
+        url: "{{ __immich_url }}/assets"
+        method: POST
+        headers: "{{ __immich_auth }}"
+        body_format: form-multipart
+        body:
+          assetData:
+            filename: "{{ playbook_dir }}/molecule.jpg"
+            mime_type: image/jpeg
+          fileCreatedAt: "2024-05-06T07:08:09.000Z"
+          fileModifiedAt: "2024-05-06T07:08:09.000Z"
+        status_code: [200, 201]
+      register: __immich_upload
+
+    # Metadata extraction, then the storage template's move from upload/ (local) to library/ (the S3 mount), then
+    # thumbnails into thumbs/ (another S3 mount)
+    - name: Wait for the photo to be moved and get thumbnails
+      ansible.builtin.uri:
+        url: "{{ __immich_url }}/assets/{{ __immich_upload.json.id }}"
+        headers: "{{ __immich_auth }}"
+      register: __immich_asset
+      until:
+        - __immich_asset.json.originalPath is match('/data/library/')
+        - __immich_asset.json.thumbhash is truthy
+      retries: 60
+      delay: 5
+
+    - name: Fetch its thumbnail
+      ansible.builtin.uri:
+        url: "{{ __immich_url }}/assets/{{ __immich_upload.json.id }}/thumbnail"
+        headers: "{{ __immich_auth }}"
+      register: __immich_thumbnail
+
+    - name: Look for the files on the host
+      ansible.builtin.command: "{{ __immich_find }}"
+      register: __immich_found
+      changed_when: false
+      loop:
+        - find /srv/s3/immich-library -name molecule.jpg -printf '%P %T@\n'
+        - find /srv/s3/immich-thumbs -type f -not -name .immich
+        - find {{ __immich_home }}/data/upload -type f -not -name .immich
+      loop_control:
+        loop_var: __immich_find
+
+    - name: Check the original is in the library mount with its time, thumbnails in thumbs, and upload/ is empty
+      ansible.builtin.assert:
+        that:
+          - __immich_found.results[0].stdout_lines | length == 1
+          - ('/data/library/' ~ __immich_found.results[0].stdout.split()[0]) == __immich_asset.json.originalPath
+          - __immich_found.results[0].stdout.split()[1] | float | int == __immich_mtime
+          - __immich_found.results[1].stdout_lines | length >= 2
+          - __immich_found.results[2].stdout_lines | length == 0
+          - __immich_thumbnail.status == 200
+        fail_msg: >-
+          Library: {{ __immich_found.results[0].stdout_lines }} (asset at {{ __immich_asset.json.originalPath }});
+          thumbs: {{ __immich_found.results[1].stdout_lines }}; left in upload: {{ __immich_found.results[2].stdout_lines }}.
+        quiet: true
+
+    - name: Start a database dump
+      ansible.builtin.uri:
+        url: "{{ __immich_url }}/jobs"
+        method: POST
+        headers: "{{ __immich_auth }}"
+        body_format: json
+        body: {name: backup-database}
+        status_code: 204
+
+    # The mounts upload what's written to them after 5 s (rclone's default write-back)
+    - name: List the buckets through Garage
+      ansible.builtin.command: rclone lsf -R garage:{{ __immich_bucket }}
+      environment:
+        RCLONE_CONFIG_GARAGE_TYPE: s3
+        RCLONE_CONFIG_GARAGE_PROVIDER: Other
+        RCLONE_CONFIG_GARAGE_ENDPOINT: "{{ s3_mount_buckets[0].endpoint }}"
+        RCLONE_CONFIG_GARAGE_REGION: "{{ s3_mount_buckets[0].region }}"
+        RCLONE_CONFIG_GARAGE_ACCESS_KEY_ID: "{{ s3_mount_buckets[0].access_key_id }}"
+        RCLONE_CONFIG_GARAGE_SECRET_ACCESS_KEY: "{{ s3_mount_buckets[0].secret_access_key }}"
+        RCLONE_CONFIG_GARAGE_NO_CHECK_BUCKET: "true"
+      register: __garage_list
+      changed_when: false
+      until: >-
+        __garage_list.stdout_lines | select('search', __immich_pattern) | list | length > 0
+        and __garage_list.stdout_lines | select('search', '\.tmp$') | list | length == 0
+      retries: 30
+      delay: 5
+      loop:
+        - molecule/immich/library
+        - molecule/immich/thumbs
+        - molecule-backups
+      loop_control:
+        loop_var: __immich_bucket
+      vars:
+        __immich_pattern: >-
+          {{ {'molecule/immich/library': '/molecule\.jpg$', 'molecule/immich/thumbs': '\.(webp|jpeg)$',
+              'molecule-backups': 'immich-db-backup-.*\.sql\.gz$'}[__immich_bucket] }}
+
+    # One account runs them all, on its private network, and the server's unit needs the database and Valkey
+    - name: Check the containers as their account
+      become: true
+      become_user: selfhosted-immich
+      environment:
+        XDG_RUNTIME_DIR: "{{ __immich_xdg }}"
+      block:
+        - name: List the running containers
+          ansible.builtin.command: podman ps --format {{ '{{' }}.Names{{ '}}' }}
+          register: __immich_ps
+          changed_when: false
+
+        - name: Read the server's unit
+          ansible.builtin.systemd_service:
+            name: immich-server.service
+            scope: user
+          register: __immich_server_unit
+
+    - name: Check the account, network and ordering
+      ansible.builtin.assert:
+        that:
+          - __immich_ps.stdout_lines | sort == ['immich-postgres', 'immich-redis', 'immich-server']
+          - "'immich-postgres.service' in __immich_server_unit.status.Requires"
+          - "'immich-redis.service' in __immich_server_unit.status.Requires"
+          - "'immich-network.service' in __immich_server_unit.status.Requires"
+          - "'immich-postgres.service' in __immich_server_unit.status.After"
+        fail_msg: >-
+          Containers: {{ __immich_ps.stdout_lines }}; server Requires '{{ __immich_server_unit.status.Requires }}',
+          After '{{ __immich_server_unit.status.After }}'.
+        quiet: true
+
+    - name: Read the listening sockets on the port
+      ansible.builtin.command: ss -Htln sport = :2283
+      register: __immich_sockets
+      changed_when: false
+
+    - name: Check the port listens on 127.0.0.1 only
+      ansible.builtin.assert:
+        that:
+          - __immich_sockets.stdout_lines | length > 0
+          - __immich_sockets.stdout_lines | map('split') | map(attribute=3) | unique == ['127.0.0.1:2283']
+        fail_msg: "Listening on port 2283: {{ __immich_sockets.stdout_lines }}"
+        quiet: true
+
+    # A changed system config must restart the server, and only the server (the handlers of the server's include)
+    - name: Read the start times
+      ansible.builtin.command: &immich_started >-
+        podman container inspect --format {{ '{{' }}.Name{{ '}}' }}={{ '{{' }}.State.StartedAt{{ '}}' }}
+        immich-postgres immich-redis immich-server
+      become: true
+      become_user: selfhosted-immich
+      environment:
+        XDG_RUNTIME_DIR: "{{ __immich_xdg }}"
+      register: __immich_started_before
+      changed_when: false
+
+    - name: Change the system config
+      ansible.builtin.include_role:
+        name: afmigoo.selfhosted.immich
+        vars_from: test
+      vars:
+        immich_config:
+          newVersionCheck:
+            enabled: false
+          trash:
+            days: 31
+
+    - name: Verify the role after the change
+      ansible.builtin.include_role:
+        name: afmigoo.selfhosted.immich
+        tasks_from: verification
+        vars_from: test
+
+    - name: Read the start times again
+      ansible.builtin.command: *immich_started
+      become: true
+      become_user: selfhosted-immich
+      environment:
+        XDG_RUNTIME_DIR: "{{ __immich_xdg }}"
+      register: __immich_started_after
+      changed_when: false
+
+    - name: Read the system config again
+      ansible.builtin.uri:
+        url: "{{ __immich_url }}/system-config"
+        headers: "{{ __immich_auth }}"
+      register: __immich_config_after
+
+    - name: Check only the server restarted, with the new config
+      ansible.builtin.assert:
+        that:
+          - __immich_started_after.stdout_lines[:2] == __immich_started_before.stdout_lines[:2]
+          - __immich_started_after.stdout_lines[2] != __immich_started_before.stdout_lines[2]
+          - __immich_config_after.json.trash.days == 31
+        fail_msg: >-
+          Start times before {{ __immich_started_before.stdout_lines }}, after {{ __immich_started_after.stdout_lines }};
+          trash days {{ __immich_config_after.json.trash.days }}.
+        quiet: true

@@ -17,6 +17,23 @@
 - `s3_mount`: an entry's `owner` makes its files and directories show as owned by that existing account (rclone
   `--uid`) instead of `selfhosted-s3`; group and modes stay. For apps that must own their files, e.g. to set their
   modification times, which `group: selfhosted-s3` doesn't allow.
+- New role `immich`: Immich `v3.4.2` (`immich_version`, server and machine learning; Postgres and Valkey pinned by
+  digest as in the release's `docker-compose.yml`) as four containers of one account `immich_user` (default
+  `selfhosted-immich`) on a private podman network, using the new `container` options; the server's unit requires
+  the database's and Valkey's, and only the server publishes a port, `127.0.0.1:<immich_port>` (default 2283), with
+  `IMMICH_TRUSTED_PROXIES` set to the network's subnet. Each folder's host location is a variable
+  (`immich_<folder>_location`): inside the local data dir, an `s3_mount` mount under `/srv/s3` (required to be mounted,
+  with `group: selfhosted-s3`), or another local directory. By default library (originals, storage template on),
+  thumbs, encoded-video and backups (the database dumps) are on S3 mounts and upload and profile stay local, as do
+  Postgres and the model cache. The system config is rendered to `IMMICH_CONFIG_FILE` from the role's defaults with
+  `immich_config` deep-merged over them: integrity checks, external library scan and file watching off
+  (`immich_checksum_check` for a monthly checksum run), storage template, nightly tasks, database dump and machine
+  learning (smart search, faces, OCR) on. `immich_ml_enable` (default true) switches the machine learning container.
+  The required `immich_db_password` reaches the containers in 0600 env files. The `user` entry point creates the
+  account before the mounts, whose entries need `owner: selfhosted-immich`; the README documents the recommended
+  rclone settings, a local disk budget and the single-writer assumption. Playbook `afmigoo.selfhosted.immich` (account,
+  `s3_mount`, then the role), and `afmigoo.selfhosted.verify` checks it. Molecule scenario `immich` against Garage,
+  machine learning off.
 
 ## 0.2.0
 

@@ -1,0 +1,52 @@
+---
+- name: Look up the service user
+  ansible.builtin.getent:
+    database: passwd
+    key: "{{ immich_user }}"
+    fail_key: false
+
+# In check mode a new user doesn't exist yet to own the files
+- name: Write the data and config
+  when: (ansible_facts.getent_passwd | default({}))[immich_user] | default(none) is not none
+  block:
+    # The data dir holds the folders that live in it (upload and profile by default, each one's .immich marker);
+    # config holds the rendered system config, mounted read-only
+    - name: Create the data, config and local folder dirs
+      ansible.builtin.file:
+        path: "{{ __immich_dir }}"
+        state: directory
+        owner: "{{ immich_user }}"
+        group: "{{ immich_user }}"
+        mode: "0750"
+      loop: >-
+        {{ [immich_data_dir, _immich_home ~ '/config']
+           + _immich_locations | selectattr('kind', 'in', ['data', 'local']) | map(attribute='host') | list
+           + ([immich_ml_cache_dir] if immich_ml_enable | bool else []) }}
+      loop_control:
+        loop_var: __immich_dir
+
+    # Postgres' entrypoint hands its data dir to the container's postgres user (a subordinate id on the host) on the
+    # first start, so the role creates it only when it's missing and never changes its owner afterwards
+    - name: Look at the database dir
+      ansible.builtin.stat:
+        path: "{{ immich_postgres_dir }}"
+      register: __immich_postgres_dir
+
+    - name: Create the database dir
+      ansible.builtin.file:
+        path: "{{ immich_postgres_dir }}"
+        state: directory
+        owner: "{{ immich_user }}"
+        group: "{{ immich_user }}"
+        mode: "0700"
+      when: not __immich_postgres_dir.stat.exists
+
+    # Immich reads it as YAML or JSON and merges it over its own defaults; an invalid file stops the server
+    - name: Write the system config
+      ansible.builtin.copy:
+        content: "{{ _immich_config | to_nice_json(indent=2) }}\n"
+        dest: "{{ _immich_home }}/config/immich.json"
+        owner: "{{ immich_user }}"
+        group: "{{ immich_user }}"
+        mode: "0600"
+      register: __immich_config_file

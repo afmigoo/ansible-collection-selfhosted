@@ -1,0 +1,40 @@
+---
+# Tests the immich role alone, machine learning off: converge and verify run it with roles/immich/vars/test.yml
+# (vars_from: test). prepare.yml runs the s3_mount scenario's prepare.yml (a Garage server in rootful podman), adds a
+# second bucket, creates Immich's account and mounts library, thumbs, encoded-video (prefixes of one bucket) and
+# backups (the other bucket) with s3_mount, owned by that account. check runs converge in check mode first, then
+# converge, idempotence and its verification entry point. verify.yml also signs up an admin, uploads a photo through
+# the API and finds it moved into the library mount by the storage template (with the upload's modification time) and
+# in Garage, its thumbnails in the thumbs mount, a database dump in the backups bucket, the rendered system config,
+# the shared account and unit ordering, and the port on 127.0.0.1 only.
+# The server, Postgres, Valkey, Garage and rclone need more than the shared platforms get: 2 vCPU and 3 GiB per VM, so
+# three VMs need 6 vCPU and 9 GiB; on a smaller host run it with SERIAL=1 (make test-immich SERIAL=1).
+platforms:
+  - name: molecule-debian-13
+    box: debian/trixie64
+    cpus: 2
+    memory: 3072
+  - name: molecule-ubuntu-2404
+    box: cloud-image/ubuntu-24.04-amd64
+    box_url: file://${MOLECULE_SCENARIO_DIRECTORY}/../boxes/ubuntu-24.04.json
+    cpus: 2
+    memory: 3072
+  - name: molecule-ubuntu-2604
+    box: cloud-image/ubuntu-26.04-amd64
+    box_url: file://${MOLECULE_SCENARIO_DIRECTORY}/../boxes/ubuntu-26.04.json
+    cpus: 2
+    memory: 3072
+provisioner:
+  name: ansible
+scenario:
+  test_sequence:
+    - dependency
+    - destroy
+    - syntax
+    - create
+    - prepare
+    - check
+    - converge
+    - idempotence
+    - verify
+    - destroy
