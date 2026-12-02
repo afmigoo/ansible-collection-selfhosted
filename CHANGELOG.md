@@ -1,5 +1,21 @@
 # Changelog
 
+## Unreleased
+
+- New role `dufs`: the dufs file server (web UI and WebDAV, `docker.io/sigoden/dufs:v0.47.0`, the first release with
+  its security batch's fixes) run with `container` as `dufs_user` (default `selfhosted-dufs`), published on
+  `127.0.0.1:<dufs_port>` (default 8080) only. One instance serves one root, `dufs_serve_path` (default `/srv/data`),
+  with `dufs_host_mounts` passed to `container_host_mounts` (e.g. an `s3_mount` bucket with `group: selfhosted-s3`).
+  Accounts come from `dufs_users` (`name`, `password_hash`, `paths`, `read_write`), required, with SHA-512 crypt
+  hashes only (`$6$`, asserted); everything goes into a 0600 `config.yaml`, never on a command line, and a change
+  restarts the service. Uploads are on; overwriting, moving and deleting need `dufs_allow_delete` (default false),
+  though `read_write` accounts can still append to existing files;
+  search and zip downloads (`dufs_allow_search`, `dufs_allow_archive`) are off by default because both walk the whole
+  tree per request, which on a bucket costs a LIST per folder (and a GET per file for zip). The image has no `USER`, so
+  dufs runs as the container's root, the service account on the host, without a `User=` override. Playbook
+  `afmigoo.selfhosted.dufs`, and `afmigoo.selfhosted.verify` checks it. Molecule scenario `dufs` against a real
+  `s3_mount` bucket on Garage.
+
 ## 0.2.0
 
 - `caddy`: DNS-01 challenges, for names the CA can't reach (e.g. records pointing into a VPN). `caddy_acme_dns`

@@ -1,0 +1,15 @@
+---
+galaxy_info:
+  author: afmigoo
+  description: dufs file server (web UI and WebDAV) as a rootless podman Quadlet unit, for host mounts such as S3
+  license: MIT
+  min_ansible_version: "2.17"
+  platforms:
+    - name: Debian
+      versions:
+        - trixie
+    - name: Ubuntu
+      versions:
+        - noble
+        - resolute
+dependencies: []

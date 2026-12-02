@@ -1,0 +1,47 @@
+---
+- name: Check the service and its container
+  ansible.builtin.include_role:
+    name: afmigoo.selfhosted.container
+    tasks_from: verification
+    apply:
+      tags: [dufs, dufs_verify]
+  vars:
+    container_name: "{{ dufs_name }}"
+    container_user: "{{ dufs_user }}"
+  tags: [dufs, dufs_verify]
+
+- name: Probe dufs
+  tags: [dufs, dufs_verify]
+  block:
+    # A service that was just (re)started may still be starting. The health check needs no account
+    - name: Ask for dufs' health
+      ansible.builtin.uri:
+        url: http://127.0.0.1:{{ dufs_port }}/__dufs__/health
+        return_content: true
+      register: __dufs_health
+      failed_when: false
+      check_mode: false
+      until: __dufs_health.status == 200
+      retries: 30
+      delay: 2
+
+    # Without credentials the root must be refused: dufs serves everyone when it has no accounts
+    - name: List the root without credentials
+      ansible.builtin.uri:
+        url: http://127.0.0.1:{{ dufs_port }}/
+        status_code: [200, 401, 403]
+      register: __dufs_anonymous
+      check_mode: false
+      when: __dufs_health.status == 200
+
+    - name: Assert dufs is up and refuses anonymous access
+      ansible.builtin.assert:
+        that:
+          - __dufs_health.status == 200
+          - "__dufs_health.content | default('') is search('\"status\": *\"OK\"')"
+          - __dufs_anonymous.status | default(0) == 401
+        fail_msg: >-
+          Health on 127.0.0.1:{{ dufs_port }}: {{ __dufs_health.status }} {{ __dufs_health.msg | default('') }};
+          anonymous listing: {{ __dufs_anonymous.status | default('skipped') }}.
+          See journalctl --user -u {{ dufs_name }} as {{ dufs_user }}.
+        quiet: true
