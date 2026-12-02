@@ -248,6 +248,7 @@ directories (Ubuntu 26.04), the role allows `/srv/s3/*` in
         bucket: photos
         prefix: library
         owner: selfhosted-immich
+        umask: "007"                        # no other local account reads the photos or database dumps
         provider: Cloudflare
         endpoint: https://<account id>.r2.cloudflarestorage.com
         access_key_id: "{{ vault_r2_access_key_id }}"
@@ -304,7 +305,12 @@ rather than local folders on top of one bucket. The defaults:
 
 The S3 entries need `owner: selfhosted-immich`: after copying an upload into
 the library, Immich sets the file's modification time, which the kernel
-allows only the file's owner (the group `selfhosted-s3` isn't enough).
+allows only the file's owner (the group `selfhosted-s3` isn't enough). The
+role fails while an S3 folder isn't owned by it (in check mode it only checks
+that the folders are mounted). Give them `umask: "007"` too: with the default
+`"002"` every local account on the host can read the originals and the
+database dumps (account emails, password hashes, OAuth and SMTP settings),
+which the local data dir (0750) and Postgres dir (0700) keep private.
 Uploads are on local disk until the storage template's move succeeds; if a
 move fails, the file stays in `upload/` until the job runs again, so back
 `upload/` up too or check now and then that it holds only `.immich`.
@@ -315,9 +321,17 @@ Local disk, for a budget of about 10 GB:
 |------|-------|------|
 | Postgres | `immich_postgres_dir` | 1-3 GB, growing with the library |
 | Model cache | `immich_ml_cache_dir` | about 1 GB with the default models |
-| rclone VFS caches | `/var/cache/selfhosted-s3/<name>` | the sum of `cache_max_size`, e.g. 2G + 1500M + 256M + 256M = 4 GB |
+| rclone VFS caches | `/var/cache/selfhosted-s3/<name>` | the sum of `cache_max_size`, e.g. 2G + 1500M + 256M + 256M = 4 GB, plus whatever isn't uploaded yet |
 | `upload/`, `profile/` | `immich_data_dir` | uploads in flight, profile pictures |
 | Container images | the account's podman storage | about 4 GB more, not Immich data |
+
+`cache_max_size` is soft: files not uploaded yet stay in the cache. During a
+first bulk import, or while R2 is down or refuses the token, the library
+cache grows by the whole backlog, and once Immich has removed an upload from
+`upload/` that cache holds the only copy until rclone has uploaded it. Leave
+headroom for the largest import batch (a full disk also stops Postgres on the
+same filesystem), and never delete `/var/cache/selfhosted-s3/<name>`, or set
+its entry `state: absent`, while uploads are pending.
 
 With thumbnails on S3, every timeline view reads them from the thumbs mount's
 cache, and from R2 (one Class B GET each, cached afterwards) once they've
@@ -632,7 +646,7 @@ the role's `verification` entry point on all of them at once, and destroys them.
   scenario's `prepare.yml` (the Garage server), adds a second bucket, creates
   Immich's account and mounts library, thumbs and encoded-video (prefixes of
   one bucket) and backups (the other bucket) with the recommended rclone
-  settings, owned by that account. Before converge it runs converge in check
+  settings, owned by that account with `umask: "007"`. Before converge it runs converge in check
   mode. `verify.yml` signs up an admin, checks the rendered system config,
   uploads a photo through the API and finds it moved into the library mount
   with its modification time and in Garage, its thumbnails in the thumbs

@@ -1,10 +1,12 @@
 ---
-# immich_name prefixes container names (<name>-postgres, the longest, must stay a valid 32-character user name too).
+# immich_name prefixes container names (<name>-postgres, the longest, must stay a valid 32-character user name too),
+# and the default immich_user is selfhosted-<name>, which must also fit in 32 characters.
 # Immich's docs allow only letters and digits in the database password
 - name: Check the inputs
   ansible.builtin.assert:
     that:
       - immich_name is match('^[a-z][a-z0-9-]{0,22}$')
+      - immich_user is match('^[a-z_][a-z0-9_-]{0,31}$')
       - immich_db_password is defined and immich_db_password is string and immich_db_password is match('^[A-Za-z0-9]{16,}$')
       - immich_port | int >= 1 and immich_port | int <= 65535
       - immich_config is mapping
@@ -14,7 +16,8 @@
         | list | length == 0
     fail_msg: >-
       immich_name must be lowercase letters, digits and - (up to 23 characters, starting with a letter; got
-      '{{ immich_name }}'), immich_db_password (required, keep it in vault) at least 16 letters and digits,
+      '{{ immich_name }}'), immich_user a user name of up to 32 characters (got '{{ immich_user }}'; the default
+      selfhosted-<name> allows a name of up to 21), immich_db_password (required, keep it in vault) at least 16 letters and digits,
       immich_port a port number, immich_config a dict, immich_network_subnet a CIDR, and immich_data_dir,
       immich_postgres_dir and immich_ml_cache_dir absolute paths without a trailing /, :, commas, % or spaces.
     quiet: true

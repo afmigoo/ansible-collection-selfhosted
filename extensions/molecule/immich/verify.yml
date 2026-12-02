@@ -268,3 +268,34 @@
           Start times before {{ __immich_started_before.stdout_lines }}, after {{ __immich_started_after.stdout_lines }};
           trash days {{ __immich_config_after.json.trash.days }}.
         quiet: true
+
+    # An S3 folder whose s3_mount entry lacks owner: selfhosted-immich would leave every original in upload/; the role
+    # stops before anything changes (prepare.yml mounts immich-unowned without owner)
+    - name: Point a folder at a mount Immich doesn't own
+      block:
+        - name: Run the role with profile on the unowned mount
+          ansible.builtin.include_role:
+            name: afmigoo.selfhosted.immich
+            vars_from: test
+          vars:
+            immich_profile_location: /srv/s3/immich-unowned
+            immich_config:
+              newVersionCheck:
+                enabled: false
+              trash:
+                days: 31
+
+        - name: Note it didn't fail
+          ansible.builtin.set_fact:
+            __immich_unowned_failed: ""
+      rescue:
+        - name: Note which task failed
+          ansible.builtin.set_fact:
+            __immich_unowned_failed: "{{ ansible_failed_task.name }}"
+
+    - name: Check the owner check stopped it
+      ansible.builtin.assert:
+        that:
+          - __immich_unowned_failed == 'Check the S3 folders are mounted and owned by the service user'
+        fail_msg: "Failed task: '{{ __immich_unowned_failed }}'"
+        quiet: true

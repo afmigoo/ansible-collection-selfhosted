@@ -38,7 +38,8 @@
         vars_from: test
 
     # Library, thumbs and encoded-video under prefixes of the bucket, backups in a bucket of their own, at the role's
-    # default locations, owned by Immich's account, with the rclone settings the README recommends for Immich. The
+    # default locations, owned by Immich's account and closed to other users, with the rclone settings the README
+    # recommends for Immich; immich-unowned, without owner, is for verify.yml to check the role refuses it. The
     # credentials are those of roles/s3_mount/vars/test.yml
     - name: Load the s3_mount test vars for the Garage credentials
       ansible.builtin.include_vars:
@@ -58,6 +59,8 @@
             'bucket': bucket,
             'prefix': 'immich/' ~ name if bucket == 'molecule' else '',
             'owner': 'selfhosted-immich',
+            'umask': '007',
             'cache_max_size': '200M',
             'rclone_args': {'dir_cache_time': '168h', 'vfs_fast_fingerprint': true, 's3_chunk_size': '64M'}})) %}{%
-          endfor %}{{ buckets }}
+          endfor %}{{ buckets + [__s3_test.s3_mount_buckets[0] | combine({'name': 'immich-unowned', 'prefix': 'immich/unowned',
+          'cache_max_size': '50M'})] }}

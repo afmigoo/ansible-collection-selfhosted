@@ -11,6 +11,72 @@
   block:
     # The data dir holds the folders that live in it (upload and profile by default, each one's .immich marker);
     # config holds the rendered system config, mounted read-only
+    # Without owner: immich_user on the s3_mount entry everything still starts, but each storage template move into
+    # the mount fails at utimes (only the owner may set a file's times), so originals stay in the local upload/ only.
+    # In check mode the mounts must be up already (as the container role checks too), but the same run's s3_mount may
+    # still be about to change their owner, so only a real run checks it
+    - name: Probe the S3 folders' mounts
+      ansible.builtin.command: mountpoint -q {{ __immich_location.host | quote }}
+      register: __immich_s3_mounted
+      changed_when: false
+      failed_when: false
+      check_mode: false
+      loop: "{{ _immich_locations | selectattr('kind', '==', 's3') }}"
+      loop_control:
+        loop_var: __immich_location
+        label: "{{ __immich_location.folder }}"
+
+    - name: Look at the S3 folders' owners
+      ansible.builtin.stat:
+        path: "{{ __immich_location.host }}"
+        get_checksum: false
+      register: __immich_s3_stat
+      loop: "{{ _immich_locations | selectattr('kind', '==', 's3') }}"
+      loop_control:
+        loop_var: __immich_location
+        label: "{{ __immich_location.folder }}"
+
+    - name: Check the S3 folders are mounted and owned by the service user
+      ansible.builtin.assert:
+        that:
+          - __immich_s3_mounted.results | rejectattr('rc', '==', 0) | list | length == 0
+          - >-
+            ansible_check_mode or __immich_s3_stat.results | rejectattr('stat.pw_name', 'defined') | list | length == 0
+            and __immich_s3_stat.results | map(attribute='stat.pw_name') | reject('==', immich_user) | list | length == 0
+        fail_msg: >-
+          Not mounted: {{ __immich_s3_mounted.results | rejectattr('rc', '==', 0) | map(attribute='__immich_location.host')
+          | join(', ') or 'none' }}. Not owned by {{ immich_user }}: {{ __immich_s3_stat.results
+          | rejectattr('stat.pw_name', 'defined') | map(attribute='__immich_location.host') | list
+          + __immich_s3_stat.results | selectattr('stat.pw_name', 'defined') | rejectattr('stat.pw_name', '==', immich_user)
+          | map(attribute='__immich_location.host') | list }}. Each S3 folder needs an afmigoo.selfhosted.s3_mount entry
+          mounted there with owner: {{ immich_user }}, created before this role runs (see the README).
+        quiet: true
+
+    # Before any container starts: adding the group later (the server's container_host_mounts) restarts the user's
+    # systemd, which would stop the database that was just started, maybe in the middle of creating its cluster
+    - name: Add the service user to the S3 mounts' group
+      ansible.builtin.user:
+        name: "{{ immich_user }}"
+        groups: [selfhosted-s3]
+        append: true
+      register: __immich_s3_group
+      when: _immich_locations | selectattr('kind', '==', 's3') | list | length > 0
+
+    # The user's systemd keeps the groups it started with, and the containers inherit them from it
+    - name: Restart the user's systemd to pick up the group
+      ansible.builtin.systemd_service:
+        name: user@{{ ansible_facts.getent_passwd[immich_user][1] }}.service
+        state: restarted
+      when: __immich_s3_group is changed  # noqa: no-handler
+
+    - name: Wait for the user's systemd again
+      ansible.builtin.wait_for:
+        path: /run/user/{{ ansible_facts.getent_passwd[immich_user][1] }}/bus
+        timeout: 60
+      when:
+        - __immich_s3_group is changed
+        - not ansible_check_mode
+
     - name: Create the data, config and local folder dirs
       ansible.builtin.file:
         path: "{{ __immich_dir }}"

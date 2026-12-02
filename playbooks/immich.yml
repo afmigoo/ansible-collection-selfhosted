@@ -1,8 +1,8 @@
 ---
 # Immich on 127.0.0.1:2283, for a reverse proxy on the same host (e.g. the caddy playbook), with its S3 folders
 # mounted by s3_mount. Needs podman >= 4.4 on the host already (e.g. from afmigoo.provision.podman), and in the
-# inventory immich_db_password (vault) and s3_mount_buckets with an entry (owner: selfhosted-immich) for each
-# immich_<folder>_location under /srv/s3 (see the README for the recommended rclone settings). Creates Immich's
+# inventory immich_db_password (vault) and s3_mount_buckets with an entry (owner: selfhosted-immich, umask: "007")
+# for each immich_<folder>_location under /srv/s3 (see the README for the recommended rclone settings). Creates Immich's
 # account first, since the mounts' owner must exist before they're mounted:
 # ansible-playbook afmigoo.selfhosted.immich
 - name: Immich

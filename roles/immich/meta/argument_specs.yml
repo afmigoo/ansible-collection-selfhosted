@@ -28,11 +28,12 @@ argument_specs:
         default: immich
         description:
           - Prefix of the containers and units (<name>-server, <name>-ml, <name>-postgres, <name>-redis), name of their
-            network, and the home /var/lib/selfhosted/<name>. Lowercase letters, digits and -, up to 23 characters.
+            network, and the home /var/lib/selfhosted/<name>. Lowercase letters, digits and -, up to 23 characters
+            (up to 21 with the default immich_user, which must fit in 32).
       immich_user:
         type: str
         default: selfhosted-{{ immich_name }}
-        description: System account that owns all four containers.
+        description: System account that owns all four containers (a user name of up to 32 characters).
       immich_version:
         type: str
         default: v3.4.2
@@ -105,8 +106,8 @@ argument_specs:
         description:
           - "Host location of library/, the originals (the storage template moves uploads here). Every location takes
             one of: <immich_data_dir>/<folder> (inside the data dir); a path under /srv/s3, an s3_mount mount (must be
-            mounted, entry with owner immich_user; mounted with group selfhosted-s3); any other absolute path, a local
-            directory the role creates and mounts."
+            mounted, entry with owner immich_user, which the role checks; mounted with group selfhosted-s3); any other
+            absolute path, a local directory the role creates and mounts."
       immich_thumbs_location:
         type: str
         default: /srv/s3/{{ immich_name }}-thumbs

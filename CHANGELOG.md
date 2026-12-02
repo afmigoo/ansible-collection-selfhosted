@@ -32,7 +32,8 @@
   (`immich_checksum_check` for a monthly checksum run), storage template, nightly tasks, database dump and machine
   learning (smart search, faces, OCR) on. `immich_ml_enable` (default true) switches the machine learning container.
   The required `immich_db_password` reaches the containers in 0600 env files. The `user` entry point creates the
-  account before the mounts, whose entries need `owner: selfhosted-immich`; the README documents the recommended
+  account before the mounts, whose entries need `owner: selfhosted-immich` (the role checks it) and should have
+  `umask: "007"`; the role adds the account to `selfhosted-s3` before any container starts; the README documents the recommended
   rclone settings, a local disk budget and the single-writer assumption. Playbook `afmigoo.selfhosted.immich` (account,
   `s3_mount`, then the role), and `afmigoo.selfhosted.verify` checks it. Molecule scenario `immich` against Garage,
   machine learning off.
