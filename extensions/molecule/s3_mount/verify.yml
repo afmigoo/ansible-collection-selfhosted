@@ -68,12 +68,21 @@
       loop_control:
         loop_var: __mount_file
 
-    - name: Check the objects show up in the mounts, the prefix one at the read-only mount's root
+    - name: Look at the object in the read-only mount, whose entry sets owner
+      ansible.builtin.stat:
+        path: /srv/s3/data-ro/seen.txt
+      register: __mount_owned
+
+    - name: Check the objects show up in the mounts, the prefix one at the read-only mount's root, owned by nobody
       ansible.builtin.assert:
         that:
           - __mount_read.results[0].stdout == 'from-garage.txt'
           - __mount_read.results[1].stdout == 'ro/seen.txt'
-        fail_msg: "Read '{{ __mount_read.results | map(attribute='stdout') | list }}' {{ __mount_read.results | map(attribute='stderr') | list }}"
+          - __mount_owned.stat.pw_name == 'nobody'
+          - __mount_owned.stat.gr_name == 'selfhosted-s3'
+        fail_msg: >-
+          Read '{{ __mount_read.results | map(attribute='stdout') | list }}' {{ __mount_read.results | map(attribute='stderr') | list }};
+          seen.txt is {{ __mount_owned.stat.pw_name | default('-') }}:{{ __mount_owned.stat.gr_name | default('-') }}.
         quiet: true
 
     # Files in the mounts are selfhosted-s3's, 0664 (dirs 0775): its group may write, others only read

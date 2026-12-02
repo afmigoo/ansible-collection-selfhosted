@@ -14,6 +14,7 @@
     that:
       - __s3_mount_bucket.name | default('') is match('^[a-z0-9][a-z0-9_-]{0,31}$')
       - __s3_mount_bucket.state in ['present', 'absent']
+      - __s3_mount_bucket.owner is match('^([a-z_][a-z0-9_-]{0,31})?$')
       - >-
         __s3_mount_bucket.state == 'absent' or (
         __s3_mount_bucket.bucket | default('') is match('^[a-z0-9][a-z0-9._-]{1,62}$')
@@ -32,7 +33,7 @@
       Bucket '{{ __s3_mount_bucket.name | default('') }}': name must be lowercase letters, digits, _ and - (up to 32
       characters, starting with a letter or digit) and state present or absent. A present entry also needs a bucket
       name, endpoint, access_key_id, secret_access_key and cache_max_size (an rclone size such as 10G), and a prefix
-      without quotes, backslashes, %, $ or spaces. rclone_args must be a dict of option names (lowercase letters,
+      without quotes, backslashes, %, $ or spaces. owner, if set, must be a user name. rclone_args must be a dict of option names (lowercase letters,
       digits, _ and -, without the leading --) to strings, numbers, booleans or null; values without quotes,
       backslashes or newlines.
     quiet: true

@@ -72,6 +72,16 @@ argument_specs:
             type: bool
             default: false
             description: Mount the whole bucket read-only (rclone --read-only).
+          owner:
+            type: str
+            default: ""
+            description:
+              - An existing account the files and directories show as owned by (rclone --uid), instead of
+                selfhosted-s3; the group stays selfhosted-s3 and the modes 0664/0775, so the group may still write.
+              - For an app whose container must own its files, e.g. to set their modification times (utimes), which the
+                kernel allows only the owner; container_host_mounts' group membership isn't enough for that. Immich
+                needs it (afmigoo.selfhosted.immich, owner selfhosted-immich).
+              - The account must exist before this role runs, or the role fails.
           rclone_args:
             type: dict
             default: {}

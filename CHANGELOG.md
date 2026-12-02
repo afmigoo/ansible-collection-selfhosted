@@ -14,6 +14,9 @@
   `/var/lib/cni` if missing: podman 4 (Ubuntu 24.04) otherwise mounts an empty directory over `/var/lib` for rootless
   networks, hiding the account's network configs ("network not found"). The `container` scenario also runs two
   containers of one account on a network.
+- `s3_mount`: an entry's `owner` makes its files and directories show as owned by that existing account (rclone
+  `--uid`) instead of `selfhosted-s3`; group and modes stay. For apps that must own their files, e.g. to set their
+  modification times, which `group: selfhosted-s3` doesn't allow.
 
 ## 0.2.0
 

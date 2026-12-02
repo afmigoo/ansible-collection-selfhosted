@@ -168,6 +168,7 @@ password as `MCRCON_PASS`, so `mcrcon` needs no `-p`.
         cache_max_size: 20G             # required: local disk for the VFS cache
         # prefix: ""                    # mount only a path inside the bucket
         # read_only: false
+        # owner: selfhosted-myapp       # files show as this account's (default selfhosted-s3)
         # rclone_args:                  # rclone mount options over the role's defaults
         #   dir_cache_time: 5m          # --dir-cache-time=5m (default 1m)
         #   vfs_write_back: 30s         # --vfs-write-back=30s
@@ -194,6 +195,12 @@ mode and dir, `--allow-other`, `--default-permissions`, uid, gid, umask,
 `--read-only`, `--vfs-cache-max-size`) are rendered by the role; nothing
 stops you from repeating one in `rclone_args`, where it wins, but the mount
 may then no longer behave as described here.
+With `owner`, files and directories show as owned by that existing account
+instead of `selfhosted-s3` (the group and modes stay), for an app that must
+own its files: the kernel lets only a file's owner set its modification time,
+so `group: selfhosted-s3` alone isn't enough for Immich, which sets it after
+moving an upload into its library. Create the account before the mount (the
+`immich` playbook does).
 The credentials are rclone `RCLONE_CONFIG_S3_*` variables in the unit's
 root-only env file; there is no `rclone.conf`. The bucket must exist already,
 since the remote doesn't try to create it (bucket-scoped R2 tokens can't).
@@ -465,7 +472,8 @@ the role's `verification` entry point on all of them at once, and destroys them.
   podman on each VM, with the bucket and key from the role's test vars
   (shared platforms). Before converge it runs converge in check mode on the
   fresh hosts. `verify.yml` moves files both ways between Garage and the mount,
-  checks that the mount group may write and others only read, that the
+  checks that the mount group may write and others only read, that `owner`
+  replaces the files' owner, that the
   read-only mount refuses even root, that nobody else can write to the
   directory under a stopped mount, and `state: absent`.
 - `caddy` builds the image with the Cloudflare DNS module (1 vCPU and 2 GiB
