@@ -16,7 +16,9 @@
   containers of one account on a network.
 - `s3_mount`: an entry's `owner` makes its files and directories show as owned by that existing account (rclone
   `--uid`) instead of `selfhosted-s3`; group and modes stay. For apps that must own their files, e.g. to set their
-  modification times, which `group: selfhosted-s3` doesn't allow.
+  modification times, which `group: selfhosted-s3` doesn't allow. An entry's `umask` (default `"002"`, as before)
+  sets rclone `--umask`; `"007"` keeps other local accounts out of the files. The docs now say `cache_max_size` is a
+  soft cap. The loops over the entries no longer show their secret keys with `-v`.
 - New role `immich`: Immich `v3.4.2` (`immich_version`, server and machine learning; Postgres and Valkey pinned by
   digest as in the release's `docker-compose.yml`) as four containers of one account `immich_user` (default
   `selfhosted-immich`) on a private podman network, using the new `container` options; the server's unit requires

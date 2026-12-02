@@ -22,8 +22,9 @@ s3_mount_buckets:
     bucket: molecule
     prefix: /ro/
     read_only: true
-    # Files show as nobody's instead of selfhosted-s3's; verify.yml checks it
+    # Files show as nobody's instead of selfhosted-s3's, and other users can't read them; verify.yml checks it
     owner: nobody
+    umask: "007"
     endpoint: http://127.0.0.1:3900
     region: garage
     access_key_id: GK6d6f6c6563756c652d746573

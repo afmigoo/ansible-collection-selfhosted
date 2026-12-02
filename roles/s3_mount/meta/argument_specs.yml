@@ -7,8 +7,9 @@ argument_specs:
         s3_mount_buckets at /srv/s3/<name> with rclone mount (full VFS cache in /var/cache/selfhosted-s3/<name>),
         as the system unit selfhosted-s3-<name>.service run with afmigoo.selfhosted.systemd_service.
       - Every mount runs as the system account and group selfhosted-s3 (home /var/lib/selfhosted/s3). Files show as
-        owned by it with mode 0664 (directories 0775), so members of the group may write and other users read;
-        containers get in with afmigoo.selfhosted.container's container_host_mounts and group selfhosted-s3.
+        owned by it with mode 0664 (directories 0775; an entry's umask may lock other users out), so members of the
+        group may write and other users read; containers get in with afmigoo.selfhosted.container's
+        container_host_mounts and group selfhosted-s3.
       - The directory under each mount is selfhosted-s3's with mode 0700, so nothing lands on the local disk while
         the bucket isn't mounted.
       - Credentials live only in the unit's root-only env file, as rclone RCLONE_CONFIG_S3_* variables. The bucket
@@ -67,7 +68,8 @@ argument_specs:
             type: str
             description:
               - Upper limit of the VFS cache on local disk, as an rclone size (e.g. 10G). Required unless state is
-                absent; files still open or waiting to upload can take it over the limit.
+                absent. The limit is soft, since rclone never evicts files still open or waiting to upload, so a large
+                import or an outage of the S3 side can take the cache well over it.
           read_only:
             type: bool
             default: false
@@ -81,7 +83,15 @@ argument_specs:
               - For an app whose container must own its files, e.g. to set their modification times (utimes), which the
                 kernel allows only the owner; container_host_mounts' group membership isn't enough for that. Immich
                 needs it (afmigoo.selfhosted.immich, owner selfhosted-immich).
-              - The account must exist before this role runs, or the role fails.
+              - The account must exist before this role runs, or the role fails (in check mode the role only says
+                so, since the same run may create it).
+          umask:
+            type: str
+            default: "002"
+            description:
+              - rclone --umask, as a quoted octal string that keeps the owner's rights (0 first). C("002") gives files
+                0664 and directories 0775, so every local account may read them; C("007") gives 0660 and 0770, so only
+                the owner and the group selfhosted-s3 get in. Use C("007") for private data such as Immich's.
           rclone_args:
             type: dict
             default: {}
@@ -93,7 +103,7 @@ argument_specs:
                 vfs_fast_fingerprint: true, vfs_cache_max_age: false}). Values are quoted for systemd, so they may
                 hold spaces, but no quotes, backslashes or newlines."
               - The role renders its design flags itself (C(--vfs-cache-mode full), C(--allow-other),
-                C(--default-permissions), C(--uid), C(--gid), C(--umask 002), C(--cache-dir), C(--vfs-cache-max-size),
+                C(--default-permissions), C(--uid), C(--gid), C(--umask), C(--cache-dir), C(--vfs-cache-max-size),
                 C(--read-only)) and doesn't stop you from repeating one here; the later one wins, and the mount may
                 then break the permissions or cache layout described above.
   verification:

@@ -171,6 +171,7 @@ password as `MCRCON_PASS`, so `mcrcon` needs no `-p`.
         # prefix: ""                    # mount only a path inside the bucket
         # read_only: false
         # owner: selfhosted-myapp       # files show as this account's (default selfhosted-s3)
+        # umask: "007"                  # quoted; other users can't read (default "002": they may)
         # rclone_args:                  # rclone mount options over the role's defaults
         #   dir_cache_time: 5m          # --dir-cache-time=5m (default 1m)
         #   vfs_write_back: 30s         # --vfs-write-back=30s
@@ -183,18 +184,25 @@ password as `MCRCON_PASS`, so `mcrcon` needs no `-p`.
 
 The role installs the distro's `rclone` and `fuse3` and runs each mount as
 the system account and group `selfhosted-s3` with `--vfs-cache-mode full`
-(cache in `/var/cache/selfhosted-s3/<name>`, at most `cache_max_size`, files
-dropped after 24 hours) and a one-minute directory cache, so objects added
-behind its back show up within a minute. Files show as `selfhosted-s3`'s with
-mode 0664 (directories 0775): its group may write, other users only read. A
-container gets in with `container_host_mounts` and `group: selfhosted-s3`.
+(cache in `/var/cache/selfhosted-s3/<name>`, files dropped after 24 hours)
+and a one-minute directory cache, so objects added behind its back show up
+within a minute. `cache_max_size` is a soft cap: rclone never evicts files
+that are open or not uploaded yet, so a large import, or the S3 side being
+down or refusing the key, grows the cache by everything still waiting. Leave
+headroom for the largest batch you write at once, and don't delete a cache
+(or set the entry `state: absent`) while uploads are pending: until they're
+uploaded, the cache holds the only copy. Files show as `selfhosted-s3`'s with
+mode 0664 (directories 0775, `umask: "002"`): its group may write, and every
+local account may read. `umask: "007"` (0660 and 0770) shuts out everyone but
+the owner and the group; use it for private data. A container gets in with
+`container_host_mounts` and `group: selfhosted-s3`.
 
 `rclone_args` tunes the rest of `rclone mount`: it is combined over the
 role's defaults (`vfs_cache_max_age: 24h`, `dir_cache_time: 1m`), each key
 rendered as `--key-with-dashes=value`, `true` as a bare flag, and `false` or
 null leaving the option out. The flags the layout above depends on (cache
-mode and dir, `--allow-other`, `--default-permissions`, uid, gid, umask,
-`--read-only`, `--vfs-cache-max-size`) are rendered by the role; nothing
+mode and dir, `--allow-other`, `--default-permissions`, uid, gid, umask
+(set it with `umask`), `--read-only`, `--vfs-cache-max-size`) are rendered by the role; nothing
 stops you from repeating one in `rclone_args`, where it wins, but the mount
 may then no longer behave as described here.
 With `owner`, files and directories show as owned by that existing account
@@ -614,10 +622,11 @@ the role's `verification` entry point on all of them at once, and destroys them.
   podman on each VM, with the bucket and key from the role's test vars
   (shared platforms). Before converge it runs converge in check mode on the
   fresh hosts. `verify.yml` moves files both ways between Garage and the mount,
-  checks that the mount group may write and others only read, that `owner`
-  replaces the files' owner, that the
+  checks that the mount group may write and others only read (nothing with
+  `umask: "007"`), that `owner` replaces the files' owner, that the
   read-only mount refuses even root, that nobody else can write to the
-  directory under a stopped mount, and `state: absent`.
+  directory under a stopped mount, `state: absent` (with a stale `owner`),
+  and that an owner that doesn't exist fails the run before a unit is written.
 - `immich` runs Immich without machine learning (2 vCPU and 3 GiB each: 6 vCPU,
   9 GiB; `SERIAL=1` on a smaller host). `prepare.yml` runs the `s3_mount`
   scenario's `prepare.yml` (the Garage server), adds a second bucket, creates

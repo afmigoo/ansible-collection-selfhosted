@@ -30,6 +30,8 @@
           - "' --dir-cache-time=1m ' in __exec_starts.results[1].status.ExecStart"
           - "' --vfs-write-back=2s ' in __exec_starts.results[1].status.ExecStart"
           - "' --read-only ' in __exec_starts.results[1].status.ExecStart"
+          - "' --umask 002 ' in __exec_starts.results[0].status.ExecStart"
+          - "' --umask 007 ' in __exec_starts.results[1].status.ExecStart"
         fail_msg: "ExecStart of data and data-ro: {{ __exec_starts.results | map(attribute='status.ExecStart') | list }}"
         quiet: true
 
@@ -106,18 +108,23 @@
         - runuser -u molecule-other -- sh -c 'printf other > /srv/s3/data/other.txt'
         - runuser -u molecule-other -- cat /srv/s3/data/from-garage.txt
         - sh -c 'printf root > /srv/s3/data-ro/root.txt'
+        - runuser -u molecule-other -- cat /srv/s3/data-ro/seen.txt
+        - runuser -u molecule-writer -- cat /srv/s3/data-ro/seen.txt
       loop_control:
         loop_var: __mount_try
 
-    - name: Check the group may write, others only read, and the read-only mount refuses even root
+    - name: Check the group may write, others only read, the read-only mount refuses even root, and umask 007 others
       ansible.builtin.assert:
         that:
           - __mount_tries.results[0].rc == 0
           - __mount_tries.results[1].rc != 0
           - __mount_tries.results[2].rc == 0
           - __mount_tries.results[3].rc != 0
+          - __mount_tries.results[4].rc != 0
+          - __mount_tries.results[5].rc == 0
         fail_msg: >-
-          Return codes (writer writes, other writes, other reads, root writes read-only):
+          Return codes (writer writes, other writes, other reads, root writes read-only, other reads umask 007, writer
+          reads umask 007):
           {{ __mount_tries.results | map(attribute='rc') | list }} {{ __mount_tries.results | map(attribute='stderr') | list }}
         quiet: true
 
@@ -183,13 +190,14 @@
       ansible.builtin.set_fact:
         __s3_mount_ro: "{{ s3_mount_buckets[1] }}"
 
+    # An absent entry may keep its owner, even one that no longer exists (an app's account removed first)
     - name: Remove the data mount
       ansible.builtin.include_role:
         name: afmigoo.selfhosted.s3_mount
         vars_from: test
       vars:
         s3_mount_buckets:
-          - {name: data, state: absent}
+          - {name: data, state: absent, owner: molecule-gone}
           - "{{ __s3_mount_ro }}"
 
     - name: Look at what the data mount left
@@ -218,3 +226,38 @@
         tasks_from: verification
       vars:
         s3_mount_buckets: [{name: data-ro}]
+
+    # An owner that doesn't exist fails the run before anything is written (with --check the role only says so, since
+    # the same run may create the account; ansible_check_mode isn't set by a task's check_mode, so that isn't tested
+    # here)
+    - name: Add a mount owned by a missing account
+      block:
+        - name: Run the role with the missing owner
+          ansible.builtin.include_role:
+            name: afmigoo.selfhosted.s3_mount
+          vars:
+            s3_mount_enable: true
+            s3_mount_buckets:
+              - "{{ __s3_mount_ro }}"
+              - "{{ __s3_mount_ro | combine({'name': 'data-new', 'owner': 'molecule-gone'}) }}"
+
+        - name: Note it didn't fail
+          ansible.builtin.set_fact:
+            __missing_owner_failed: false
+      rescue:
+        - name: Note it failed
+          ansible.builtin.set_fact:
+            __missing_owner_failed: true
+
+    - name: Look for the new mount's unit
+      ansible.builtin.stat:
+        path: /etc/systemd/system/selfhosted-s3-data-new.service
+      register: __new_unit
+
+    - name: Check the run failed and no unit was written
+      ansible.builtin.assert:
+        that:
+          - __missing_owner_failed
+          - not __new_unit.stat.exists
+        fail_msg: "Real run failed: {{ __missing_owner_failed }}; unit written: {{ __new_unit.stat.exists }}"
+        quiet: true

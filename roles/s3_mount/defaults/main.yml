@@ -5,7 +5,8 @@ s3_mount_enable: false
 # One rclone FUSE mount per entry at /srv/s3/<name>, unit selfhosted-s3-<name>.service. Entries (see
 # meta/argument_specs.yml): name, bucket, endpoint, access_key_id, secret_access_key, cache_max_size (required), and
 # prefix (""), provider (Other; Cloudflare for R2), region (us-east-1), read_only (false), owner ("": selfhosted-s3),
-# rclone_args ({}), state (present; absent removes the unit, env file and cache, keeps the empty mountpoint)
+# umask ("002"; "007" hides the files from other users), rclone_args ({}), state (present; absent removes the unit,
+# env file and cache, keeps the empty mountpoint)
 s3_mount_buckets: []
 
 # Private, not meant to be overridden: one account and group for every mount, and where mounts and caches live
@@ -20,6 +21,7 @@ _s3_mount_bucket_defaults:
   region: us-east-1
   read_only: false
   owner: ""
+  umask: "002"
   rclone_args: {}
   state: present
 # rclone mount options every entry's rclone_args is combined over: key dir_cache_time: 1m renders as
