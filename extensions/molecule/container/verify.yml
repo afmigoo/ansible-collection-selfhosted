@@ -224,3 +224,124 @@
               /etc/subuid's selfhosted-guardtest entry changed: was '{{ __guardtest_subuid_before.stdout }}',
               now '{{ __guardtest_subuid_after.stdout }}'.
             quiet: true
+
+    # Two containers of one user (container_home shared) on a private network: pair-web serves, pair-client starts
+    # after it (container_unit_extra) and reaches it by name. One include each: handlers of a looped include_role
+    # would see only the last item's vars. The test vars loaded above are play vars, so the pair resets them
+    - name: Run pair-web, sharing a user and a network
+      ansible.builtin.include_role:
+        name: afmigoo.selfhosted.container
+      vars: &pair
+        container_enable: true
+        container_name: pair-web
+        container_user: selfhosted-pair
+        container_home: /var/lib/selfhosted/pair
+        container_image: docker.io/library/busybox:1.37
+        container_network: pair
+        container_network_extra: [Subnet=10.89.42.0/24]
+        container_ports: []
+        container_host_mounts: []
+        container_env: {}
+        container_secret_env: {}
+        container_unit_extra: []
+        container_service_extra: [TimeoutStartSec=120]
+        container_extra: ["Exec=sh -c 'echo paired > /tmp/index.html && httpd -f -p 8080 -h /tmp'"]
+
+    - name: Run pair-client after it
+      ansible.builtin.include_role:
+        name: afmigoo.selfhosted.container
+      vars:
+        <<: *pair
+        container_name: pair-client
+        container_unit_extra: [Requires=pair-web.service, After=pair-web.service]
+        container_extra: [Exec=sleep infinity]
+
+    - name: Check the pair as its user
+      become: true
+      become_user: selfhosted-pair
+      environment:
+        XDG_RUNTIME_DIR: /run/user/{{ ansible_facts.getent_passwd['selfhosted-pair'][1] }}
+      block:
+        - name: Look up the shared user
+          ansible.builtin.getent:
+            database: passwd
+            key: selfhosted-pair
+
+        - name: Fetch pair-web from pair-client by name
+          ansible.builtin.command: podman exec pair-client wget -q -O - http://pair-web:8080/
+          register: __pair_fetch
+          changed_when: false
+          failed_when: false
+          until: __pair_fetch.rc == 0
+          retries: 10
+          delay: 2
+
+        - name: Read pair-client's ordering and timeout
+          ansible.builtin.systemd_service:
+            name: pair-client.service
+            scope: user
+          register: __pair_client
+
+        - name: Read the network's subnet
+          ansible.builtin.command: >-
+            podman network inspect --format '{{ '{{' }}range .Subnets{{ '}}' }}{{ '{{' }}.Subnet{{ '}}' }}{{ '{{' }}end{{ '}}' }}' pair
+          register: __pair_subnet
+          changed_when: false
+
+    - name: Check the pair shares the user and network, reaches by name and is ordered
+      ansible.builtin.assert:
+        that:
+          - ansible_facts.getent_passwd['selfhosted-pair'][4] == '/var/lib/selfhosted/pair'
+          - ansible_facts.getent_passwd['selfhosted-pair'][3] == 'pair container (afmigoo.selfhosted)'
+          - __pair_fetch.rc == 0
+          - __pair_fetch.stdout == 'paired'
+          - "'pair-web.service' in __pair_client.status.After"
+          - "'pair-web.service' in __pair_client.status.Requires"
+          - "'pair-network.service' in __pair_client.status.Requires"
+          - __pair_client.status.TimeoutStartUSec == '2min'
+          - __pair_subnet.stdout == '10.89.42.0/24'
+        fail_msg: >-
+          User {{ ansible_facts.getent_passwd['selfhosted-pair'] }}; fetch rc {{ __pair_fetch.rc }}
+          '{{ __pair_fetch.stdout }}{{ __pair_fetch.stderr }}'; pair-client After '{{ __pair_client.status.After }}',
+          Requires '{{ __pair_client.status.Requires }}', TimeoutStartUSec {{ __pair_client.status.TimeoutStartUSec }};
+          subnet '{{ __pair_subnet.stdout }}'.
+        quiet: true
+
+    # Handlers of the second include must act on its own container: a changed pair-client restarts pair-client only
+    - name: Read the pair's start times
+      ansible.builtin.command: >-
+        podman container inspect --format {{ '{{' }}.Name{{ '}}' }}={{ '{{' }}.State.StartedAt{{ '}}' }} pair-web pair-client
+      become: true
+      become_user: selfhosted-pair
+      environment:
+        XDG_RUNTIME_DIR: /run/user/{{ ansible_facts.getent_passwd['selfhosted-pair'][1] }}
+      register: __pair_started_before
+      changed_when: false
+
+    - name: Change pair-client
+      ansible.builtin.include_role:
+        name: afmigoo.selfhosted.container
+      vars:
+        <<: *pair
+        container_name: pair-client
+        container_unit_extra: [Requires=pair-web.service, After=pair-web.service]
+        container_env: {CHANGED: "1"}
+        container_extra: [Exec=sleep infinity]
+
+    - name: Read the pair's start times again
+      ansible.builtin.command: >-
+        podman container inspect --format {{ '{{' }}.Name{{ '}}' }}={{ '{{' }}.State.StartedAt{{ '}}' }} pair-web pair-client
+      become: true
+      become_user: selfhosted-pair
+      environment:
+        XDG_RUNTIME_DIR: /run/user/{{ ansible_facts.getent_passwd['selfhosted-pair'][1] }}
+      register: __pair_started_after
+      changed_when: false
+
+    - name: Check only pair-client restarted
+      ansible.builtin.assert:
+        that:
+          - __pair_started_after.stdout_lines[0] == __pair_started_before.stdout_lines[0]
+          - __pair_started_after.stdout_lines[1] != __pair_started_before.stdout_lines[1]
+        fail_msg: "Start times before {{ __pair_started_before.stdout_lines }}, after {{ __pair_started_after.stdout_lines }}"
+        quiet: true

@@ -2,6 +2,9 @@
 # {{ ansible_managed }}
 [Unit]
 Description={{ container_name }} container (afmigoo.selfhosted)
+{% for line in container_unit_extra %}
+{{ line }}
+{% endfor %}
 {% set required_mounts = _container_host_mounts | selectattr('require_mountpoint') | list %}
 {% if required_mounts | length > 0 %}
 # Keep retrying while a host mount is missing (e.g. at boot, before the mount is up)
@@ -11,6 +14,9 @@ StartLimitIntervalSec=0
 [Container]
 ContainerName={{ container_name }}
 Image={{ _container_image }}
+{% if container_network | length > 0 %}
+Network={{ container_network }}.network
+{% endif %}
 {% for port in container_ports %}
 PublishPort={{ port if port.split(':') | length > 2 else container_bind ~ ':' ~ port }}
 {% endfor %}
@@ -46,6 +52,9 @@ ExecStartPre=/usr/bin/mountpoint -q {{ mount.host }}
 {% endfor %}
 RestartSec=10
 {% endif %}
+{% for line in container_service_extra %}
+{{ line }}
+{% endfor %}
 
 [Install]
 WantedBy=default.target

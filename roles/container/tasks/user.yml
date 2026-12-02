@@ -3,13 +3,15 @@
   ansible.builtin.assert:
     that:
       - container_user is match('^[a-z_][a-z0-9_-]{0,31}$')
+      - container_home is match('^/[^:,%\\s]*[^/:,%\\s]$')
     fail_msg: >-
-      container_user must be a valid user name (lowercase, up to 32 characters). Got '{{ container_user }}'.
+      container_user must be a valid user name (lowercase, up to 32 characters), and container_home an absolute path
+      without a trailing /, :, commas, % or spaces. Got '{{ container_user }}', '{{ container_home }}'.
     quiet: true
 
 - name: Remember the expected home
   ansible.builtin.set_fact:
-    _container_home: "{{ container_base_dir }}/{{ container_name }}"
+    _container_home: "{{ container_home }}"
 
 - name: Create the base directory
   ansible.builtin.file:
@@ -40,7 +42,7 @@
     fail_msg: >-
       {{ container_user }} already exists with home '{{ _container_foreign[4] if _container_foreign is not none else '' }}',
       not {{ _container_home }}. It's probably a package's or another service's account; choose another
-      container_user or container_name.
+      container_user, container_name or container_home.
     quiet: true
 
 # Everything that runs as the service user (become_user) comes after this file, also in app roles that include only
@@ -56,7 +58,8 @@
 - name: Create the service user
   ansible.builtin.user:
     name: "{{ container_user }}"
-    comment: "{{ container_name }} container (afmigoo.selfhosted)"
+    # The home's name: container_name, unless containers share the user (and their calls name different containers)
+    comment: "{{ _container_home | basename }} container (afmigoo.selfhosted)"
     system: true
     home: "{{ _container_home }}"
     create_home: true
