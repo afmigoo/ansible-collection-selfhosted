@@ -18,3 +18,5 @@
   become_user: "{{ container_user }}"
   environment:
     XDG_RUNTIME_DIR: "{{ _container_runtime_dir }}"
+  # In check mode a new unit isn't loaded yet (the user may exist already, e.g. from the user entry point)
+  when: not (ansible_check_mode and __container_unit | default({}) is changed)
