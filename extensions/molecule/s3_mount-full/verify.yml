@@ -15,3 +15,17 @@
       register: __s3_ro_options
       changed_when: false
       failed_when: "'ro' not in __s3_ro_options.stdout.split(',')"
+
+    # ExecStopPost clears a crashed rclone's dead mount at once, as ExecStop doesn't run then
+    - name: Read the data mount's unit
+      ansible.builtin.systemd_service:
+        name: selfhosted-s3-data.service
+      register: __s3_data_unit
+
+    - name: Check the unit unmounts after it stops, also after a crash
+      ansible.builtin.assert:
+        that:
+          - "'/usr/bin/fusermount3' in __s3_data_unit.status.ExecStopPost | default('')"
+          - "'/srv/s3/data' in __s3_data_unit.status.ExecStopPost | default('')"
+        fail_msg: "ExecStopPost: '{{ __s3_data_unit.status.ExecStopPost | default('') }}'"
+        quiet: true

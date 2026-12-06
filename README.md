@@ -208,7 +208,11 @@ The directory under each mount belongs to `selfhosted-s3` with mode 0700
 (`fusermount3` needs the mounting user to own it), so nothing lands on the
 local disk while the bucket isn't mounted. Stopping a unit unmounts it,
 waiting up to 5 minutes for uploads; what's left in the cache uploads on the
-next start. The units have no systemd sandboxing: a private mount namespace
+next start. If rclone crashes, the unit's `ExecStopPost=` clears the dead mount
+at once (the unit restarts after 5 seconds). Restarting a unit, or a crash,
+also restarts the containers that use its mount through `container_host_mounts`
+(the `container` role puts a drop-in on the unit; see Container below): they
+would otherwise keep the dead mount. The units have no systemd sandboxing: a private mount namespace
 would hide the mount from the host, and `NoNewPrivileges=` breaks the setuid
 `fusermount3`. Where an AppArmor profile confines `fusermount3` to a few
 directories (Ubuntu 26.04), the role allows `/srv/s3/*` in
@@ -658,6 +662,7 @@ with its inputs as `vars:` and `apply: tags:` so the app's tags reach it:
         read_only: false                        # default true
         group: selfhosted-s3                    # optional: host group the container keeps
         # require_mountpoint: true              # default
+        # unit: selfhosted-s3-photos.service    # default for /srv/s3/<name>: the system unit that provides it
     container_env: {TZ: UTC}
     container_secret_env: {API_TOKEN: "{{ vault_myapp_token }}"}   # 0600 EnvironmentFile
     container_extra: ["PodmanArgs=--stop-timeout=30"]              # raw [Container] lines
@@ -738,6 +743,24 @@ mounted, and the unit's `ExecStartPre=/usr/bin/mountpoint -q <host>` keeps the
 container off the empty directory underneath: it retries every 10 seconds,
 with no start limit, until the mount is up (user units can't order themselves
 after the system's mount units).
+
+A running container keeps its own copy of a FUSE mount: when the mount's unit
+restarts or crashes, the container goes on seeing the dead mount ("Transport
+endpoint is not connected") even after the mount is back. So the system unit
+that provides a host mount (`unit`) stops the container whenever it stops,
+also after a crash, and starts it again once it's up: the role writes a
+root-owned drop-in
+`/etc/systemd/system/<unit>.d/50-<container_user>.<container_name>.conf` with
+`ExecStopPost=` (a blocking `systemctl --user -M <user>@ stop`) and
+`ExecStartPost=` (a non-blocking start) lines, and reloads systemd without
+restarting the unit. Each stop of the unit therefore waits for its containers
+to stop. `unit` defaults to `selfhosted-s3-<name>.service` for a host path
+`/srv/s3/<name>` (an `s3_mount` mount) and to none for any other path; `""`
+turns it off. When a mount goes from the list or names another unit, the next
+run removes the container's drop-in from the old unit. `require_mountpoint`
+still keeps the container off the empty directory (at boot, too): the start
+from the drop-in only saves waiting for the next retry. The role can't tell
+when a container is gone for good, so remove its drop-ins yourself then.
 
 ### Systemd service (for host services)
 

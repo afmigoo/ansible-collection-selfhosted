@@ -1,5 +1,6 @@
 ---
-# Both run in the service user's systemd. main flushes them at its end, while this inclusion's vars are still in scope
+# main flushes them at its end, while this inclusion's vars are still in scope. The first two run in the service
+# user's systemd
 - name: Reload the container's user systemd
   ansible.builtin.systemd_service:
     daemon_reload: true
@@ -20,3 +21,8 @@
     XDG_RUNTIME_DIR: "{{ _container_runtime_dir }}"
   # In check mode a new unit isn't loaded yet (the user may exist already, e.g. from the user entry point)
   when: not (ansible_check_mode and __container_unit | default({}) is changed)
+
+# The drop-ins on the host mounts' units take effect on the units' next start or stop; never restart a mount for them
+- name: Reload the system's systemd for the mount drop-ins
+  ansible.builtin.systemd_service:
+    daemon_reload: true

@@ -42,21 +42,18 @@
       - __container_mount.host | default('') is match('^/[^:,%\\s]*$')
       - __container_mount.path | default('') is match('^/[^:,%\\s]*$')
       - __container_mount.group | default('') is match('^([a-z_][a-z0-9_-]{0,31})?$')
+      - __container_mount.unit | default('', true) is match('^([A-Za-z0-9:_.@\\\\-]+[.]service)?$')
     fail_msg: >-
-      Each container_host_mounts entry needs absolute host and path without :, %, commas or spaces, and an optional
-      valid group name.
+      Each container_host_mounts entry needs absolute host and path without :, %, commas or spaces, an optional
+      valid group name, and an optional unit that is a system service's unit name (<name>.service).
       Got {{ __container_mount }}.
     quiet: true
   loop: "{{ container_host_mounts }}"
   loop_control:
     loop_var: __container_mount
 
-# Argument specs check the entries but don't fill in their defaults
 - name: Fill in the host mounts' defaults
-  ansible.builtin.set_fact:
-    _container_host_mounts: >-
-      {% set mounts = [] %}{% for mount in container_host_mounts %}{% set _ = mounts.append({'read_only': true,
-      'group': '', 'require_mountpoint': true} | combine(mount)) %}{% endfor %}{{ mounts }}
+  ansible.builtin.import_tasks: _shared/host_mounts.yml
 
 # Read-only, so it also runs in check mode
 - name: Probe the host mounts that must be mountpoints

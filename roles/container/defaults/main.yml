@@ -34,6 +34,10 @@ container_volumes: []
 #   group: add the service user to this existing host group and keep it in the container (--group-add keep-groups)
 #   require_mountpoint: default true, fail the run when host isn't mounted, and keep the service from starting
 #     (it retries every 10 s) until it is
+#   unit: the system unit that provides the mount (e.g. an afmigoo.selfhosted.s3_mount unit); a root-owned drop-in
+#     on it stops the container when it stops (also after a crash) and starts it once it's up again, so the container
+#     never keeps a dead copy of the mount. Default: selfhosted-s3-<name>.service for host /srv/s3/<name>, else none;
+#     "" for none
 container_host_mounts: []
 # Plain environment, written into the unit
 container_env: {}

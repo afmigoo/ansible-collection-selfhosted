@@ -1,0 +1,57 @@
+---
+# A running container keeps its copy of a FUSE mount after the mount's unit restarts or crashes ("Transport endpoint is
+# not connected"). So the system unit that provides a host mount (its unit) stops the container when it stops and starts
+# it again once it's up, through a root-owned drop-in named after this container's user and name (. appears in
+# neither, so the name is unique across users). + runs systemctl as root, - keeps a failure from failing the mount.
+# The stop blocks: a queued one is merged away by the start that follows it. The start only saves waiting for the
+# container's next retry: its ExecStartPre=mountpoint (require_mountpoint) is what keeps it off the empty directory,
+# also at boot. The names need no escaping: they can't hold % or $
+- name: Name this container's drop-in
+  ansible.builtin.set_fact:
+    _container_mount_units: "{{ _container_host_mounts | map(attribute='unit') | select | unique }}"
+    _container_dropin: 50-{{ container_user }}.{{ container_name }}.conf
+
+- name: Create the drop-in directories of the mounts' units
+  ansible.builtin.file:
+    path: /etc/systemd/system/{{ __container_mount_unit }}.d
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  loop: "{{ _container_mount_units }}"
+  loop_control:
+    loop_var: __container_mount_unit
+
+- name: Write the drop-ins that restart the container with the mounts' units
+  ansible.builtin.template:
+    src: etc/systemd/system/mount-dropin.conf.j2
+    dest: /etc/systemd/system/{{ __container_mount_unit }}.d/{{ _container_dropin }}
+    owner: root
+    group: root
+    mode: "0644"
+  loop: "{{ _container_mount_units }}"
+  loop_control:
+    loop_var: __container_mount_unit
+  notify: Reload the system's systemd for the mount drop-ins
+
+# Read-only, so it also runs in check mode. A mount dropped from container_host_mounts leaves a drop-in behind
+- name: Find this container's drop-ins
+  ansible.builtin.find:
+    paths: /etc/systemd/system
+    patterns: "{{ _container_dropin }}"
+    recurse: true
+    depth: 2
+  register: __container_dropins
+
+- name: Remove the drop-ins from units that no longer provide a mount of the container
+  ansible.builtin.file:
+    path: "{{ __container_dropin_path }}"
+    state: absent
+  loop: >-
+    {{ __container_dropins.files | map(attribute='path')
+       | reject('in', _container_mount_units | map('regex_replace', '^', '/etc/systemd/system/')
+                      | map('regex_replace', '$', '.d/' ~ _container_dropin) | list)
+       | list }}
+  loop_control:
+    loop_var: __container_dropin_path
+  notify: Reload the system's systemd for the mount drop-ins
