@@ -42,6 +42,7 @@ you (e.g. `harden_ufw_allowed_ports` in `afmigoo.provision.harden`); the
 | `afmigoo.selfhosted.dufs` | `dufs` |
 | `afmigoo.selfhosted.dufs_from_scratch` | `afmigoo.provision.base`, `harden` and `podman`, then `dufs` |
 | `afmigoo.selfhosted.immich` | `immich` |
+| `afmigoo.selfhosted.immich_from_scratch` | `afmigoo.provision.base`, `harden` and `podman`, then `immich` |
 | `afmigoo.selfhosted.caddy` | `caddy` |
 | `afmigoo.selfhosted.verify` | the `verification` entry point of every app role whose `<role>_enable` is true |
 
@@ -54,7 +55,7 @@ roles themselves.
 The `<app>_from_scratch` playbooks start like `afmigoo.provision.basic_hardening`: the
 `base` role (the apt cache and a few packages), then hardening: DNS (by
 default 1.1.1.1 and 8.8.8.8), IPv6 off, devsec OS and SSH hardening, and ufw
-with only ssh and the app's port open (Caddy's 80 and 443 for dufs). The first run reboots the host. Pass `-e harden_enable=false` to skip it; extra vars are
+with only ssh and the app's port open (Caddy's 80 and 443 for dufs; none for Immich, which listens on 127.0.0.1). The first run reboots the host. Pass `-e harden_enable=false` to skip it; extra vars are
 needed because the playbook sets `harden_enable: true` as a play var, which
 beats inventory. Setting `harden_ufw_allowed_ports` with `-e` replaces the
 app's port, so list it there too.
@@ -783,6 +784,8 @@ an HTTP request or a file the role writes where that's quick. It never restarts,
   `converge.yml` and `verify.yml` start with a play that loads each role's
   `vars/test.yml` with `include_vars`, and set what the dependency roles need
   as `vars:` on their `import_playbook`. 2 vCPU and 3 GiB each, like `minecraft-defaults`.
+  `playbook-immich_from_scratch` does the same for `immich_from_scratch`, with machine learning on, so it also
+  checks that it starts on a hardened host without IPv6.
 
 ```sh
 make test-minecraft-defaults           # one scenario (molecule test -s minecraft-defaults)

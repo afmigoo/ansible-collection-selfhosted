@@ -1,0 +1,18 @@
+---
+# The playbook as users run it, on hosts without podman. The immich vars come from the role's vars/test.yml (only the
+# database password, and machine learning off), with machine learning turned back on, as by default, so it runs on a
+# hardened host without IPv6; include_vars and set_fact keep them for the rest of the run
+- name: Load the immich test vars
+  hosts: all
+  gather_facts: false
+  tasks:
+    - name: Load roles/immich/vars/test.yml
+      ansible.builtin.include_vars:
+        file: "{{ lookup('ansible.builtin.env', 'MOLECULE_PROJECT_DIRECTORY') }}/roles/immich/vars/test.yml"
+
+    - name: Turn machine learning on, as by default
+      ansible.builtin.set_fact:
+        immich_ml_enable: true
+
+- name: Converge
+  ansible.builtin.import_playbook: afmigoo.selfhosted.immich_from_scratch

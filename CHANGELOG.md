@@ -45,6 +45,8 @@
   `immich_ml_env`, `immich_postgres_env` and `immich_redis_env` are combined over each container's environment.
   Machine learning listens on `IMMICH_HOST=0.0.0.0`, so it also starts on a kernel without IPv6. Scenarios
   `immich-defaults` and `immich-full`, and the `immich` playbook.
+- `immich_from_scratch` playbook (base setup, hardening, podman and Immich), with the `playbook-immich_from_scratch`
+  scenario.
 
 ## 0.2.0
 

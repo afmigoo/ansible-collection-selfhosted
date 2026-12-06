@@ -1,0 +1,25 @@
+---
+# Verifies every role the playbook ran: base setup, hardening and podman from afmigoo.provision, then immich with the
+# role's vars/test.yml and machine learning on
+- name: Load the immich test vars
+  hosts: all
+  gather_facts: false
+  tasks:
+    - name: Load roles/immich/vars/test.yml
+      ansible.builtin.include_vars:
+        file: "{{ lookup('ansible.builtin.env', 'MOLECULE_PROJECT_DIRECTORY') }}/roles/immich/vars/test.yml"
+
+    - name: Turn machine learning on, as by default
+      ansible.builtin.set_fact:
+        immich_ml_enable: true
+
+# What immich_from_scratch sets for the afmigoo.provision roles, so their verification checks it
+- name: Verify base setup, hardening and podman
+  ansible.builtin.import_playbook: afmigoo.provision.verify
+  vars:
+    base_enable: true
+    harden_enable: true
+    podman_enable: true
+
+- name: Verify immich
+  ansible.builtin.import_playbook: afmigoo.selfhosted.verify
