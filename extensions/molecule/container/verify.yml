@@ -80,6 +80,44 @@
         fail_msg: "The container doesn't see the late mount: rc {{ __share_late.rc }} {{ __share_late.stderr }}"
         quiet: true
 
+    # The share's unit (molecule-share.service, unit in the test vars) stops the container when it stops and starts it
+    # again once it's up, through the role's drop-in, which the role's verification found loaded
+    - name: Read the container's start time
+      ansible.builtin.command: &busybox_started podman container inspect --format {{ '{{' }}.State.StartedAt{{ '}}' }} busybox-web
+      become: true
+      become_user: selfhosted-busybox-web
+      environment:
+        XDG_RUNTIME_DIR: /run/user/{{ ansible_facts.getent_passwd['selfhosted-busybox-web'][1] }}
+      register: __share_started_before
+      changed_when: false
+
+    - name: Restart the share's unit
+      ansible.builtin.systemd_service:
+        name: molecule-share.service
+        state: restarted
+
+    - name: Wait for the container to be back
+      ansible.builtin.import_role:
+        name: afmigoo.selfhosted.container
+        tasks_from: verification
+        vars_from: test
+
+    - name: Read the container's start time again
+      ansible.builtin.command: *busybox_started
+      become: true
+      become_user: selfhosted-busybox-web
+      environment:
+        XDG_RUNTIME_DIR: /run/user/{{ ansible_facts.getent_passwd['selfhosted-busybox-web'][1] }}
+      register: __share_started_after
+      changed_when: false
+
+    - name: Check the container restarted with the share's unit
+      ansible.builtin.assert:
+        that:
+          - __share_started_after.stdout != __share_started_before.stdout
+        fail_msg: "busybox-web started at {{ __share_started_before.stdout }} before and after restarting molecule-share.service."
+        quiet: true
+
     # Without the mount the unit's ExecStartPre must keep the container from starting, and the unit must start it
     # once the mount is back, without anyone restarting it
     - name: Stop the container
@@ -344,4 +382,31 @@
           - __pair_started_after.stdout_lines[0] == __pair_started_before.stdout_lines[0]
           - __pair_started_after.stdout_lines[1] != __pair_started_before.stdout_lines[1]
         fail_msg: "Start times before {{ __pair_started_before.stdout_lines }}, after {{ __pair_started_after.stdout_lines }}"
+        quiet: true
+
+    # A mount whose unit changes, or goes, takes the container's drop-in off the old unit (with a daemon-reload)
+    - name: Run busybox-web with its mount on no unit
+      ansible.builtin.include_role:
+        name: afmigoo.selfhosted.container
+        vars_from: test
+      vars:
+        container_host_mounts:
+          - {host: /srv/molecule-share, path: /share, group: molecule-share, unit: ""}
+
+    - name: Look for the drop-in
+      ansible.builtin.stat:
+        path: /etc/systemd/system/molecule-share.service.d/50-selfhosted-busybox-web.busybox-web.conf
+      register: __share_dropin
+
+    - name: Read the share's unit
+      ansible.builtin.systemd_service:
+        name: molecule-share.service
+      register: __share_unit
+
+    - name: Check the drop-in is gone, also from what systemd loaded
+      ansible.builtin.assert:
+        that:
+          - not __share_dropin.stat.exists
+          - "'busybox-web' not in __share_unit.status.DropInPaths | default('')"
+        fail_msg: "Drop-in exists: {{ __share_dropin.stat.exists }}; loaded drop-ins: '{{ __share_unit.status.DropInPaths | default('') }}'."
         quiet: true

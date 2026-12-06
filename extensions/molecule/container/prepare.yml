@@ -28,3 +28,24 @@
 
     - name: Mount it
       ansible.builtin.include_tasks: tasks/share.yml
+
+    # Stands in for the system unit that provides the share (unit in roles/container/vars/test.yml), e.g. an s3_mount
+    # unit; verify.yml restarts it and expects the container to restart with it
+    - name: Write a unit for the share
+      ansible.builtin.copy:
+        content: |
+          [Unit]
+          Description=Molecule stand-in for the share's mount unit
+
+          [Service]
+          Type=oneshot
+          RemainAfterExit=true
+          ExecStart=/bin/true
+        dest: /etc/systemd/system/molecule-share.service
+        mode: "0644"
+
+    - name: Start it
+      ansible.builtin.systemd_service:
+        name: molecule-share.service
+        state: started
+        daemon_reload: true

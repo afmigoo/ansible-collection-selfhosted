@@ -1,0 +1,11 @@
+---
+# Argument specs check the entries but don't fill in their defaults. unit: the system unit that provides the mount;
+# when it isn't set, an afmigoo.selfhosted.s3_mount mountpoint /srv/s3/<name> gets its selfhosted-s3-<name>.service,
+# any other path none (""). Shared by main and verification
+- name: Fill in the host mounts' defaults
+  ansible.builtin.set_fact:
+    _container_host_mounts: >-
+      {% set mounts = [] %}{% for mount in container_host_mounts %}{% set host = mount.host | default('') %}{% set _ =
+      mounts.append({'read_only': true, 'group': '', 'require_mountpoint': true} | combine(mount, {'unit': mount.unit
+      if mount.unit is defined and mount.unit is not none else ('selfhosted-s3-' ~ host | basename ~ '.service') if host
+      is match('^/srv/s3/[a-z0-9][a-z0-9_-]{0,31}$') else ''})) %}{% endfor %}{{ mounts }}

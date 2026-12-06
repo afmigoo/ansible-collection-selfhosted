@@ -114,6 +114,17 @@ argument_specs:
                 to the unit, which then retries every 10 s without a start limit, so the container never starts on
                 the empty directory underneath (e.g. at boot, before the mount is up).
               - false for a plain directory.
+          unit:
+            type: str
+            description:
+              - The system unit (C(<name>.service)) that provides the mount. The role writes a root-owned drop-in,
+                /etc/systemd/system/<unit>.d/50-<container_user>.<container_name>.conf, that stops the container
+                (blocking) when the unit stops, also after a crash, and starts it once the unit is up again, so the
+                container never keeps a dead copy of the mount. Writing it reloads systemd and never restarts the
+                unit.
+              - Not set, a host path /srv/s3/<name> (an afmigoo.selfhosted.s3_mount mountpoint) defaults to
+                selfhosted-s3-<name>.service and any other path to none. "" for none.
+              - A drop-in of the container on a unit that no longer provides one of its mounts is removed.
       container_env:
         type: dict
         default: {}
@@ -215,7 +226,8 @@ argument_specs:
   verification:
     short_description: Verify a container
     description:
-      - Checks that the container's user service is active and its container is running.
+      - Checks that the container's user service is active and its container is running, and that the system units
+        that provide its host mounts have loaded its drop-in.
     author: afmigoo
     options:
       container_name:
@@ -226,3 +238,10 @@ argument_specs:
         type: str
         default: selfhosted-{{ container_name }}
         description: System account the container runs as.
+      container_host_mounts:
+        type: list
+        elements: dict
+        default: []
+        description:
+          - The container's host mounts, as main takes them; checks that the unit of each (see main) has loaded the
+            container's drop-in.

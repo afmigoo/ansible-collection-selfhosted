@@ -37,6 +37,15 @@
   rclone settings, a local disk budget and the single-writer assumption. Playbook `afmigoo.selfhosted.immich` (account,
   `s3_mount`, then the role), and `afmigoo.selfhosted.verify` checks it. Molecule scenario `immich` against Garage,
   machine learning off.
+- `container`: a running container keeps its copy of a FUSE mount after the mount's unit restarts or crashes
+  ("Transport endpoint is not connected"). A `container_host_mounts` entry's new `unit` names the system unit that
+  provides the mount (default `selfhosted-s3-<name>.service` for `/srv/s3/<name>`, an `s3_mount` mount; none for other
+  paths, or with `""`); the role writes a root-owned drop-in
+  `/etc/systemd/system/<unit>.d/50-<container_user>.<container_name>.conf` that stops the container (blocking) whenever
+  the unit stops, also after a crash, and starts it once the unit is up, and reloads systemd without restarting the
+  unit. A drop-in on a unit that no longer provides one of the container's mounts is removed. `require_mountpoint`
+  stays what keeps the container off the empty directory at boot. The `verification` entry point takes
+  `container_host_mounts` and checks the units loaded the drop-ins. The `container` scenario restarts a stand-in unit.
 
 ## 0.2.0
 

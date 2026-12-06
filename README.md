@@ -478,6 +478,7 @@ with its inputs as `vars:` and `apply: tags:` so the app's tags reach it:
         read_only: false                        # default true
         group: selfhosted-s3                    # optional: host group the container keeps
         # require_mountpoint: true              # default
+        # unit: selfhosted-s3-photos.service    # default for /srv/s3/<name>: the system unit that provides it
     container_env: {TZ: UTC}
     container_secret_env: {API_TOKEN: "{{ vault_myapp_token }}"}   # 0600 EnvironmentFile
     container_extra: ["PodmanArgs=--stop-timeout=30"]              # raw [Container] lines
@@ -559,6 +560,24 @@ container off the empty directory underneath: it retries every 10 seconds,
 with no start limit, until the mount is up (user units can't order themselves
 after the system's mount units).
 
+A running container keeps its own copy of a FUSE mount: when the mount's unit
+restarts or crashes, the container goes on seeing the dead mount ("Transport
+endpoint is not connected") even after the mount is back. So the system unit
+that provides a host mount (`unit`) stops the container whenever it stops,
+also after a crash, and starts it again once it's up: the role writes a
+root-owned drop-in
+`/etc/systemd/system/<unit>.d/50-<container_user>.<container_name>.conf` with
+`ExecStopPost=` (a blocking `systemctl --user -M <user>@ stop`) and
+`ExecStartPost=` (a non-blocking start) lines, and reloads systemd without
+restarting the unit. Each stop of the unit therefore waits for its containers
+to stop. `unit` defaults to `selfhosted-s3-<name>.service` for a host path
+`/srv/s3/<name>` (an `s3_mount` mount) and to none for any other path; `""`
+turns it off. When a mount goes from the list or names another unit, the next
+run removes the container's drop-in from the old unit. `require_mountpoint`
+still keeps the container off the empty directory (at boot, too): the start
+from the drop-in only saves waiting for the next retry. The role can't tell
+when a container is gone for good, so remove its drop-ins yourself then.
+
 ### Systemd service (for host services)
 
 `systemd_service` is the host-side counterpart of `container`, for services
@@ -624,6 +643,8 @@ the role's `verification` entry point on all of them at once, and destroys them.
   the container reads it through that group, can't write to it, sees a mount made
   under it later (rslave), doesn't start while it's unmounted and starts by
   itself once it's back, and that the run fails on a host path that isn't mounted.
+  A oneshot unit stands in for the mount's unit (`unit`): restarting it restarts
+  the container, and the drop-in goes when the mount no longer names the unit.
   Two more busybox containers share one account and a private network: one
   fetches from the other by name, and its unit is ordered after it.
 - `systemd_service` runs a shell loop as a system unit (shared platforms, as
