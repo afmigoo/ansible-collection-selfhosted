@@ -19,9 +19,9 @@
 - New playbook `afmigoo.selfhosted.dufs_from_scratch`: `afmigoo.provision.base`, `harden` and `podman` on a fresh host,
   then `dufs`.
 - README: sharing one bucket between dufs and Immich, as a main bucket (one `s3_mount`, served read-write by dufs and
-  given to Immich read-only through `immich_external_mounts` as one watched external library) and a disposable Immich
-  bucket for Immich's own folders, with uploads to Immich refused (storage quota 0 per user, optionally a Caddy rule
-  on the upload endpoints). Separate buckets or prefixes remain the simple setup when nothing is shared.
+  given to Immich read-only through `immich_external_libraries` as one watched external library), with Immich's own
+  folders kept on local disk and uploads to Immich refused (storage quota 0 per user, optionally a Caddy rule on the
+  upload endpoints). Separate buckets or prefixes remain the simple setup when nothing is shared.
 - `container`: several containers can share one service account, a private network and start-up ordering, without
   pods (so it works on podman 4.9). `container_home` (default `container_base_dir/container_name`, as before) decouples
   the account's home from the container's name: calls with the same `container_user` and `container_home` share the
