@@ -12,7 +12,11 @@ dufs_user: selfhosted-{{ dufs_name }}
 # dufs, pinned (v0.47.0 fixes CVE-2026-129355 and the rest of its security batch); bump it yourself
 dufs_image: docker.io/sigoden/dufs:v0.47.0
 
-# Host port, published on 127.0.0.1 only (for a local reverse proxy such as afmigoo.selfhosted.caddy)
+# Host address the port is published on, an IPv4 address; the default keeps dufs reachable only through a local
+# reverse proxy (e.g. afmigoo.selfhosted.caddy), 0.0.0.0 publishes it on all interfaces
+dufs_listen_address: 127.0.0.1
+
+# Host port, published on dufs_listen_address only
 dufs_port: 8080
 
 # The directory dufs serves, inside the container, under /srv: a dufs_host_mounts path, or a directory above several

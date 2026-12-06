@@ -4,7 +4,8 @@
 
 - New role `dufs`: the dufs file server (web UI and WebDAV, `docker.io/sigoden/dufs:v0.47.0`, the first release with
   its security batch's fixes) run with `container` as `dufs_user` (default `selfhosted-dufs`), published on
-  `127.0.0.1:<dufs_port>` (default 8080) only. One instance serves one root, `dufs_serve_path` (default `/srv/data`),
+  `dufs_listen_address:<dufs_port>` (default `127.0.0.1:8080`, `0.0.0.0` for all interfaces) only. One instance
+  serves one root, `dufs_serve_path` (default `/srv/data`),
   with `dufs_host_mounts` passed to `container_host_mounts` (e.g. an `s3_mount` bucket with `group: selfhosted-s3`).
   Accounts come from `dufs_users` (`name`, `password_hash`, `paths`, `read_write`), required, with SHA-512 crypt
   hashes only (`$6$salt$hash` or `$6$rounds=N$salt$hash`, asserted against crypt(3)'s shape); everything goes into a

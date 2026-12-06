@@ -18,8 +18,8 @@
         mode: "0700"
 
     # Everything goes in here rather than on the command line, so the password hashes stay out of the unit and
-    # podman inspect. dufs listens on 5000 in the container; the published port is on 127.0.0.1 only. The keys are
-    # dufs' long option names
+    # podman inspect. dufs listens on 5000 in the container; the published port is on dufs_listen_address only. The
+    # keys are dufs' long option names
     - name: Write config.yaml
       ansible.builtin.copy:
         content: "{{ __dufs_config | to_nice_yaml(indent=2, sort_keys=false, width=1000) }}"

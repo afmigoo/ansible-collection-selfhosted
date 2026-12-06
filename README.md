@@ -222,7 +222,8 @@ directories (Ubuntu 26.04), the role allows `/srv/s3/*` in
     s3_mount_enable: true
     s3_mount_buckets: [...]                 # as above, e.g. files
     dufs_enable: true
-    # dufs_port: 8080                       # default, published on 127.0.0.1 only
+    # dufs_listen_address: 127.0.0.1        # default; 0.0.0.0 publishes on all interfaces
+    # dufs_port: 8080                       # default, published on dufs_listen_address only
     # dufs_serve_path: /srv/data            # default: the root dufs serves, in the container
     dufs_host_mounts:                       # required; passed to container_host_mounts
       - host: /srv/s3/files
@@ -248,7 +249,7 @@ directories (Ubuntu 26.04), the role allows `/srv/s3/*` in
 ```
 
 dufs (`docker.io/sigoden/dufs:v0.47.0`, a web UI plus WebDAV) listens on
-`127.0.0.1:8080` only; put a reverse proxy such as `caddy` in front of it. One
+`dufs_listen_address:dufs_port` (`127.0.0.1:8080` by default) only; put a reverse proxy such as `caddy` in front of it. One
 instance serves one root: for a second bucket with its own accounts, run the
 role again with another `dufs_name` and `dufs_port`. The image has no `USER`,
 so dufs runs as the container's root, which is `selfhosted-dufs` on the host;

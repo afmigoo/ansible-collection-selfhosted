@@ -12,7 +12,7 @@
     container_name: "{{ dufs_name }}"
     container_user: "{{ dufs_user }}"
     container_image: "{{ dufs_image }}"
-    container_ports: ["127.0.0.1:{{ dufs_port }}:5000/tcp"]
+    container_ports: ["{{ dufs_listen_address }}:{{ dufs_port }}:5000/tcp"]
     container_volumes:
       - "{{ _dufs_home }}/config:/config:ro"
     container_host_mounts: "{{ dufs_host_mounts }}"

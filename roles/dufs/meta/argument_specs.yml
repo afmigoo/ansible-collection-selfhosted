@@ -4,8 +4,8 @@ argument_specs:
     short_description: Run the dufs file server in rootless podman
     description:
       - Runs dufs (dufs_image), a file server with a web UI and WebDAV, with afmigoo.selfhosted.container as the system
-        account dufs_user, listening on 127.0.0.1:dufs_port only, for a reverse proxy on the same host (e.g.
-        afmigoo.selfhosted.caddy) to serve over TLS.
+        account dufs_user, listening on dufs_listen_address:dufs_port only (127.0.0.1 by default), for a reverse proxy
+        on the same host (e.g. afmigoo.selfhosted.caddy) to serve over TLS.
       - One instance serves one root, dufs_serve_path, inside which the host mounts of dufs_host_mounts (e.g.
         afmigoo.selfhosted.s3_mount buckets) appear. For another root, run the role again with another dufs_name and
         dufs_port.
@@ -37,10 +37,14 @@ argument_specs:
         description:
           - dufs image to pull. Pinned; v0.47.0 is the first release with the fixes of its security batch (WebDAV COPY
             authorization, share tokens, Range DoS), so don't go below it.
+      dufs_listen_address:
+        type: str
+        default: 127.0.0.1
+        description: Host address the port is published on; 0.0.0.0 publishes it on all interfaces.
       dufs_port:
         type: int
         default: 8080
-        description: Host port, published on 127.0.0.1 only; dufs listens on 5000 inside the container.
+        description: Host port, published on dufs_listen_address only; dufs listens on 5000 inside the container.
       dufs_serve_path:
         type: str
         default: /srv/data
@@ -153,7 +157,7 @@ argument_specs:
     short_description: Verify dufs
     description:
       - Checks that the service is active and its container running, that dufs answers its health check on
-        127.0.0.1:dufs_port, and that it refuses to list the root without credentials.
+        dufs_listen_address:dufs_port, and that it refuses to list the root without credentials.
     author: afmigoo
     options:
       dufs_name:
@@ -164,6 +168,10 @@ argument_specs:
         type: str
         default: selfhosted-{{ dufs_name }}
         description: System account that owns the container.
+      dufs_listen_address:
+        type: str
+        default: 127.0.0.1
+        description: Host address to check; 0.0.0.0 is checked on 127.0.0.1.
       dufs_port:
         type: int
         default: 8080

@@ -6,6 +6,7 @@ dufs_enable: true
 dufs_name: molecule-files
 dufs_user: molecule-files
 dufs_image: docker.io/sigoden/dufs:v0.47.0
+dufs_listen_address: 0.0.0.0
 dufs_port: 8081
 # A directory above the host mount
 dufs_serve_path: /srv

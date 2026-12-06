@@ -12,11 +12,14 @@
 
 - name: Probe dufs
   tags: [dufs, dufs_verify]
+  vars:
+    # 0.0.0.0 is published on every interface, including 127.0.0.1
+    __dufs_check_address: "{{ '127.0.0.1' if dufs_listen_address == '0.0.0.0' else dufs_listen_address }}"
   block:
     # A service that was just (re)started may still be starting. The health check needs no account
     - name: Ask for dufs' health
       ansible.builtin.uri:
-        url: http://127.0.0.1:{{ dufs_port }}/__dufs__/health
+        url: http://{{ __dufs_check_address }}:{{ dufs_port }}/__dufs__/health
         return_content: true
       register: __dufs_health
       failed_when: false
@@ -28,7 +31,7 @@
     # Without credentials the root must be refused: dufs serves everyone when it has no accounts
     - name: List the root without credentials
       ansible.builtin.uri:
-        url: http://127.0.0.1:{{ dufs_port }}/
+        url: http://{{ __dufs_check_address }}:{{ dufs_port }}/
         status_code: [200, 401, 403]
       register: __dufs_anonymous
       check_mode: false
@@ -41,7 +44,7 @@
           - "__dufs_health.content | default('') is search('\"status\": *\"OK\"')"
           - __dufs_anonymous.status | default(0) == 401
         fail_msg: >-
-          Health on 127.0.0.1:{{ dufs_port }}: {{ __dufs_health.status }} {{ __dufs_health.msg | default('') }};
+          Health on {{ __dufs_check_address }}:{{ dufs_port }}: {{ __dufs_health.status }} {{ __dufs_health.msg | default('') }};
           anonymous listing: {{ __dufs_anonymous.status | default('skipped') }}.
           See journalctl --user -u {{ dufs_name }} as {{ dufs_user }}.
         quiet: true
