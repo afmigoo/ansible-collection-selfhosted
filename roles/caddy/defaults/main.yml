@@ -21,14 +21,16 @@ caddy_https_port: 443
 # One site block per entry:
 #   address: the site address(es), e.g. "files.example.com" or "files.example.com:9443, www.example.com"
 #   upstream: where to reverse_proxy to, TCP on 127.0.0.1, e.g. "127.0.0.1:8080"
-#   extra: raw directives for the site block, one list item each (default [])
+#   extra: raw directives for the site block, one list item each (default []); this is where a module's own
+#     directives (e.g. caddy-ratelimit's rate_limit) go, once its module is in caddy_modules
 caddy_sites: []
 
 # Raw lines for the Caddyfile's global options block, e.g. ["local_certs"]
 caddy_global_extra: []
 
 # DNS-01 challenges for every site, for names the CA can't reach over HTTP (e.g. records pointing into a VPN). The role
-# then builds caddy_image with the module on the host instead of pulling it. Empty: HTTP-01 and TLS-ALPN-01
+# then builds caddy_image with the module on the host instead of pulling it (see caddy_modules). Empty: HTTP-01 and
+# TLS-ALPN-01
 #   module: the Go module of the caddy-dns provider, optionally pinned with @version, e.g. github.com/caddy-dns/cloudflare
 #   provider: the provider name and arguments as the Caddyfile takes them, secrets as {env.NAME} from caddy_secret_env,
 #     e.g. "cloudflare {env.CLOUDFLARE_API_TOKEN}"
@@ -38,7 +40,12 @@ caddy_acme_dns: {}
 # hosts whose own resolver doesn't see the public zone (split-horizon DNS in a VPN). Empty: the host's resolvers
 caddy_acme_dns_resolvers: []
 
-# Image the module is compiled in; caddy_image's builder variant
+# Caddy modules (Go modules, optionally pinned with @version) built into the image with xcaddy, e.g.
+# ["github.com/caddyserver/replace-response", "github.com/mholt/caddy-ratelimit"]. caddy_acme_dns's module is added
+# by the role as well. Empty, and no acme_dns module either: the stock caddy_image
+caddy_modules: []
+
+# Image the modules are compiled in; caddy_image's builder variant
 caddy_builder_image: "{{ caddy_image }}-builder"
 
 # Secret environment for Caddy, e.g. the DNS provider's API token; written to 0600 files and never logged

@@ -20,7 +20,7 @@
       - __caddy_site.extra | default([]) is sequence and __caddy_site.extra | default([]) is not string
     fail_msg: >-
       Each caddy_sites entry needs an address without braces or line breaks, an upstream 127.0.0.1:<port> (TCP on
-      the host's loopback; Caddy runs on the host network) and an optional list of extra lines. Got {{ __caddy_site }}.
+      the host's loopback; Caddy runs on the host network), and an optional list of extra lines. Got {{ __caddy_site }}.
     quiet: true
   loop: "{{ caddy_sites }}"
   loop_control:
@@ -114,6 +114,25 @@
       Got {{ caddy_acme_dns }}, resolvers {{ caddy_acme_dns_resolvers }}.
     quiet: true
 
+# Each module goes into the Containerfile's RUN line
+- name: Check the modules
+  ansible.builtin.assert:
+    that:
+      - caddy_modules is sequence and caddy_modules is not string and caddy_modules is not mapping
+      - caddy_modules | reject('string') | list | length == 0
+      - caddy_modules | reject('match', '^[A-Za-z0-9._~/-]+(@[A-Za-z0-9._+-]+)?$') | list | length == 0
+      - __caddy_module_paths | length == __caddy_module_paths | unique | length
+    fail_msg: >-
+      caddy_modules needs a list of Go module paths, each optionally @version, each Go module once. Got {{ caddy_modules }}.
+    quiet: true
+  vars:
+    __caddy_module_paths: >-
+      {{ caddy_modules | map('string') | map('regex_replace', '@.*$', '') | list if caddy_modules is sequence and
+      caddy_modules is not string and caddy_modules is not mapping else [] }}
+
+- name: Collect the modules
+  ansible.builtin.import_tasks: _shared/modules.yml
+
 - name: Check the secret environment
   ansible.builtin.assert:
     that:
@@ -125,9 +144,9 @@
       {{ caddy_secret_env.keys() | list if caddy_secret_env is mapping else '(not a dict)' }}.
     quiet: true
 
-# With a DNS module the container role builds the image and tags it localhost/<name>:latest
+# With modules the container role builds the image and tags it localhost/<name>:latest
 - name: Set Caddy's paths and image
   ansible.builtin.set_fact:
     _caddy_home: /var/lib/selfhosted/{{ caddy_name }}
-    _caddy_image: "{{ 'localhost/' ~ caddy_name ~ ':latest' if caddy_acme_dns | length > 0 else caddy_image }}"
-    _caddy_containerfile: "{{ lookup('ansible.builtin.template', 'Containerfile.j2') if caddy_acme_dns | length > 0 else '' }}"
+    _caddy_image: "{{ 'localhost/' ~ caddy_name ~ ':latest' if _caddy_modules | length > 0 else caddy_image }}"
+    _caddy_containerfile: "{{ lookup('ansible.builtin.template', 'Containerfile.j2') if _caddy_modules | length > 0 else '' }}"

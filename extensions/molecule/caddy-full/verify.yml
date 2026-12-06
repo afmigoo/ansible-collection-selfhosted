@@ -4,7 +4,7 @@
   gather_facts: false
   become: true
   tasks:
-    - name: Check the service is active, listens on 80 and 8443, and has the DNS module
+    - name: Check the service is active, listens on 80 and 8443, and has its modules
       ansible.builtin.import_role:
         name: afmigoo.selfhosted.caddy
         tasks_from: verification
@@ -23,3 +23,25 @@
       loop: [https://molecule.test:8443/, https://other.test:9443/]
       loop_control:
         loop_var: __caddy_url
+
+    # other.test lets 3 GETs of /limited* a minute through per client (roles/caddy/vars/test-full.yml); the backend
+    # has no such page and nothing else requests it, so a fresh run sees 3 404s, then 429
+    - name: Request the rate-limited path 4 times
+      ansible.builtin.uri:
+        url: https://other.test:9443/limited
+        ca_path: /var/lib/selfhosted/caddy/data/caddy/pki/authorities/local/root.crt
+        status_code: [404, 429]
+      register: __caddy_limited
+      loop: [1, 2, 3, 4]
+      loop_control:
+        loop_var: __caddy_attempt
+
+    - name: Check only the 4th request was limited
+      ansible.builtin.assert:
+        that:
+          - __caddy_limited.results | map(attribute='status') | list == [404, 404, 404, 429]
+          - __caddy_limited.results[3].retry_after | default('') | length > 0
+        fail_msg: >-
+          /limited returned {{ __caddy_limited.results | map(attribute='status') | list }} (Retry-After
+          '{{ __caddy_limited.results[3].retry_after | default('') }}').
+        quiet: true

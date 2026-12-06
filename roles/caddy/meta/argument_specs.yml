@@ -7,6 +7,8 @@ argument_specs:
         host network (Network=host), serving HTTP on 80 and HTTPS on caddy_https_port, with automatic HTTPS (ACME)
         for caddy_sites, each a reverse proxy to a TCP port on 127.0.0.1. With caddy_acme_dns it builds the image with
         a caddy-dns module and uses DNS-01 challenges.
+      - Builds the image with xcaddy when it needs modules (caddy_modules, caddy_acme_dns's module), rebuilding and
+        restarting Caddy when the list changes.
       - Renders the Caddyfile from caddy_acme_email, caddy_https_port, caddy_global_extra and caddy_sites into
         /var/lib/selfhosted/<name>/etc, checks it with caddy validate before installing it, and reloads Caddy (no
         restart) when it changes. Certificates and state live in /var/lib/selfhosted/<name>/data and config. The admin
@@ -83,7 +85,7 @@ argument_specs:
             records pointing into a VPN. Empty means HTTP-01 and TLS-ALPN-01 with the stock image.
           - When set, the role builds caddy_image with the module on the host (xcaddy in caddy_builder_image, as the
             service user, about 1 GiB of memory and a few minutes) and runs that image instead, rebuilding and
-            restarting Caddy when the Containerfile changes.
+            restarting Caddy when the Containerfile changes (see caddy_modules).
         # module and provider are required when caddy_acme_dns is set; preparation.yml checks that, since required
         # suboptions would also reject the empty default
         options:
@@ -104,10 +106,21 @@ argument_specs:
             resolver doesn't see the public zone (split-horizon DNS). Empty uses the host's resolvers.
           - Needs caddy_acme_dns. Rendered as cert_issuer acme blocks for Let's Encrypt and ZeroSSL, the issuers
             acme_dns sets up, since acme_dns takes no resolvers.
+      caddy_modules:
+        type: list
+        elements: str
+        default: []
+        description:
+          - Caddy modules built into the image with xcaddy, as Go module paths optionally pinned with @version, e.g.
+            github.com/caddyserver/replace-response. Each Go module once. The modules built in are caddy_modules plus
+            caddy_acme_dns's module, if set.
+          - With any module the role builds caddy_image with them on the host (xcaddy in caddy_builder_image, as the
+            service user, about 1 GiB of memory and a few minutes) and runs that image instead, rebuilding and
+            restarting Caddy when the module list changes. With none it pulls caddy_image.
       caddy_builder_image:
         type: str
         default: "{{ caddy_image }}-builder"
-        description: Image with xcaddy the DNS module is compiled in, used only with caddy_acme_dns.
+        description: Image with xcaddy the modules are compiled in, used only when there are modules to build in.
       caddy_secret_env:
         type: dict
         default: {}
@@ -119,7 +132,8 @@ argument_specs:
     short_description: Verify Caddy
     description:
       - Checks that the service is active and its container running, that Caddy listens on 80 and
-        caddy_https_port, and with caddy_acme_dns that it has the DNS provider's module.
+        caddy_https_port, that the running Caddy has a module from every Go module the role builds in (caddy_modules,
+        caddy_acme_dns's module) and with caddy_acme_dns the DNS provider's module.
     author: afmigoo
     options:
       caddy_name:
@@ -138,3 +152,8 @@ argument_specs:
         type: dict
         default: {}
         description: When set, also checks the running Caddy has the provider's dns.providers module.
+      caddy_modules:
+        type: list
+        elements: str
+        default: []
+        description: Modules built into the image, checked in the running Caddy.

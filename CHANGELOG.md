@@ -47,6 +47,14 @@
   `immich-defaults` and `immich-full`, and the `immich` playbook.
 - `immich_from_scratch` playbook (base setup, hardening, podman and Immich), with the `playbook-immich_from_scratch`
   scenario.
+- `caddy`: `caddy_modules`, a list of Caddy modules (Go modules, optionally `@version`) built into the image with
+  `xcaddy`. `caddy_acme_dns`'s module is still added by itself, so existing configs build the same image. The image
+  is rebuilt, and Caddy restarted, when the module list changes; without modules the role pulls `caddy_image` as
+  before. The `verification` entry point checks each module is built in (`caddy list-modules --packages`). A
+  module's own config goes in a site's existing `extra` raw lines, so the role carries no logic for any particular
+  module; the README has `caddy_modules` + `extra` recipes for per-IP rate limiting with
+  [caddy-ratelimit](https://github.com/mholt/caddy-ratelimit) on the Immich login and a dufs site. `caddy-full` also
+  builds `caddy-ratelimit` and checks a rate limit.
 
 ## 0.2.0
 

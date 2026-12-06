@@ -11,8 +11,8 @@
     container_enable: true
     container_name: "{{ caddy_name }}"
     container_user: "{{ caddy_user }}"
-    container_image: "{{ caddy_image if caddy_acme_dns | length == 0 else '' }}"
-    container_build: "{{ {'containerfile': _caddy_containerfile} if caddy_acme_dns | length > 0 else {} }}"
+    container_image: "{{ caddy_image if _caddy_modules | length == 0 else '' }}"
+    container_build: "{{ {'containerfile': _caddy_containerfile} if _caddy_modules | length > 0 else {} }}"
     container_volumes:
       - "{{ _caddy_home }}/etc:/etc/caddy:ro"
       - "{{ _caddy_home }}/data:/data"

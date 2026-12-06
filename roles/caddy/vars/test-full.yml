@@ -12,13 +12,31 @@ caddy_acme_dns:
   module: github.com/caddy-dns/cloudflare
   provider: cloudflare {env.CLOUDFLARE_API_TOKEN}
 caddy_acme_dns_resolvers: [1.1.1.1]
+# caddy-ratelimit, for other.test's rate_limit block below, built in besides the DNS module
+caddy_modules: [github.com/mholt/caddy-ratelimit]
 caddy_secret_env:
   CLOUDFLARE_API_TOKEN: molecule0molecule0molecule0molecule00000
 caddy_sites:
   - address: molecule.test
     upstream: 127.0.0.1:8081
     extra: [tls internal]
-  # An explicit port
+  # An explicit port. GETs of /limited* count, 3 a minute per client; verify.yml checks the 4th gets 429. The zone is
+  # raw caddy-ratelimit config (https://github.com/mholt/caddy-ratelimit), which recent versions order before
+  # basic_auth themselves
   - address: other.test:9443
     upstream: 127.0.0.1:8081
-    extra: [tls internal, header X-Site other]
+    extra:
+      - tls internal
+      - header X-Site other
+      - |
+        rate_limit {
+          zone molecule_limited {
+            match {
+              method GET
+              path /limited /limited/*
+            }
+            key {remote_host}
+            window 1m
+            events 3
+          }
+        }
