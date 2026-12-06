@@ -32,4 +32,5 @@
         name: molecule-backend
         image: docker.io/library/busybox:1.37
         network: host
-        command: sh -c 'echo backend-ok > /tmp/index.html && exec httpd -f -p 127.0.0.1:8081 -h /tmp'
+        # A list: the module splits a command string itself and breaks the quoted script apart
+        command: [sh, -c, echo backend-ok > /tmp/index.html && exec httpd -f -p 127.0.0.1:8081 -h /tmp]
