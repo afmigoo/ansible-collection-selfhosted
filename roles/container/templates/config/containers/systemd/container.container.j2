@@ -52,6 +52,9 @@ ExecStartPre=/usr/bin/mountpoint -q {{ mount.host }}
 {% endfor %}
 RestartSec=10
 {% endif %}
+{% for key, value in container_resources | dictsort %}
+{{ key }}={{ value }}
+{% endfor %}
 {% for line in container_service_extra %}
 {{ line }}
 {% endfor %}

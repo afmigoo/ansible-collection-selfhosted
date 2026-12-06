@@ -27,3 +27,6 @@ container_secret_env:
   TOKEN: molecule-throwaway-token
 container_extra:
   - Exec=httpd -f -p 8080 -h /share
+# verify.yml reads this back with systemctl --user show -p MemoryMax
+container_resources:
+  MemoryMax: 2G

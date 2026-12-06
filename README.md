@@ -667,6 +667,7 @@ with its inputs as `vars:` and `apply: tags:` so the app's tags reach it:
     container_secret_env: {API_TOKEN: "{{ vault_myapp_token }}"}   # 0600 EnvironmentFile
     container_extra: ["PodmanArgs=--stop-timeout=30"]              # raw [Container] lines
     # container_unit_extra: []                  # raw [Unit] lines, e.g. ordering (see below)
+    # container_resources: {}                   # systemd resource limits, e.g. {MemoryMax: 2G, CPUQuota: 200%}
     # container_service_extra: []               # raw [Service] lines, after (and overriding) the role's
     # container_network: ""                     # private Quadlet network shared by the user's containers
     # container_network_extra: []               # raw [Network] lines, e.g. [Subnet=10.89.0.0/24]
@@ -695,7 +696,10 @@ podman, its networks and its systemd: pass the same `container_user` and
 and the containers reach each other by `container_name`. `container_unit_extra`
 orders them (`Requires=` and `After=` on another container's `<name>.service`),
 and `container_service_extra` adds or overrides `[Service]` settings such as
-`TimeoutStartSec=`. This needs no pods, so it works on podman 4.4+ (Ubuntu
+`TimeoutStartSec=`. `container_resources` writes systemd resource-control
+directives into `[Service]` as given, e.g. `{MemoryMax: 2G, CPUQuota: 200%}`;
+the role carries no mapping from these to anything else, so check `man
+systemd.resource-control` for the directive names. This needs no pods, so it works on podman 4.4+ (Ubuntu
 24.04 has 4.9). Every container on a network must pass the same
 `container_network_extra`; podman creates the network once, so a change needs
 `podman network rm` with its containers stopped. With a network the role

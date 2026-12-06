@@ -10,6 +10,25 @@
         tasks_from: verification
         vars_from: test-full
 
+    # container_resources (test-full.yml) set MemoryMax=2G; the getent above (via the verification entry point)
+    # already looked up busybox-web's service user
+    - name: Read busybox-web's unit
+      become: true
+      become_user: selfhosted-busybox-web
+      environment:
+        XDG_RUNTIME_DIR: /run/user/{{ ansible_facts.getent_passwd['selfhosted-busybox-web'][1] }}
+      ansible.builtin.systemd_service:
+        name: busybox-web.service
+        scope: user
+      register: __container_unit
+
+    - name: Check the resource limit took effect
+      ansible.builtin.assert:
+        that:
+          - __container_unit.status.MemoryMax == (2 * 1024 * 1024 * 1024) | string
+        fail_msg: "MemoryMax: {{ __container_unit.status.MemoryMax | default('unknown') }}."
+        quiet: true
+
     # Through the published port on 127.0.0.1, from the host mount the container reads through the kept group
     - name: Request the file in the host mount
       ansible.builtin.uri:

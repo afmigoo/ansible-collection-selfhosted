@@ -145,6 +145,12 @@ argument_specs:
         description:
           - Raw lines added to the unit's [Unit] section, e.g. C(["Requires=myapp-db.service",
             "After=myapp-db.service"]) to start after, and stop with, another container of the same user.
+      container_resources:
+        type: dict
+        default: {}
+        description:
+          - "Systemd resource-control directives for the unit's [Service] section (e.g. C({MemoryMax: 2G, CPUQuota:
+            200%})), each written as \"<key>=<value>\" exactly as given, before container_service_extra."
       container_service_extra:
         type: list
         elements: str

@@ -48,6 +48,9 @@ container_extra: []
 # Raw lines for the unit's [Unit] section, e.g. ordering after another container of the same user:
 # ["Requires=myapp-db.service", "After=myapp-db.service"]
 container_unit_extra: []
+# Systemd resource-control directives for the unit's [Service] section (e.g. {MemoryMax: 2G, CPUQuota: 200%}),
+# written as "<key>=<value>" lines, one per entry, before container_service_extra
+container_resources: {}
 # Raw lines for the unit's [Service] section, after the role's own (so a single-value setting such as
 # TimeoutStartSec= overrides it)
 container_service_extra: []
