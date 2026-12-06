@@ -65,6 +65,8 @@
   stays what keeps the container off the empty directory at boot. The `verification` entry point takes
   `container_host_mounts` and checks the units loaded the drop-ins. `container-full` puts the drop-in on a stand-in
   unit.
+- `s3_mount`: `ExecStopPost=` unmounts too, so a crashed rclone's dead mount is cleared at once, before the containers
+  that use it are stopped, instead of on the next start. The changed unit restarts each mount once on the next run.
 
 ## 0.2.0
 

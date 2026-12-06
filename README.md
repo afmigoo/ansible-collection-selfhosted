@@ -208,7 +208,11 @@ The directory under each mount belongs to `selfhosted-s3` with mode 0700
 (`fusermount3` needs the mounting user to own it), so nothing lands on the
 local disk while the bucket isn't mounted. Stopping a unit unmounts it,
 waiting up to 5 minutes for uploads; what's left in the cache uploads on the
-next start. The units have no systemd sandboxing: a private mount namespace
+next start. If rclone crashes, the unit's `ExecStopPost=` clears the dead mount
+at once (the unit restarts after 5 seconds). Restarting a unit, or a crash,
+also restarts the containers that use its mount through `container_host_mounts`
+(the `container` role puts a drop-in on the unit; see Container below): they
+would otherwise keep the dead mount. The units have no systemd sandboxing: a private mount namespace
 would hide the mount from the host, and `NoNewPrivileges=` breaks the setuid
 `fusermount3`. Where an AppArmor profile confines `fusermount3` to a few
 directories (Ubuntu 26.04), the role allows `/srv/s3/*` in
