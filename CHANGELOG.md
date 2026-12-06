@@ -6,6 +6,8 @@
   200%}`) written as `<key>=<value>` lines into the unit's `[Service]` section, before `container_service_extra`. No
   mapping to anything else; see `man systemd.resource-control` for directive names. `container-full` sets
   `MemoryMax` and checks it took effect.
+- `caddy`, `minecraft`: `caddy_resources` and `minecraft_resources`, passed through to their container's
+  `container_resources`. `caddy-full` and `minecraft-full` set `MemoryMax` and check it took effect.
 - New role `dufs`: the dufs file server (web UI and WebDAV, `docker.io/sigoden/dufs:v0.47.0`, the first release with
   its security batch's fixes) run with `container` as `dufs_user` (default `selfhosted-dufs`), published on
   `dufs_listen_address:<dufs_port>` (default `127.0.0.1:8080`, `0.0.0.0` for all interfaces) only. One instance

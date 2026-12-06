@@ -9,3 +9,22 @@
         name: afmigoo.selfhosted.minecraft
         tasks_from: verification
         vars_from: test-full
+
+    # minecraft_resources (test-full.yml) set MemoryMax=1536M; the verification entry point above already looked up
+    # selfhosted-minecraft
+    - name: Read the server's unit
+      become: true
+      become_user: selfhosted-minecraft
+      environment:
+        XDG_RUNTIME_DIR: /run/user/{{ ansible_facts.getent_passwd['selfhosted-minecraft'][1] }}
+      ansible.builtin.systemd_service:
+        name: minecraft.service
+        scope: user
+      register: __minecraft_unit
+
+    - name: Check the resource limit took effect
+      ansible.builtin.assert:
+        that:
+          - __minecraft_unit.status.MemoryMax == (1536 * 1024 * 1024) | string
+        fail_msg: "MemoryMax: {{ __minecraft_unit.status.MemoryMax | default('unknown') }}."
+        quiet: true

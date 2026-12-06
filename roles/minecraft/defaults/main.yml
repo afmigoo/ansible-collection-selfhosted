@@ -48,3 +48,7 @@ minecraft_rcon_password: ""
 
 # How long the verification waits for the server to listen; the first start downloads and patches the server
 minecraft_verify_timeout: 600
+
+# Systemd resource-control directives for the container's unit, passed through to container_resources (e.g.
+# {MemoryMax: 3G})
+minecraft_resources: {}

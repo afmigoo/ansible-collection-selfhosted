@@ -13,6 +13,9 @@ minecraft_properties:
   view-distance: 4
 minecraft_enable_rcon: true
 minecraft_rcon_password: molecule-throwaway-rcon
+# verify.yml reads this back with systemctl --user show -p MemoryMax
+minecraft_resources:
+  MemoryMax: 1536M
 minecraft_backend: fabric
 minecraft_backend_spec:
   mods:

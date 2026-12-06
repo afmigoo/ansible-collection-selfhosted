@@ -10,6 +10,25 @@
         tasks_from: verification
         vars_from: test-full
 
+    # caddy_resources (test-full.yml) set MemoryMax=1G; the verification entry point above already looked up
+    # selfhosted-caddy
+    - name: Read Caddy's unit
+      become: true
+      become_user: selfhosted-caddy
+      environment:
+        XDG_RUNTIME_DIR: /run/user/{{ ansible_facts.getent_passwd['selfhosted-caddy'][1] }}
+      ansible.builtin.systemd_service:
+        name: caddy.service
+        scope: user
+      register: __caddy_unit
+
+    - name: Check the resource limit took effect
+      ansible.builtin.assert:
+        that:
+          - __caddy_unit.status.MemoryMax == (1024 * 1024 * 1024) | string
+        fail_msg: "MemoryMax: {{ __caddy_unit.status.MemoryMax | default('unknown') }}."
+        quiet: true
+
     # The first certificates may still be on their way from the internal CA
     - name: Request both sites over HTTPS
       ansible.builtin.uri:

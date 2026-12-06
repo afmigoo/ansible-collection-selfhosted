@@ -16,6 +16,9 @@ caddy_acme_dns_resolvers: [1.1.1.1]
 caddy_modules: [github.com/mholt/caddy-ratelimit]
 caddy_secret_env:
   CLOUDFLARE_API_TOKEN: molecule0molecule0molecule0molecule00000
+# verify.yml reads this back with systemctl --user show -p MemoryMax
+caddy_resources:
+  MemoryMax: 1G
 caddy_sites:
   - address: molecule.test
     upstream: 127.0.0.1:8081

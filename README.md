@@ -110,6 +110,7 @@ Install podman with `afmigoo.provision`, then run the server:
       difficulty: normal
     minecraft_enable_rcon: true
     minecraft_rcon_password: "{{ vault_minecraft_rcon_password }}"
+    minecraft_resources: {MemoryMax: 4G}   # passed through to the container's container_resources
   roles:
     - role: afmigoo.provision.podman
     - role: afmigoo.selfhosted.minecraft
@@ -522,6 +523,7 @@ after remounting.
     # caddy_secret_env:
     #   CLOUDFLARE_API_TOKEN: "{{ vault_cloudflare_token }}"
     # caddy_modules: [github.com/caddyserver/replace-response]  # built in with xcaddy
+    # caddy_resources: {MemoryMax: 1G}      # passed through to the container's container_resources
   roles:
     - role: afmigoo.selfhosted.caddy
 ```
