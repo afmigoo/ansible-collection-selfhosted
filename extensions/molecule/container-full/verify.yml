@@ -18,6 +18,27 @@
       register: __container_hello
       failed_when: __container_hello.content != 'shared'
 
+    # The drop-in on the host mount's stand-in unit (prepare.yml), which the verification above found loaded: it stops
+    # the container with the unit and starts it once the unit is up
+    - name: Read the drop-in on the mount's unit
+      ansible.builtin.slurp:
+        src: /etc/systemd/system/molecule-share.service.d/50-selfhosted-busybox-web.busybox-web.conf
+      register: __share_dropin
+
+    - name: Check the drop-in stops and starts the container
+      vars:
+        __share_dropin_lines: "{{ (__share_dropin.content | b64decode).splitlines() }}"
+      ansible.builtin.assert:
+        that:
+          - >-
+            'ExecStartPost=-+/usr/bin/systemctl --user -M selfhosted-busybox-web@ --no-block start busybox-web.service'
+            in __share_dropin_lines
+          - >-
+            'ExecStopPost=-+/usr/bin/systemctl --user -M selfhosted-busybox-web@ stop busybox-web.service'
+            in __share_dropin_lines
+        fail_msg: "Drop-in: {{ __share_dropin_lines }}"
+        quiet: true
+
     # The pair from converge.yml: one account, one network, pair-client ordered after pair-web and reaching it by name
     - name: Look up the shared user
       ansible.builtin.getent:

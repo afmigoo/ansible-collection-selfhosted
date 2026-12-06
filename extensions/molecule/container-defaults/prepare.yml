@@ -30,3 +30,18 @@
         dest: /srv/molecule-share/hello.txt
         group: molecule-share
         mode: "0640"
+
+    # Stands in for the system unit that provides container-full's host mount (e.g. an s3_mount unit), for the role's
+    # drop-in on it; never started
+    - name: Write a unit for the shared mount
+      ansible.builtin.copy:
+        content: |
+          [Unit]
+          Description=Molecule stand-in for the shared mount's unit
+
+          [Service]
+          Type=oneshot
+          RemainAfterExit=true
+          ExecStart=/bin/true
+        dest: /etc/systemd/system/molecule-share.service
+        mode: "0644"

@@ -13,10 +13,13 @@ container_ports: ["8080:8080/tcp"]
 container_bind: 127.0.0.1
 container_volumes:
   - /var/lib/selfhosted/busybox-web:/data:ro
+# prepare.yml's molecule-share.service stands in for the system unit that provides the mount (e.g. an s3_mount unit);
+# the role puts a drop-in on it that restarts the container with it
 container_host_mounts:
   - host: /srv/molecule-share
     path: /share
     group: molecule-share
+    unit: molecule-share.service
 # % and $ must reach the container literally, not as systemd specifiers or variables
 container_env:
   GREETING: 100% ${HOME} %h
