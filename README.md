@@ -175,6 +175,9 @@ password as `MCRCON_PASS`, so `mcrcon` needs no `-p`.
         cache_max_size: 20G             # required: local disk for the VFS cache
         # prefix: ""                    # mount only a path inside the bucket
         # read_only: false
+        # owner: selfhosted-myapp       # files show as this account's (default selfhosted-s3)
+        # group: selfhosted-myapp-ro    # files show as this group's (default selfhosted-s3); created if missing
+        # umask: "007"                  # quoted; other users can't read (default "002": they may)
         # rclone_args:                  # rclone mount options over the role's defaults
         #   dir_cache_time: 5m          # --dir-cache-time=5m (default 1m)
         #   vfs_write_back: 30s         # --vfs-write-back=30s
@@ -186,19 +189,43 @@ password as `MCRCON_PASS`, so `mcrcon` needs no `-p`.
 ```
 
 The role installs the distro's `rclone` and `fuse3` and runs each mount as
-the system account and group `selfhosted-s3` with `--vfs-cache-mode full`
-(cache in `/var/cache/selfhosted-s3/<name>`, at most `cache_max_size`, files
-dropped after 24 hours) and a one-minute directory cache, so objects added
-behind its back show up within a minute. Files show as `selfhosted-s3`'s with
-mode 0664 (directories 0775): its group may write, other users only read. A
-container gets in with `container_host_mounts` and `group: selfhosted-s3`.
+the system account `selfhosted-s3` with `--vfs-cache-mode full` (cache in
+`/var/cache/selfhosted-s3/<name>`, files dropped after 24 hours) and a
+one-minute directory cache, so objects added behind its back show up within a
+minute. `cache_max_size` is a soft cap: rclone never evicts files that are
+open or not uploaded yet, so a large import, or the S3 side being down or
+refusing the key, grows the cache by everything still waiting. Leave headroom
+for the largest batch you write at once, and don't delete a cache (or set the
+entry `state: absent`) while uploads are pending: until they're uploaded, the
+cache holds the only copy. Files show as `selfhosted-s3`'s, in the group
+`selfhosted-s3`, with mode 0664 (directories 0775, `umask: "002"`): the group
+may write, and every local account may read. `umask: "007"` (0660 and 0770)
+shuts out everyone but the owner and the group; use it for private data.
+
+`group` puts an entry's files in a different group instead (rclone `--gid`);
+unlike `owner`, the role creates the group itself if it doesn't exist yet,
+the same way it already creates `selfhosted-s3`. This is the normal way to
+share a mount: give a container the group with `container_host_mounts` and
+`group: <name>` (see Container below), or add another service's own account
+to it by hand (e.g. `afmigoo.selfhosted.immich`'s `immich_user_groups`).
+`owner` is different: it makes files and directories show as owned by that
+existing account instead of `selfhosted-s3` (`group` and the modes stay), for
+an app that must own its files. The kernel lets only a file's owner set its
+modification time explicitly (tested: a group member's `touch -d` on a
+`--default-permissions` mount gets "Operation not permitted"; `touch`, which
+sets the time to now, works for anyone with write access), so `group` alone
+isn't enough for Immich, which sets the time after moving an upload into its
+library; it needs `owner: selfhosted-immich` on that mount instead. Unlike
+`group`, the `owner` account must already exist, or the role fails (in check
+mode it only says so, since the same run may create it) — see Immich below
+for the ordering this forces.
 
 `rclone_args` tunes the rest of `rclone mount`: it is combined over the
 role's defaults (`vfs_cache_max_age: 24h`, `dir_cache_time: 1m`), each key
 rendered as `--key-with-dashes=value`, `true` as a bare flag, and `false` or
 null leaving the option out. The flags the layout above depends on (cache
-mode and dir, `--allow-other`, `--default-permissions`, uid, gid, umask,
-`--read-only`, `--vfs-cache-max-size`) are rendered by the role; nothing
+mode and dir, `--allow-other`, `--default-permissions`, uid, gid, umask
+(set it with `umask`), `--read-only`, `--vfs-cache-max-size`) are rendered by the role; nothing
 stops you from repeating one in `rclone_args`, where it wins, but the mount
 may then no longer behave as described here.
 The credentials are rclone `RCLONE_CONFIG_S3_*` variables in the unit's
@@ -299,10 +326,10 @@ or prefix: dufs serves one mount, Immich keeps its folders on others, as in
 their own sections. To let Immich show photos you keep in dufs (a phone
 syncing its camera folder over WebDAV, say), mount the bucket once, serve it
 read-write with dufs, and give Immich the same mount read-only as an external
-library. Keep Immich's own folders, `library` especially, on local disk: an
-`s3_mount` mount is owned by `selfhosted-s3` with no way yet to hand a folder
-of it to `selfhosted-immich`, and a folder Immich writes to must be owned by
-it (see "Folders and external libraries on S3" above).
+library. Keep Immich's own folders, `library` especially, on local disk or
+on a mount of their own: a folder Immich writes to must be owned by
+`selfhosted-immich`, which takes a separate `s3_mount` entry with
+`owner: selfhosted-immich` (see "Folders and external libraries on S3" above).
 
 ```yaml
 - name: dufs and Immich sharing one bucket
@@ -488,8 +515,15 @@ The role knows nothing about S3, but any folder or external library can be an
       - {host: /srv/s3/photo-archive, path: /external/archive}
     s3_mount_enable: true
     s3_mount_buckets:
-      - {name: immich-library, bucket: photos, prefix: library, ...}   # credentials as in S3 mounts above
-      - {name: photo-archive, bucket: archive, read_only: true, ...}
+      - {name: immich-library, bucket: photos, prefix: library, owner: selfhosted-immich, umask: "007", ...}
+      - {name: photo-archive, bucket: archive, read_only: true, ...}   # credentials as in S3 mounts above
+  pre_tasks:
+    - name: Create Immich's account before its mount
+      ansible.builtin.include_role:
+        name: afmigoo.selfhosted.container
+        tasks_from: user
+      vars:
+        container_name: immich              # account selfhosted-immich, home /var/lib/selfhosted/immich
   roles:
     - role: afmigoo.selfhosted.s3_mount
     - role: afmigoo.selfhosted.immich
@@ -500,10 +534,11 @@ directories 0775), so other local accounts, Immich's among them, may only
 read them. That is enough for a read-only external library. A folder Immich
 writes to must be writable by `selfhosted-immich`, and `library` must be owned
 by it: Immich sets the modification time of each file it moves there, which
-the kernel allows only the file's owner. The role neither adds the account to
-`selfhosted-s3` nor changes a mount's owner or mode, and the server doesn't
-wait for a mount: run `s3_mount` before Immich, and restart `immich-server`
-after remounting.
+the kernel allows only the file's owner. Give such a folder's `s3_mount` entry
+`owner: selfhosted-immich`, as above, and create the account before
+`s3_mount` runs. The role neither adds the account to `selfhosted-s3` nor
+changes a mount's owner or mode, and the server doesn't wait for a mount: run
+`s3_mount` before Immich, and restart `immich-server` after remounting.
 
 ### Caddy
 

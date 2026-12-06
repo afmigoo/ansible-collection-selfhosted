@@ -1,8 +1,12 @@
 ---
 # rclone reads the remote "s3" from RCLONE_CONFIG_S3_* in the unit's root-only env file; there is no rclone.conf.
 # no_check_bucket: the bucket must exist, so bucket-scoped tokens (e.g. R2's) that can't create buckets work.
-# --default-permissions makes the kernel check the mode bits: --umask 002 with the mount user's uid and gid lets
-# its group (the containers' users with container_host_mounts group selfhosted-s3) write and everyone else read.
+# --default-permissions makes the kernel check the mode bits: --umask 002 with the mount's uid and gid lets
+# its group (default selfhosted-s3; a container gets in with container_host_mounts group selfhosted-s3, or an
+# entry's own group) write and everyone else read; an entry's umask 007 locks everyone else out.
+# An entry's owner replaces the uid, for an app that must own its files (to set their times, e.g. Immich); group
+# replaces the gid, for anyone who shares the mount without owning it. Absent entries, and in check mode an owner or
+# a group that don't exist yet, get the mount user's uid and gid.
 # rclone sends sd_notify once mounted, and unmounts on stop. ExecStop doesn't run after a crash, ExecStopPost does: it
 # clears the dead mount right away, before the drop-ins that afmigoo.selfhosted.container writes on this unit stop the
 # containers that use it (a unit's own lines run before its drop-ins'). The next start clears a stale mount too.
@@ -32,8 +36,10 @@
       - ExecStartPre=-/usr/bin/fusermount3 -uz {{ _s3_mount_mountpoint }}
       - >-
         ExecStart=/usr/bin/rclone mount "{{ _s3_mount_remote | replace('%', '%%') | replace('$', '$$') }}"
-        {{ _s3_mount_mountpoint }} --vfs-cache-mode full --allow-other --default-permissions --umask 002
-        --uid {{ _s3_mount_uid }} --gid {{ _s3_mount_gid }} --cache-dir {{ _s3_mount_cache_root }}/{{ __s3_mount_bucket.name }}
+        {{ _s3_mount_mountpoint }} --vfs-cache-mode full --allow-other --default-permissions
+        --umask {{ __s3_mount_bucket.umask }} --uid {{ _s3_mount_owner_uids.get(__s3_mount_bucket.owner) or _s3_mount_uid }}
+        --gid {{ _s3_mount_group_gids.get(__s3_mount_bucket.group) or _s3_mount_gid }}
+        --cache-dir {{ _s3_mount_cache_root }}/{{ __s3_mount_bucket.name }}
         --vfs-cache-max-size {{ __s3_mount_bucket.cache_max_size | default("") }}
         {{- ' --read-only' if __s3_mount_bucket.read_only | bool else '' }}
         {%- for key, value in __s3_mount_bucket.rclone_args.items() if value is not none and value is not false %}

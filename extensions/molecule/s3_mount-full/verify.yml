@@ -29,3 +29,30 @@
           - "'/srv/s3/data' in __s3_data_unit.status.ExecStopPost | default('')"
         fail_msg: "ExecStopPost: '{{ __s3_data_unit.status.ExecStopPost | default('') }}'"
         quiet: true
+
+    - name: Look at the mounts' roots
+      ansible.builtin.stat:
+        path: /srv/s3/{{ __s3_mount_name }}
+      register: __s3_roots
+      loop: [data, data-ro, data-grp]
+      loop_control:
+        loop_var: __s3_mount_name
+
+    # data keeps the defaults (selfhosted-s3, umask 002); data-ro sets owner nobody and umask 007; data-grp sets
+    # a non-default group
+    - name: Check the mounts' owners, groups and modes
+      ansible.builtin.assert:
+        that:
+          - __s3_roots.results[0].stat.pw_name == 'selfhosted-s3'
+          - __s3_roots.results[0].stat.gr_name == 'selfhosted-s3'
+          - __s3_roots.results[0].stat.mode == '0775'
+          - __s3_roots.results[1].stat.pw_name == 'nobody'
+          - __s3_roots.results[1].stat.gr_name == 'selfhosted-s3'
+          - __s3_roots.results[1].stat.mode == '0770'
+          - __s3_roots.results[2].stat.pw_name == 'selfhosted-s3'
+          - __s3_roots.results[2].stat.gr_name == 'selfhosted-s3-extra'
+          - __s3_roots.results[2].stat.mode == '0775'
+        fail_msg: >-
+          {% for r in __s3_roots.results %}/srv/s3/{{ r.__s3_mount_name }} is {{ r.stat.pw_name | default('-') }}:{{
+          r.stat.gr_name | default('-') }} {{ r.stat.mode | default('-') }}; {% endfor %}
+        quiet: true
