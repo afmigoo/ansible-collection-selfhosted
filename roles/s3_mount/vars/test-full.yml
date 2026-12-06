@@ -16,11 +16,13 @@ s3_mount_buckets:
       dir_cache_time: 30s
       vfs_fast_fingerprint: true
       vfs_cache_max_age: false
-  # The same bucket's ro/ prefix, read-only
+  # The same bucket's ro/ prefix, read-only, shown as nobody's and closed to other users
   - name: data-ro
     bucket: molecule
     prefix: /ro/
     read_only: true
+    owner: nobody
+    umask: "007"
     endpoint: http://127.0.0.1:3900
     access_key_id: GK6d6f6c6563756c652d746573
     secret_access_key: 6d6f6c6563756c652d7468726f776177617900000000000000000000000000ff

@@ -47,6 +47,12 @@
   `immich-defaults` and `immich-full`, and the `immich` playbook.
 - `immich_from_scratch` playbook (base setup, hardening, podman and Immich), with the `playbook-immich_from_scratch`
   scenario.
+- `s3_mount`: an entry's `owner` makes its files and directories show as owned by that existing account (rclone
+  `--uid`) instead of `selfhosted-s3`; group and modes stay. For apps that must own their files, e.g. to set their
+  modification times, which `group: selfhosted-s3` doesn't allow (a writable Immich folder on a mount takes
+  `owner: selfhosted-immich`). The account must exist, or the run fails (check mode only reports it). An entry's
+  `umask` (default `"002"`, as before) sets rclone `--umask`; `"007"` keeps other local accounts out of the files. The
+  docs now say `cache_max_size` is a soft cap. The loops over the entries no longer show their secret keys with `-v`.
 
 ## 0.2.0
 

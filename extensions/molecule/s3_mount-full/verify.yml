@@ -15,3 +15,26 @@
       register: __s3_ro_options
       changed_when: false
       failed_when: "'ro' not in __s3_ro_options.stdout.split(',')"
+
+    - name: Look at the mounts' roots
+      ansible.builtin.stat:
+        path: /srv/s3/{{ __s3_mount_name }}
+      register: __s3_roots
+      loop: [data, data-ro]
+      loop_control:
+        loop_var: __s3_mount_name
+
+    # data keeps the defaults (selfhosted-s3, umask 002); data-ro sets owner nobody and umask 007
+    - name: Check the mounts' owners and modes
+      ansible.builtin.assert:
+        that:
+          - __s3_roots.results[0].stat.pw_name == 'selfhosted-s3'
+          - __s3_roots.results[0].stat.gr_name == 'selfhosted-s3'
+          - __s3_roots.results[0].stat.mode == '0775'
+          - __s3_roots.results[1].stat.pw_name == 'nobody'
+          - __s3_roots.results[1].stat.gr_name == 'selfhosted-s3'
+          - __s3_roots.results[1].stat.mode == '0770'
+        fail_msg: >-
+          {% for r in __s3_roots.results %}/srv/s3/{{ r.__s3_mount_name }} is {{ r.stat.pw_name | default('-') }}:{{
+          r.stat.gr_name | default('-') }} {{ r.stat.mode | default('-') }}; {% endfor %}
+        quiet: true

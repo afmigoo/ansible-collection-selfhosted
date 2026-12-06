@@ -34,7 +34,53 @@
       ansible.builtin.set_fact:
         _s3_mount_uid: "{{ (ansible_facts.getent_passwd | default({}))[_s3_mount_user][1] | default('', true) }}"
         _s3_mount_gid: "{{ (ansible_facts.getent_passwd | default({}))[_s3_mount_user][2] | default('', true) }}"
+        # Filled in below for the owners of present entries; empty when no entry sets owner
+        _s3_mount_owner_uids: {}
       tags: [s3_mount, s3_mount_user, s3_mount_units]
+
+    # owner: the files show as this account's (rclone --uid) instead of selfhosted-s3's; the group stays selfhosted-s3
+    - name: Owners
+      when: _s3_mount_buckets | selectattr('state', '==', 'present') | map(attribute='owner') | select | list | length > 0
+      tags: [s3_mount, s3_mount_user, s3_mount_units]
+      block:
+        - name: Look up the owners
+          ansible.builtin.getent:
+            database: passwd
+            key: "{{ __s3_mount_owner }}"
+            fail_key: false
+          loop: "{{ _s3_mount_buckets | selectattr('state', '==', 'present') | map(attribute='owner') | select | unique }}"
+          loop_control:
+            loop_var: __s3_mount_owner
+          register: __s3_mount_owners
+
+        - name: Remember the owners' uids
+          ansible.builtin.set_fact:
+            _s3_mount_owner_uids: >-
+              {% set uids = {} %}{% for result in __s3_mount_owners.results %}{% set _ = uids.update({result.__s3_mount_owner:
+              (result.ansible_facts.getent_passwd[result.__s3_mount_owner] | default(none, true) or [none, ''])[1]}) %}{%
+              endfor %}{{ uids }}
+
+        # In check mode an owner the same run would create (e.g. with the app role's user entry point) doesn't exist
+        # yet; its unit then shows with selfhosted-s3's uid
+        - name: Check the owners exist
+          when: not ansible_check_mode
+          ansible.builtin.assert:
+            that:
+              - _s3_mount_owner_uids | dict2items | rejectattr('value') | list | length == 0
+            fail_msg: >-
+              s3_mount_buckets owner {{ _s3_mount_owner_uids | dict2items | rejectattr('value') | map(attribute='key')
+              | join(', ') }} doesn't exist. Create the account first (e.g. the app role's user entry point).
+            quiet: true
+
+        - name: Note the owners that don't exist yet
+          ansible.builtin.debug:
+            msg: >-
+              Check mode: s3_mount_buckets owner {{ _s3_mount_owner_uids | dict2items | rejectattr('value')
+              | map(attribute='key') | join(', ') }} doesn't exist yet. A real run fails unless something creates it
+              first.
+          when:
+            - ansible_check_mode
+            - _s3_mount_owner_uids | dict2items | rejectattr('value') | list | length > 0
 
     - name: Directories and units
       when: _s3_mount_uid | length > 0
