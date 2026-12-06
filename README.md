@@ -284,6 +284,133 @@ roles (user namespaces for rootless podman, the unprivileged port sysctl and
 ufw rules for Caddy), commented. Put `s3_mount_buckets`, `caddy_acme_email`,
 `caddy_sites`, `dufs_host_mounts` and `dufs_users` in the inventory.
 
+#### Sharing a bucket with Immich
+
+When dufs and Immich need nothing from each other, give each its own bucket
+or prefix: dufs serves one mount, Immich keeps its folders on others, as in
+their own sections. To let Immich show photos you keep in dufs (a phone
+syncing its camera folder over WebDAV, say), use a main bucket and a
+disposable Immich bucket:
+
+- The main bucket holds your files. It is mounted once, without a prefix;
+  dufs serves that mount read-write, and the phone syncs its photos into a
+  folder of it (e.g. `Photos/Phone`) through dufs' WebDAV, with any WebDAV
+  sync app.
+- Immich gets the same mount read-only, as one external library over the
+  whole bucket, and never writes to it.
+- Immich's own data (`library`, `thumbs`, `encoded-video`, `backups`) goes to
+  a second bucket that you can lose: that loses the database dumps (albums,
+  faces, favourites), never the photos, which Immich can index again.
+  Uploads, profile pictures, Postgres, Valkey, the model cache and the logs
+  stay on local disk (the role's defaults).
+
+```yaml
+- name: dufs and Immich on one main bucket
+  hosts: storage
+  gather_facts: false
+  become: true
+  vars:
+    s3_mount_enable: true
+    s3_mount_buckets:
+      - &r2
+        name: main                          # /srv/s3/main, shared by dufs and Immich
+        bucket: main                        # no prefix: the whole bucket
+        provider: Cloudflare
+        endpoint: https://<account id>.r2.cloudflarestorage.com
+        access_key_id: "{{ vault_r2_access_key_id }}"
+        secret_access_key: "{{ vault_r2_secret_access_key }}"
+        cache_max_size: 5G
+        # owner and umask stay the defaults: selfhosted-s3, whose group both services join
+      # The disposable Immich bucket, one prefix mount per folder, at the immich_<folder>_location defaults
+      - &immich
+        <<: *r2
+        name: immich-library
+        bucket: immich
+        prefix: library
+        owner: selfhosted-immich
+        umask: "007"
+        cache_max_size: 1G
+        rclone_args: {dir_cache_time: 168h, vfs_fast_fingerprint: true, s3_chunk_size: 64M}
+      - {<<: *immich, name: immich-thumbs, prefix: thumbs, cache_max_size: 1500M}
+      - {<<: *immich, name: immich-encoded-video, prefix: encoded-video, cache_max_size: 256M}
+      - {<<: *immich, name: immich-backups, prefix: backups, cache_max_size: 256M}
+    dufs_enable: true
+    dufs_host_mounts:
+      - {host: /srv/s3/main, path: /srv/data, read_only: false, group: selfhosted-s3}
+    dufs_users: [...]
+    immich_enable: true
+    immich_db_password: "{{ vault_immich_db_password }}"
+    immich_external_mounts:                 # read-only by default
+      - {host: /srv/s3/main, path: /external/main, group: selfhosted-s3}
+    immich_config:
+      library:
+        watch: {enabled: true}              # index what dufs writes, within seconds
+        scan: {enabled: true, cronExpression: "0 3 * * *"}   # nightly, for changes made around the mount
+  tasks:
+    - name: Create Immich's account, which owns the files in its mounts
+      ansible.builtin.include_role:
+        name: afmigoo.selfhosted.immich
+        tasks_from: user
+    - name: Mount the buckets
+      ansible.builtin.include_role:
+        name: afmigoo.selfhosted.s3_mount
+    - name: Run dufs
+      ansible.builtin.include_role:
+        name: afmigoo.selfhosted.dufs
+    - name: Run Immich
+      ansible.builtin.include_role:
+        name: afmigoo.selfhosted.immich
+```
+
+Then, in Immich's administration, add `/external/main` as one external
+library with the exclusion patterns `**/Music/**` and `**/.obsidian/**` (or
+whatever folders of yours hold images that aren't photos: album covers,
+screenshots pasted into notes).
+
+Immich must get the same mount as dufs (the same host path), not a second
+`s3_mount` entry for the same bucket; the mount itself stays read-write for
+dufs, and Immich's entry is read-only. With file watching on, Immich then
+indexes a file written through dufs within about 6 seconds, new nested
+folders included, because the write goes through the very mount it watches.
+Files written to the bucket any other way (another rclone, the provider's web
+console, a second mount) aren't noticed until a library scan, hence the
+nightly scheduled scan. Watching and scanning cost the same: when the server
+starts, and on each scan, Immich walks the whole library, one S3 LIST per
+folder (not per file), cheaper when rclone's directory cache is still warm.
+To see what that is for your bucket, count its folders (prints one number):
+
+```sh
+rclone lsf -R --dirs-only <remote>:<bucket> | wc -l
+```
+
+Immich must not accept uploads, or they would go to the disposable bucket
+(the storage template moves them into `library`). Set each user's storage
+quota to 0 in Immich's administration (Users, edit; or `PUT
+/api/admin/users/<id>` with `{"quotaSizeInBytes": 0}`); new users start
+unlimited, so do it for every user you add. Uploads (`POST /api/assets`) then
+fail with 400 "Quota has been exceeded!" and nothing lands on disk, while the
+external library's assets don't count toward the quota and stay visible.
+Profile pictures (`POST /api/users/profile-image`) ignore the quota; they go
+to local disk. Keep the phone app's backup off. As a backstop that survives a
+reset of Immich's database, refuse the upload endpoints in Caddy, in the
+Immich site's `extra`:
+
+```yaml
+caddy_sites:
+  - address: photos.example.com
+    upstream: 127.0.0.1:2283
+    extra:
+      - |-
+        @upload {
+            method POST PUT
+            path /api/assets /api/assets/*/original /api/users/profile-image
+        }
+      - respond @upload 403
+```
+
+Browsing, thumbnails, downloads, search, albums and logging in are
+unaffected.
+
 ### Caddy
 
 ```yaml

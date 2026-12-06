@@ -19,6 +19,10 @@
   then `s3_mount`, `caddy` and `dufs`. Its play vars, commented, are what those roles need from the provision roles:
   `harden_os_allow_userns` for rootless podman, `net.ipv4.ip_unprivileged_port_start: 80` in
   `harden_os_sysctl_overwrite` and ufw rules for 80 and `caddy_https_port` for Caddy.
+- README: sharing one bucket between dufs and Immich, as a main bucket (one `s3_mount`, served read-write by dufs and
+  given to Immich read-only through `immich_external_mounts` as one watched external library) and a disposable Immich
+  bucket for Immich's own folders, with uploads to Immich refused (storage quota 0 per user, optionally a Caddy rule
+  on the upload endpoints). Separate buckets or prefixes remain the simple setup when nothing is shared.
 
 ## 0.2.0
 
