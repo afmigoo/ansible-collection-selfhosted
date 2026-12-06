@@ -8,6 +8,8 @@ immich_port: 2284
 # Throwaway
 immich_db_password: moleculeThrowaway0123456789
 immich_ml_enable: true
+# prepare.yml creates this group before the role runs
+immich_user_groups: [molecule-immich-extra]
 # An extra key over the role's defaults, which verify.yml finds in the system config
 immich_config:
   newVersionCheck:

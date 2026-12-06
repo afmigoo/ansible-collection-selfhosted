@@ -19,6 +19,12 @@
         container_home: "{{ _immich_home }}"
       tags: [immich, immich_data]
 
+    # In check mode a new user doesn't exist yet to add to any group
+    - name: Groups
+      ansible.builtin.import_tasks: _main/groups.yml
+      when: _container_uid | length > 0
+      tags: [immich, immich_data]
+
     - name: Data
       ansible.builtin.import_tasks: _main/data.yml
       tags: [immich, immich_data]

@@ -11,6 +11,10 @@
 - `immich`: `immich_server_resources`, `immich_ml_resources`, `immich_db_resources` and `immich_redis_resources`,
   each passed through to that container's `container_resources`. `immich-full` sets `MemoryMax` on the server
   container and checks it took effect.
+- `immich`: `immich_user_groups`, existing host groups `immich_user` also joins (e.g. an `s3_mount` group shared
+  read-only with other local accounts), kept inside the server container with `PodmanArgs=--group-add keep-groups`
+  (machine learning doesn't need them; it only reads previews through the server's API). Set once before any
+  container starts, so even the first one has them.
 - New role `dufs`: the dufs file server (web UI and WebDAV, `docker.io/sigoden/dufs:v0.47.0`, the first release with
   its security batch's fixes) run with `container` as `dufs_user` (default `selfhosted-dufs`), published on
   `dufs_listen_address:<dufs_port>` (default `127.0.0.1:8080`, `0.0.0.0` for all interfaces) only. One instance

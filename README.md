@@ -432,6 +432,7 @@ unaffected.
     #   newVersionCheck: {enabled: false}
     # immich_external_libraries:            # read-only, added as External Libraries by hand
     #   - {host: /mnt/archive, path: /external/archive}
+    # immich_user_groups: [selfhosted-s3]   # existing host groups selfhosted-immich also joins
     # immich_server_env: {TZ: Europe/Berlin}   # also immich_ml_env, immich_postgres_env, immich_redis_env
     # immich_server_resources: {MemoryMax: 2G}   # also immich_ml_resources, immich_db_resources, immich_redis_resources
   roles:
@@ -494,6 +495,13 @@ each `{host, path}` with `path` outside `/data`, `/config` and `/usr/src`
 administration (External Libraries, import paths). The scheduled library scan
 is off, so scan by hand (Scan on the library) after adding files.
 
+`immich_user_groups` adds `selfhosted-immich` to existing host groups too
+(e.g. an `s3_mount` mount's `group`), kept inside the server container with
+`--group-add keep-groups` so it can read or write files that belong to the
+group without owning them; machine learning doesn't get them, since it only
+reads previews through the server's API. Each group must already exist; the
+role doesn't create one.
+
 Immich needs 6 GB of memory with machine learning (`immich_ml_enable`), 4 GB
 without; turning it off later leaves the machine learning container running
 until you stop it. Manage the containers as the account:
@@ -506,39 +514,46 @@ sudo -u selfhosted-immich XDG_RUNTIME_DIR=/run/user/$(id -u selfhosted-immich) j
 #### Folders and external libraries on S3
 
 The role knows nothing about S3, but any folder or external library can be an
-`s3_mount` mount: point it at `/srv/s3/<name>` and run `s3_mount` first.
+`s3_mount` mount: point it at `/srv/s3/<name>`. A read-only library only needs
+a shared `group`; a folder Immich writes to (`library` especially) needs
+`owner: selfhosted-immich`, since Immich sets each file's modification time
+after moving it there, which only the owner may do.
 
 ```yaml
   vars:
     immich_library_dir: /srv/s3/immich-library
     immich_external_libraries:
       - {host: /srv/s3/photo-archive, path: /external/archive}
+    immich_user_groups: [selfhosted-s3]   # read photo-archive through its group
     s3_mount_enable: true
     s3_mount_buckets:
       - {name: immich-library, bucket: photos, prefix: library, owner: selfhosted-immich, umask: "007", ...}
-      - {name: photo-archive, bucket: archive, read_only: true, ...}   # credentials as in S3 mounts above
-  pre_tasks:
-    - name: Create Immich's account before its mount
-      ansible.builtin.include_role:
-        name: afmigoo.selfhosted.container
-        tasks_from: user
-      vars:
-        container_name: immich              # account selfhosted-immich, home /var/lib/selfhosted/immich
+      - {name: photo-archive, bucket: archive, read_only: true, umask: "007", ...}   # group: selfhosted-s3, the default
   roles:
     - role: afmigoo.selfhosted.s3_mount
     - role: afmigoo.selfhosted.immich
 ```
 
-Owners: an `s3_mount` mount's files belong to `selfhosted-s3` (mode 0664,
-directories 0775), so other local accounts, Immich's among them, may only
-read them. That is enough for a read-only external library. A folder Immich
-writes to must be writable by `selfhosted-immich`, and `library` must be owned
-by it: Immich sets the modification time of each file it moves there, which
-the kernel allows only the file's owner. Give such a folder's `s3_mount` entry
-`owner: selfhosted-immich`, as above, and create the account before
-`s3_mount` runs. The role neither adds the account to `selfhosted-s3` nor
-changes a mount's owner or mode, and the server doesn't wait for a mount: run
-`s3_mount` before Immich, and restart `immich-server` after remounting.
+`photo-archive` keeps `group: selfhosted-s3` (the default) and `immich_user_groups`
+puts `selfhosted-immich` in it, so the server can read it (umask `"007"` still
+keeps other local accounts out); a container reaches the same group with
+`container_host_mounts`. `immich-library` instead takes `owner: selfhosted-immich`,
+since `group` alone doesn't let Immich set modification times (see S3 mounts
+above); `s3_mount` neither adds an account to a group nor changes a mount's
+owner itself.
+
+`owner` must be an existing account, or `s3_mount` fails before writing that
+mount's unit. On a host with nothing on it yet, this can't be done in one
+first run, since `immich-library`'s mount needs `selfhosted-immich` to exist
+before `s3_mount` runs, and `selfhosted-immich` doesn't exist until the
+`immich` role has run once: run `immich` (it creates the account; the first
+run's `immich-library` folder lands on local disk, empty), then `s3_mount`
+(the mount replaces it), then `immich` again (so the server picks up the
+mount; it doesn't wait for one on its own). This hole closes once
+`afmigoo.provision` has a `users` role to create accounts up front (planned);
+for now, order the plays this way, or create the account yourself first (e.g.
+`ansible.builtin.user: {name: selfhosted-immich, system: true}`) before the
+very first run.
 
 ### Caddy
 

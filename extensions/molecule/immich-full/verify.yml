@@ -46,8 +46,17 @@
         fail_msg: "MemoryMax: {{ __immich_server_unit.status.MemoryMax | default('unknown') }}."
         quiet: true
 
-    # The moved folder and the external library, as the server sees them
-    - name: List the server's mounts and read the external library's file in it
+    # immich_user_groups: prepare.yml's molecule-immich-extra group, which the role doesn't create itself
+    - name: Check the service user's groups
+      ansible.builtin.command: id -nG selfhosted-molecule-photos
+      register: __immich_user_groups
+      changed_when: false
+      failed_when: "'molecule-immich-extra' not in __immich_user_groups.stdout.split()"
+
+    # The moved folder and the external library, as the server sees them; the library is readable only through
+    # molecule-immich-extra (prepare.yml). Inside the container that group has no name and shows as 65534 (rootless
+    # podman doesn't map host groups), so read the file instead of comparing gids
+    - name: List the server's mounts and read the external library's file
       ansible.builtin.command: "{{ __immich_command }}"
       become: true
       become_user: selfhosted-molecule-photos
@@ -64,7 +73,7 @@
       loop_control:
         loop_var: __immich_command
 
-    - name: Check the config, folders and mounts
+    - name: Check the config, folders, mounts and the library's file
       ansible.builtin.assert:
         that:
           - (__immich_config.content | b64decode | from_json).newVersionCheck.enabled is false

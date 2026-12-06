@@ -99,6 +99,9 @@
           'IMMICH_TRUSTED_PROXIES': immich_trusted_proxies} | combine(immich_server_env) }}
     container_secret_env:
       DB_PASSWORD: "{{ immich_db_password }}"
+    # Keeps the groups the preceding Groups task added the service user to (container_host_mounts' own group key
+    # would do this too, but none of this container's host mounts carry one)
+    container_extra: "{{ ['PodmanArgs=--group-add keep-groups'] if immich_user_groups | length > 0 else [] }}"
     container_unit_extra: >-
       {% set deps = [immich_name ~ '-postgres.service', immich_name ~ '-redis.service'] %}{{ [
         'Requires=' ~ deps | join(' '), 'After=' ~ deps | join(' ')]
