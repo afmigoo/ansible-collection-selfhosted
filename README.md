@@ -406,6 +406,7 @@ unaffected.
     # immich_external_libraries:            # read-only, added as External Libraries by hand
     #   - {host: /mnt/archive, path: /external/archive}
     # immich_server_env: {TZ: Europe/Berlin}   # also immich_ml_env, immich_postgres_env, immich_redis_env
+    # immich_server_resources: {MemoryMax: 2G}   # also immich_ml_resources, immich_db_resources, immich_redis_resources
   roles:
     - role: afmigoo.selfhosted.immich
 ```
@@ -454,6 +455,11 @@ Each container's environment is the role's with `immich_server_env`,
 `IMMICH_HOST=0.0.0.0`: Immich's default `[::]` makes it crash-loop ("Address
 family not supported") on a kernel without IPv6, as `afmigoo.provision.harden`
 leaves it, and the private network has only IPv4 anyway.
+
+`immich_server_resources`, `immich_ml_resources`, `immich_db_resources` (the
+Postgres container) and `immich_redis_resources` each pass systemd
+resource-control directives through to that container's `container_resources`,
+e.g. `{MemoryMax: 2G}`.
 
 `immich_external_libraries` mounts host directories read-only into the server,
 each `{host, path}` with `path` outside `/data`, `/config` and `/usr/src`

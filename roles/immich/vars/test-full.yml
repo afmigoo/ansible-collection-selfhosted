@@ -34,3 +34,6 @@ immich_postgres_env:
   POSTGRES_INITDB_ARGS: --data-checksums
 immich_redis_env:
   TZ: Etc/UTC
+# verify.yml reads this back with systemctl --user show -p MemoryMax
+immich_server_resources:
+  MemoryMax: 2G

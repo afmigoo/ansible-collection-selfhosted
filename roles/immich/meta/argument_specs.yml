@@ -195,6 +195,22 @@ argument_specs:
         type: dict
         default: {}
         description: Environment of the Valkey container (<name>-redis), which has none of the role's.
+      immich_server_resources:
+        type: dict
+        default: {}
+        description: Systemd resource-control directives for the server container's unit, passed through to its container_resources.
+      immich_ml_resources:
+        type: dict
+        default: {}
+        description: Systemd resource-control directives for the machine learning container's unit.
+      immich_db_resources:
+        type: dict
+        default: {}
+        description: Systemd resource-control directives for the Postgres container's (<name>-postgres) unit.
+      immich_redis_resources:
+        type: dict
+        default: {}
+        description: Systemd resource-control directives for the Valkey container's (<name>-redis) unit.
   verification:
     short_description: Verify Immich
     description:
