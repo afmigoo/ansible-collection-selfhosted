@@ -1,0 +1,10 @@
+---
+# A reload updates the slice's properties but not its cgroup files while it is active (systemd 257): systemd writes
+# those when a unit in the slice starts. So start a no-op one in it, which applies them without restarting the mounts
+- name: Reload systemd for the slice
+  ansible.builtin.systemd_service:
+    daemon_reload: true
+
+- name: Apply the slice's resources
+  ansible.builtin.command: systemd-run --quiet --wait --collect --slice={{ _s3_mount_slice }} /bin/true
+  changed_when: true

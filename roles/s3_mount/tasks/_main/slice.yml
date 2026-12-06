@@ -1,0 +1,32 @@
+---
+# selfhosted.slice needs no unit file: systemd creates a slice that a unit's Slice= names. Only the role's own drop-in
+# is managed; the directory may hold others
+- name: Create the slice's drop-in directory
+  ansible.builtin.file:
+    path: /etc/systemd/system/{{ _s3_mount_slice }}.d
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  when: s3_mount_slice_resources | length > 0
+
+- name: Write the slice's resource drop-in
+  ansible.builtin.template:
+    src: etc/systemd/system/selfhosted.slice.d/50-s3-mount-resources.conf.j2
+    dest: /etc/systemd/system/{{ _s3_mount_slice }}.d/50-s3-mount-resources.conf
+    owner: root
+    group: root
+    mode: "0644"
+  when: s3_mount_slice_resources | length > 0
+  notify:
+    - Reload systemd for the slice
+    - Apply the slice's resources
+
+- name: Remove the slice's resource drop-in
+  ansible.builtin.file:
+    path: /etc/systemd/system/{{ _s3_mount_slice }}.d/50-s3-mount-resources.conf
+    state: absent
+  when: s3_mount_slice_resources | length == 0
+  notify:
+    - Reload systemd for the slice
+    - Apply the slice's resources

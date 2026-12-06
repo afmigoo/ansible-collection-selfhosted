@@ -55,3 +55,63 @@
       - _s3_mount_buckets | map(attribute='name') | unique | length == _s3_mount_buckets | length
     fail_msg: "Two s3_mount_buckets entries share a name: {{ _s3_mount_buckets | map(attribute='name') | list }}"
     quiet: true
+
+# Sizes are bytes with an optional K/M/G/T suffix (base 1024, as systemd reads them); percentages may have up to two
+# decimals. The same checks as afmigoo.selfhosted.container's resources; argument_specs already rejects unknown keys
+- name: Check s3_mount_slice_resources
+  ansible.builtin.assert:
+    that:
+      - __s3_mount_bad | length == 0
+    fail_msg: "s3_mount_slice_resources: {{ __s3_mount_bad }}"
+    quiet: true
+  vars:
+    __s3_mount_res: "{{ s3_mount_slice_resources }}"
+    __s3_mount_pct_re: '^[0-9]+(\.[0-9]{1,2})?%$'
+    __s3_mount_size_re: '^[0-9]+[KMGT]?$'
+    __s3_mount_bad: >-
+      {%- set bad = [] -%}
+      {%- for key in ['memory_low', 'memory_high', 'memory_max'] if key in __s3_mount_res -%}
+        {%- set v = __s3_mount_res[key] | string -%}
+        {%- if not (v == 'infinity' or v is match(__s3_mount_size_re) or (v is match(__s3_mount_pct_re) and v[:-1] | float <= 100)) -%}
+          {%- set _ = bad.append(key ~ ' must be bytes with an optional K/M/G/T suffix, 0-100% or infinity, not ' ~ v) -%}
+        {%- endif -%}
+      {%- endfor -%}
+      {%- if 'cpu_weight' in __s3_mount_res -%}
+        {%- set v = __s3_mount_res.cpu_weight | string -%}
+        {%- if not (v is match('^[0-9]+$') and 1 <= v | int <= 10000) -%}
+          {%- set _ = bad.append('cpu_weight must be 1-10000, not ' ~ v) -%}
+        {%- endif -%}
+      {%- endif -%}
+      {%- if 'cpu_quota' in __s3_mount_res -%}
+        {%- set v = __s3_mount_res.cpu_quota | string -%}
+        {%- if not (v is match(__s3_mount_pct_re) and v[:-1] | float > 0) -%}
+          {%- set _ = bad.append('cpu_quota must be a percentage above 0 (100% is one CPU), not ' ~ v) -%}
+        {%- endif -%}
+      {%- endif -%}
+      {%- if 'tasks_max' in __s3_mount_res -%}
+        {%- set v = __s3_mount_res.tasks_max | string -%}
+        {%- if not (v == 'infinity' or (v is match('^[0-9]+$') and v | int >= 1) or (v is match(__s3_mount_pct_re) and v[:-1] | float <= 100)) -%}
+          {%- set _ = bad.append('tasks_max must be a number, 0-100% or infinity, not ' ~ v) -%}
+        {%- endif -%}
+      {%- endif -%}
+      {%- set high = __s3_mount_res.memory_high | default('') | string -%}
+      {%- set max = __s3_mount_res.memory_max | default('') | string -%}
+      {%- if high is match(__s3_mount_size_re) and max is match(__s3_mount_size_re) and high | human_to_bytes > max | human_to_bytes -%}
+        {%- set _ = bad.append('memory_high (' ~ high ~ ') is above memory_max (' ~ max ~ '), so it never throttles') -%}
+      {%- endif -%}
+      {{ bad | join('; ') }}
+
+# MemoryMax= and friends need the unified cgroup hierarchy (cgroup v2)
+- name: Look for the unified cgroup hierarchy
+  ansible.builtin.stat:
+    path: /sys/fs/cgroup/cgroup.controllers
+  register: __s3_mount_cgroup2
+  when: s3_mount_slice_resources | length > 0
+
+- name: Check that the host uses cgroup v2
+  ansible.builtin.assert:
+    that:
+      - __s3_mount_cgroup2.stat.exists
+    fail_msg: s3_mount_slice_resources needs cgroup v2 (the unified hierarchy).
+    quiet: true
+  when: s3_mount_slice_resources | length > 0

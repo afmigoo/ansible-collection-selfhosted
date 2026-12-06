@@ -10,6 +10,60 @@
         tasks_from: verification
         vars_from: test
 
+    # The verification found the units in selfhosted.slice and its properties; here the kernel's view
+    - name: Read selfhosted.slice's cgroup files and where rclone runs
+      ansible.builtin.shell:
+        cmd: |
+          set -eu
+          for f in memory.high memory.max cpu.weight pids.max; do echo "$f $(cat /sys/fs/cgroup/selfhosted.slice/$f)"; done
+          cat /proc/$(systemctl show -p MainPID --value selfhosted-s3-data.service)/cgroup
+      register: __slice_files
+      changed_when: false
+
+    - name: Check the slice has the test vars' limits and holds rclone
+      ansible.builtin.assert:
+        that:
+          - __slice_files.stdout_lines[:4] == ['memory.high 402653184', 'memory.max 536870912', 'cpu.weight 50', 'pids.max 512']
+          - __slice_files.stdout_lines[4] == '0::/selfhosted.slice/selfhosted-s3-data.service'
+        fail_msg: "Got {{ __slice_files.stdout_lines }}"
+        quiet: true
+
+    # A unit from before Slice= (in system.slice) moves on the next run: the changed unit restarts it
+    - name: Take Slice= out of the read-only mount's unit
+      ansible.builtin.lineinfile:
+        path: /etc/systemd/system/selfhosted-s3-data-ro.service
+        regexp: '^Slice='
+        state: absent
+
+    - name: Restart it in system.slice
+      ansible.builtin.systemd_service:
+        name: selfhosted-s3-data-ro.service
+        state: restarted
+        daemon_reload: true
+
+    - name: Read its cgroup
+      ansible.builtin.systemd_service:
+        name: selfhosted-s3-data-ro.service
+      register: __old_cgroup
+
+    - name: Run the role again
+      ansible.builtin.import_role:
+        name: afmigoo.selfhosted.s3_mount
+        vars_from: test
+
+    - name: Check it ran in system.slice before, and is in selfhosted.slice now
+      ansible.builtin.assert:
+        that:
+          - __old_cgroup.status.ControlGroup == '/system.slice/selfhosted-s3-data-ro.service'
+        fail_msg: "Before the run the unit was in {{ __old_cgroup.status.ControlGroup }}"
+        quiet: true
+
+    - name: Verify the units moved
+      ansible.builtin.import_role:
+        name: afmigoo.selfhosted.s3_mount
+        tasks_from: verification
+        vars_from: test
+
     # As systemd parsed them: the test vars' rclone_args override, add and drop options of the role's defaults
     - name: Read the units' ExecStart
       ansible.builtin.systemd_service:

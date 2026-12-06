@@ -1,0 +1,7 @@
+#jinja2: lstrip_blocks: True
+# {{ ansible_managed }}
+# s3_mount_slice_resources (afmigoo.selfhosted.s3_mount): limits for all S3 mounts together
+[Slice]
+{% for key, value in s3_mount_slice_resources | dictsort %}
+{{ _s3_mount_resource_directives[key].directive }}={{ value }}
+{% endfor %}

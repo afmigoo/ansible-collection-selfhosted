@@ -4,7 +4,8 @@
 # check mode on the fresh hosts first, then converge, idempotence and its verification entry point. verify.yml also
 # moves files both ways between Garage and the mount, checks permissions, the read-only mount, that a killed rclone's
 # mount is cleared, the directory under a stopped mount, state absent, and that the verification fails on a bucket the
-# key may not read.
+# key may not read. It also checks the units run in selfhosted.slice with the test vars' limits, and that a unit from
+# before Slice= moves there on the next run.
 provisioner:
   name: ansible
 scenario:

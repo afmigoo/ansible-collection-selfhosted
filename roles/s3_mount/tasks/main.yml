@@ -89,6 +89,10 @@
           ansible.builtin.import_tasks: _main/directories.yml
           tags: [s3_mount, s3_mount_units]
 
+        - name: Slice
+          ansible.builtin.import_tasks: _main/slice.yml
+          tags: [s3_mount, s3_mount_units, s3_mount_slice]
+
         - name: Units
           ansible.builtin.import_tasks: _main/units.yml
           tags: [s3_mount, s3_mount_units]

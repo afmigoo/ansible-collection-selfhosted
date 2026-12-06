@@ -9,11 +9,27 @@ s3_mount_enable: false
 # env file and cache, keeps the empty mountpoint)
 s3_mount_buckets: []
 
+# Every mount's unit runs in selfhosted.slice, a sibling of system.slice and user.slice, so the mounts neither eat into
+# system.slice's protection nor share user.slice's cap (afmigoo.provision.podman). Resource limits for all mounts
+# together, written as a drop-in on it (/etc/systemd/system/selfhosted.slice.d/50-s3-mount-resources.conf). Keys:
+# memory_low, memory_high, memory_max (bytes with K/M/G/T, a percentage of RAM or infinity), cpu_weight (1-10000),
+# cpu_quota (e.g. 200%), tasks_max (a number, a percentage or infinity). Empty: no drop-in, and a stale one is removed
+s3_mount_slice_resources: {}
+
 # Private, not meant to be overridden: one account and group for every mount, and where mounts and caches live
 _s3_mount_user: selfhosted-s3
 _s3_mount_home: /var/lib/selfhosted/s3
 _s3_mount_root: /srv/s3
 _s3_mount_cache_root: /var/cache/selfhosted-s3
+_s3_mount_slice: selfhosted.slice
+# Resource key -> systemd directive, and the D-Bus property verification reads it back from
+_s3_mount_resource_directives:
+  memory_low: {directive: MemoryLow, property: MemoryLow}
+  memory_high: {directive: MemoryHigh, property: MemoryHigh}
+  memory_max: {directive: MemoryMax, property: MemoryMax}
+  cpu_weight: {directive: CPUWeight, property: CPUWeight}
+  cpu_quota: {directive: CPUQuota, property: CPUQuotaPerSecUSec}
+  tasks_max: {directive: TasksMax, property: TasksMax}
 # Defaults of the optional entry keys
 _s3_mount_bucket_defaults:
   prefix: ""

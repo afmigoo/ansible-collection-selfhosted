@@ -32,3 +32,9 @@ s3_mount_buckets:
     cache_max_size: 50M
     rclone_args:
       vfs_write_back: 2s
+# Limits for selfhosted.slice; verify.yml checks the units run in it and the cgroup files have them
+s3_mount_slice_resources:
+  memory_high: 384M
+  memory_max: 512M
+  cpu_weight: 50
+  tasks_max: 512

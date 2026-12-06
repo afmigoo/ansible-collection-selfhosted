@@ -88,3 +88,101 @@
       loop_control:
         loop_var: __s3_mount_list
         label: "{{ __s3_mount_present[__s3_mount_list.__s3_mount_index] }}"
+
+    # A unit moves into selfhosted.slice on its first start after the role added Slice=
+    - name: Assert every bucket's unit runs in selfhosted.slice
+      ansible.builtin.assert:
+        that:
+          - (__s3_mount_unit.status.Slice | default('')) == _s3_mount_slice
+          - (__s3_mount_unit.status.ControlGroup | default('')).startswith('/' ~ _s3_mount_slice ~ '/')
+        fail_msg: >-
+          selfhosted-s3-{{ __s3_mount_unit.__s3_mount_name }}.service has Slice={{ __s3_mount_unit.status.Slice | default('') }}
+          and runs in cgroup '{{ __s3_mount_unit.status.ControlGroup | default('') }}', not in {{ _s3_mount_slice }}.
+          Restart it (systemctl restart selfhosted-s3-{{ __s3_mount_unit.__s3_mount_name }}) or run the role again.
+        quiet: true
+      loop: "{{ __s3_mount_units.results }}"
+      loop_control:
+        loop_var: __s3_mount_unit
+        label: "{{ __s3_mount_unit.__s3_mount_name }}"
+
+    # The values behind systemctl show, as raw numbers over D-Bus
+    - name: Read the slice's resource properties
+      ansible.builtin.command:
+        argv:
+          - busctl
+          - get-property
+          - org.freedesktop.systemd1
+          - /org/freedesktop/systemd1/unit/{{ _s3_mount_slice | replace('.', '_2e') }}
+          - org.freedesktop.systemd1.Slice
+          - MemoryLow
+          - MemoryHigh
+          - MemoryMax
+          - CPUWeight
+          - CPUQuotaPerSecUSec
+          - TasksMax
+      register: __s3_mount_slice_props
+      changed_when: false
+      check_mode: false
+      when: s3_mount_slice_resources | length > 0
+
+    # Percentages of RAM are resolved by systemd against MemTotal
+    - name: Read the memory size
+      ansible.builtin.slurp:
+        src: /proc/meminfo
+      register: __s3_mount_meminfo
+      when: s3_mount_slice_resources | length > 0
+
+    - name: Assert the slice has the configured resources
+      ansible.builtin.assert:
+        that:
+          - __s3_mount_mismatch | length == 0
+        fail_msg: "{{ _s3_mount_slice }}: {{ __s3_mount_mismatch }}"
+        quiet: true
+      vars:
+        __s3_mount_props: >-
+          {{ dict(['MemoryLow', 'MemoryHigh', 'MemoryMax', 'CPUWeight', 'CPUQuotaPerSecUSec', 'TasksMax']
+          | zip(__s3_mount_slice_props.stdout_lines | map('regex_replace', '^t ', '') | map('int'))) }}
+        __s3_mount_memtotal: >-
+          {{ ((__s3_mount_meminfo.content | b64decode | regex_findall('MemTotal: *[0-9]+') | first).split()[1] | int) * 1024 }}
+        __s3_mount_mismatch: >-
+          {%- set bad = [] -%}
+          {%- for key, value in s3_mount_slice_resources | dictsort -%}
+            {%- set prop = _s3_mount_resource_directives[key].property -%}
+            {%- set actual = __s3_mount_props[prop] | int -%}
+            {%- set v = value | string -%}
+            {%- if v == 'infinity' -%}
+              {%- set ok = actual == 18446744073709551615 -%}
+            {%- elif v.endswith('%') and key.startswith('memory_') -%}
+              {%- set ok = (actual - __s3_mount_memtotal | int * (v[:-1] | float) / 100) | abs <= 1048576 -%}
+            {%- elif v.endswith('%') and key == 'cpu_quota' -%}
+              {%- set ok = actual == ((v[:-1] | float) * 10000) | round | int -%}
+            {%- elif v.endswith('%') -%}
+              {# TasksMax=N% is resolved against the kernel's task limit, so only check that it is set #}
+              {%- set ok = actual < 18446744073709551615 -%}
+            {%- elif key.startswith('memory_') -%}
+              {%- set ok = actual == v | human_to_bytes -%}
+            {%- else -%}
+              {%- set ok = actual == v | int -%}
+            {%- endif -%}
+            {%- if not ok -%}
+              {%- set _ = bad.append(key ~ ' is ' ~ v ~ ' but systemd has ' ~ prop ~ '=' ~ actual) -%}
+            {%- endif -%}
+          {%- endfor -%}
+          {{ bad | join('; ') }}
+      when: s3_mount_slice_resources | length > 0
+
+    - name: Look for a stale slice drop-in
+      ansible.builtin.stat:
+        path: /etc/systemd/system/{{ _s3_mount_slice }}.d/50-s3-mount-resources.conf
+      register: __s3_mount_slice_dropin
+      when: s3_mount_slice_resources | length == 0
+
+    - name: Assert the slice has no drop-in without s3_mount_slice_resources
+      ansible.builtin.assert:
+        that:
+          - not __s3_mount_slice_dropin.stat.exists
+        fail_msg: >-
+          /etc/systemd/system/{{ _s3_mount_slice }}.d/50-s3-mount-resources.conf exists although
+          s3_mount_slice_resources is empty. Pass s3_mount_slice_resources to verification too.
+        quiet: true
+      when: s3_mount_slice_resources | length == 0

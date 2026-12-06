@@ -239,6 +239,13 @@ would hide the mount from the host, and `NoNewPrivileges=` breaks the setuid
 directories (Ubuntu 26.04), the role allows `/srv/s3/*` in
 `/etc/apparmor.d/local/fusermount3` and reloads the profile.
 
+Every mount's unit runs in `selfhosted.slice` (`Slice=`), a slice of its own
+next to `system.slice` and `user.slice`; an existing unit moves there on the
+next run, which restarts it once. `s3_mount_slice_resources` (same keys as
+the containers', see Resource limits) limits all mounts together, as the
+drop-in `/etc/systemd/system/selfhosted.slice.d/50-s3-mount-resources.conf`,
+applied without restarting the mounts.
+
 ### Immich
 
 ```yaml
@@ -791,8 +798,11 @@ the role's `verification` entry point on all of them at once, and destroys them.
   read-only mount refuses even root, that nobody else can write to the
   directory under a stopped mount, that killing rclone clears the dead mount
   even when the unit doesn't restart, `state: absent` (with a stale `owner`),
-  that an owner that doesn't exist fails the run before a unit is written, and
-  that the verification fails on a mount whose key may not read the bucket.
+  that an owner that doesn't exist fails the run before a unit is written,
+  that the verification fails on a mount whose key may not read the bucket,
+  that the units run in `selfhosted.slice` with the test vars'
+  `s3_mount_slice_resources` in its cgroup files, and that a unit from before
+  `Slice=` moves there on the next run.
 - `immich` runs Immich with machine learning but smart search, faces and OCR
   off, so no model is downloaded (2 vCPU and 3 GiB each: 6 vCPU, 9 GiB;
   `SERIAL=1` on a smaller host), on hosts that `prepare.yml` first reboots with

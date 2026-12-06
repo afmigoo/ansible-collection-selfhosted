@@ -32,6 +32,8 @@
       - After=network-online.target
     systemd_service_service:
       - Type=notify
+      # Its own slice (selfhosted.slice), see s3_mount_slice_resources; a unit moves there on its next start
+      - Slice={{ _s3_mount_slice }}
       - ExecStartPre=-/usr/bin/fusermount3 -uz {{ _s3_mount_mountpoint }}
       - >-
         ExecStart=/usr/bin/rclone mount "{{ _s3_mount_remote | replace('%', '%%') | replace('$', '$$') }}"

@@ -76,6 +76,12 @@
   `immich_redis_resources` and `immich_user_resources`; `caddy_resources` and `caddy_user_resources`;
   `minecraft_resources` and `minecraft_user_resources` (`memory_high`/`memory_max` must be above `minecraft_memory`),
   passed to `container` and to its verification.
+- `s3_mount`: the mounts' units run in `selfhosted.slice` (`Slice=`), next to `system.slice` and `user.slice`;
+  existing units move there on the next run, which restarts them once (together with the `ExecStopPost=` change).
+  `s3_mount_slice_resources` (same keys) limits all mounts together as the drop-in
+  `/etc/systemd/system/selfhosted.slice.d/50-s3-mount-resources.conf`. The `verification` entry point checks the slice
+  of each unit and the slice's properties. The README's new "Resource limits" section covers the three levels and
+  suggested values.
 
 ## 0.2.0
 
