@@ -27,6 +27,13 @@
       when: dufs_enable | default(false) | bool
       tags: [verify]
 
+    - name: Verify immich
+      ansible.builtin.include_role:
+        name: afmigoo.selfhosted.immich
+        tasks_from: verification
+      when: immich_enable | default(false) | bool
+      tags: [verify]
+
     - name: Verify caddy
       ansible.builtin.include_role:
         name: afmigoo.selfhosted.caddy

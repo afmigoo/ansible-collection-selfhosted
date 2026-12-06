@@ -1,0 +1,25 @@
+---
+- name: Prepare
+  hosts: all
+  gather_facts: false
+  become: true
+  tasks:
+    # What afmigoo.provision.podman installs (the container role installs acl itself)
+    - name: Install podman
+      ansible.builtin.apt:
+        name: [podman, uidmap]
+        update_cache: true
+        cache_valid_time: 3600
+
+    # immich-full's external library: a plain directory with one file
+    - name: Create the external library
+      ansible.builtin.file:
+        path: /srv/molecule-library
+        state: directory
+        mode: "0755"
+
+    - name: Put a file in it
+      ansible.builtin.copy:
+        content: external
+        dest: /srv/molecule-library/hello.txt
+        mode: "0644"

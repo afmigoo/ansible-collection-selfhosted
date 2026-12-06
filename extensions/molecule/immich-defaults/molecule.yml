@@ -1,0 +1,34 @@
+---
+# The immich role with only what it needs (roles/immich/vars/test.yml): server, Postgres and Valkey, machine learning
+# off. prepare.yml installs podman. check runs converge in check mode on the fresh hosts first.
+# The server alone takes over 1 GiB while it starts: 2 vCPU and 3 GiB per VM, 6 vCPU and 9 GiB for the three VMs (or
+# SERIAL=1). Same boxes as ../config.yml.
+platforms:
+  - name: molecule-debian-13
+    box: debian/trixie64
+    cpus: 2
+    memory: 3072
+  - name: molecule-ubuntu-2404
+    box: cloud-image/ubuntu-24.04-amd64
+    box_url: file://${MOLECULE_SCENARIO_DIRECTORY}/../boxes/ubuntu-24.04.json
+    cpus: 2
+    memory: 3072
+  - name: molecule-ubuntu-2604
+    box: cloud-image/ubuntu-26.04-amd64
+    box_url: file://${MOLECULE_SCENARIO_DIRECTORY}/../boxes/ubuntu-26.04.json
+    cpus: 2
+    memory: 3072
+provisioner:
+  name: ansible
+scenario:
+  test_sequence:
+    - dependency
+    - destroy
+    - syntax
+    - create
+    - prepare
+    - check
+    - converge
+    - idempotence
+    - verify
+    - destroy

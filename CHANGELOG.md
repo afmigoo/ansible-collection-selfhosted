@@ -34,6 +34,17 @@
   `/var/lib/cni` if missing: podman 4 (Ubuntu 24.04) otherwise mounts an empty directory over `/var/lib` for rootless
   networks, hiding the account's network configs ("network not found"). The `container-full` scenario also runs two
   containers of one account on a network.
+- `immich`: new role. Immich (server, machine learning, Postgres with VectorChord, Valkey; `v3.4.2`, images pinned
+  as in that release's `docker-compose.yml`) as four containers of one account on a private network, the server
+  published on `immich_listen_address:immich_port` (`127.0.0.1:2283` by default) for a local reverse proxy. Media in
+  `immich_media_dir` (`/srv/<name>`, mounted at `/data`); each folder's `immich_<folder>_dir` can move it elsewhere,
+  with a mount of its own. The role creates missing directories only and never changes an existing one's owner or
+  mode. The system config is rendered from the role's defaults (integrity checks, library scan and file watching
+  off; storage template, nightly tasks, database dump and machine learning on) and `immich_config`.
+  `immich_external_libraries` mounts host directories read-only into the server. `immich_server_env`,
+  `immich_ml_env`, `immich_postgres_env` and `immich_redis_env` are combined over each container's environment.
+  Machine learning listens on `IMMICH_HOST=0.0.0.0`, so it also starts on a kernel without IPv6. Scenarios
+  `immich-defaults` and `immich-full`, and the `immich` playbook.
 
 ## 0.2.0
 

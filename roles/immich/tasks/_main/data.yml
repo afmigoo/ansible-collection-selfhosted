@@ -1,0 +1,60 @@
+---
+- name: Look up the service user
+  ansible.builtin.getent:
+    database: passwd
+    key: "{{ immich_user }}"
+    fail_key: false
+
+# In check mode a new user doesn't exist yet to own the files
+- name: Write the data and config
+  when: (ansible_facts.getent_passwd | default({}))[immich_user] | default(none) is not none
+  vars:
+    # The media dir before the folders in it; Postgres' dir 0700 as its entrypoint wants it
+    __immich_dirs: >-
+      {% set dirs = [{'path': immich_media_dir, 'mode': '0750'}] %}{% for dir in _immich_folder_dirs %}{% set _ =
+      dirs.append({'path': dir.host, 'mode': '0750'}) %}{% endfor %}{{ dirs + [{'path': immich_postgres_dir,
+      'mode': '0700'}] + ([{'path': immich_ml_cache_dir, 'mode': '0750'}] if immich_ml_enable | bool else []) }}
+  block:
+    # Created only when missing, never changed afterwards: a folder may be a mount owned by someone else (e.g. an
+    # s3_mount mount), and Postgres' entrypoint hands its dir to the container's postgres user (a subordinate id)
+    - name: Look at the directories
+      ansible.builtin.stat:
+        path: "{{ __immich_dir.path }}"
+        get_checksum: false
+      register: __immich_dir_stat
+      loop: "{{ __immich_dirs }}"
+      loop_control:
+        loop_var: __immich_dir
+        label: "{{ __immich_dir.path }}"
+
+    - name: Create the missing directories
+      ansible.builtin.file:
+        path: "{{ __immich_stat.__immich_dir.path }}"
+        state: directory
+        owner: "{{ immich_user }}"
+        group: "{{ immich_user }}"
+        mode: "{{ __immich_stat.__immich_dir.mode }}"
+      when: not __immich_stat.stat.exists
+      loop: "{{ __immich_dir_stat.results }}"
+      loop_control:
+        loop_var: __immich_stat
+        label: "{{ __immich_stat.__immich_dir.path }}"
+
+    # The rendered system config, mounted read-only
+    - name: Create the config dir
+      ansible.builtin.file:
+        path: "{{ _immich_home }}/config"
+        state: directory
+        owner: "{{ immich_user }}"
+        group: "{{ immich_user }}"
+        mode: "0750"
+
+    # Immich reads it as YAML or JSON and merges it over its own defaults; an invalid file stops the server
+    - name: Write the system config
+      ansible.builtin.copy:
+        content: "{{ _immich_config | to_nice_json(indent=2) }}\n"
+        dest: "{{ _immich_home }}/config/immich.json"
+        owner: "{{ immich_user }}"
+        group: "{{ immich_user }}"
+        mode: "0600"
+      register: __immich_config_file

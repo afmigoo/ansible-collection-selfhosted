@@ -14,6 +14,7 @@ container a Quadlet unit in that user's systemd.
 | `afmigoo.selfhosted.systemd_service` | Library role for services that run on the host: one systemd system unit per call, under its own system account (default `selfhosted-<name>`), from the caller's raw `[Unit]` and `[Service]` lines, with secrets in a root-only EnvironmentFile; `state: absent` removes it |
 | `afmigoo.selfhosted.s3_mount` | Mounts S3 buckets (any S3-compatible backend, e.g. Cloudflare R2) on the host at `/srv/s3/<name>` with the distro's rclone and a full VFS cache, one systemd unit per bucket via `systemd_service`, for containers to use through `container_host_mounts` |
 | `afmigoo.selfhosted.dufs` | dufs file server (web UI and WebDAV) on `127.0.0.1:8080` for a reverse proxy, run with `container`; one root per instance, such as an `s3_mount` bucket, accounts with SHA-512 crypt password hashes in a 0600 config file, upload on, delete, search and zip off by default |
+| `afmigoo.selfhosted.immich` | Immich photo server: server, machine learning, Postgres and Valkey as four containers of one account on a private network, server on `127.0.0.1:2283` for a reverse proxy; media in `/srv/<name>`, any folder movable elsewhere; system config rendered from variables |
 | `afmigoo.selfhosted.caddy` | Caddy as the host's only reverse proxy and TLS terminator (automatic HTTPS), rootless on the host network via `container`: HTTP on 80, HTTPS on `caddy_https_port`, one site per `caddy_sites` entry proxying to 127.0.0.1; checks, never sets, the unprivileged port sysctl and ufw |
 | `afmigoo.selfhosted.minecraft` | Paper or Fabric Minecraft server. Builds its image on the host (mcrcon from source, Eclipse Temurin 25 JRE; the Paper jar or the Fabric installer checked against its sha256), downloads Fabric mods, manages `eula.txt` and chosen `server.properties` keys, runs it with `container` |
 
@@ -40,6 +41,7 @@ you (e.g. `harden_ufw_allowed_ports` in `afmigoo.provision.harden`); the
 | `afmigoo.selfhosted.s3_mount` | `s3_mount` |
 | `afmigoo.selfhosted.dufs` | `dufs` |
 | `afmigoo.selfhosted.dufs_from_scratch` | `afmigoo.provision.base`, `harden` and `podman`, then `dufs` |
+| `afmigoo.selfhosted.immich` | `immich` |
 | `afmigoo.selfhosted.caddy` | `caddy` |
 | `afmigoo.selfhosted.verify` | the `verification` entry point of every app role whose `<role>_enable` is true |
 
@@ -411,6 +413,120 @@ caddy_sites:
 Browsing, thumbnails, downloads, search, albums and logging in are
 unaffected.
 
+### Immich
+
+```yaml
+- name: Immich
+  hosts: photos
+  gather_facts: false
+  become: true
+  vars:
+    immich_enable: true
+    immich_db_password: "{{ vault_immich_db_password }}"   # required, 16+ letters and digits
+    # immich_listen_address: 127.0.0.1     # default; 0.0.0.0 publishes on all interfaces
+    # immich_port: 2283                     # default, published on immich_listen_address only
+    # immich_ml_enable: true                # default; smart search, faces, OCR (1-2 GB of memory)
+    # immich_media_dir: /srv/immich         # default; mounted at /data
+    # immich_library_dir: /mnt/disk/photos  # any folder elsewhere gets a mount of its own
+    # immich_checksum_check: false          # true: a monthly checksum run over the originals
+    # immich_config:                        # deep-merged over the role's defaults
+    #   newVersionCheck: {enabled: false}
+    # immich_external_libraries:            # read-only, added as External Libraries by hand
+    #   - {host: /mnt/archive, path: /external/archive}
+    # immich_server_env: {TZ: Europe/Berlin}   # also immich_ml_env, immich_postgres_env, immich_redis_env
+  roles:
+    - role: afmigoo.selfhosted.immich
+```
+
+Immich (`v3.4.2`) runs as four containers of the one account
+`selfhosted-immich` (home `/var/lib/selfhosted/immich`) on a private podman
+network (`immich`, subnet `immich_network_subnet`): `immich-server`,
+`immich-ml`, `immich-postgres` and `immich-redis` (Valkey, no password,
+reachable only from the network). Only the server publishes a port,
+`immich_listen_address:immich_port` (`127.0.0.1:2283` by default); put `caddy`
+in front of it (`upstream: 127.0.0.1:2283`). Rootless podman hands connections
+to that port in from inside the network, so `IMMICH_TRUSTED_PROXIES` is the
+network's subnet. The server's unit requires the database's and Valkey's, so
+it starts after them and restarts with them. Server and machine learning are
+pinned to `immich_version`; Postgres and Valkey to the digests of that
+release's `docker-compose.yml`, so bump all of them together. The database
+password goes to the containers in 0600 env files; Postgres takes it only when
+it creates the database.
+
+Immich's media lives in `immich_media_dir` (`/srv/immich`), mounted at `/data`:
+`library` (the originals; the storage template moves uploads here), `upload`,
+`thumbs`, `encoded-video`, `profile` and `backups` (the nightly database
+dumps). Each folder is `<immich_media_dir>/<folder>` unless its
+`immich_<folder>_dir` (`immich_library_dir`, `immich_encoded_video_dir`, ...)
+points elsewhere; such a folder gets a mount of its own at `/data/<folder>`,
+e.g. on another disk. The database (`immich_postgres_dir`) and the model cache
+(`immich_ml_cache_dir`) stay under `/var/lib/selfhosted/immich`. The role
+creates a missing directory (owner `selfhosted-immich`, 0750; the database's
+0700) and never changes an existing one's owner or mode, so a directory you
+create yourself must let Immich's account write to it.
+
+The system config is rendered to `/var/lib/selfhosted/immich/config/immich.json`
+(`IMMICH_CONFIG_FILE`) from the role's defaults with `immich_config`
+deep-merged over them; a change restarts the server, and Immich's settings
+page becomes read-only. The defaults turn off the three integrity checks (each
+night they list every folder, stat every original, or read originals for an
+hour), the external library scan and file watching; they turn on the storage
+template, the nightly tasks, the daily database dump and machine learning
+(smart search, faces and OCR). `immich_checksum_check: true` runs the checksum
+check on the 1st of each month (up to an hour). Every other setting keeps
+Immich's default; see Immich's config file docs for the keys.
+
+Each container's environment is the role's with `immich_server_env`,
+`immich_ml_env`, `immich_postgres_env` or `immich_redis_env` combined over it
+(your keys win); a change restarts that container. Machine learning listens on
+`IMMICH_HOST=0.0.0.0`: Immich's default `[::]` makes it crash-loop ("Address
+family not supported") on a kernel without IPv6, as `afmigoo.provision.harden`
+leaves it, and the private network has only IPv4 anyway.
+
+`immich_external_libraries` mounts host directories read-only into the server,
+each `{host, path}` with `path` outside `/data`, `/config` and `/usr/src`
+(e.g. `/external/archive`). Add the path as an External Library in Immich's
+administration (External Libraries, import paths). The scheduled library scan
+is off, so scan by hand (Scan on the library) after adding files.
+
+Immich needs 6 GB of memory with machine learning (`immich_ml_enable`), 4 GB
+without; turning it off later leaves the machine learning container running
+until you stop it. Manage the containers as the account:
+
+```sh
+sudo -u selfhosted-immich XDG_RUNTIME_DIR=/run/user/$(id -u selfhosted-immich) systemctl --user status immich-server
+sudo -u selfhosted-immich XDG_RUNTIME_DIR=/run/user/$(id -u selfhosted-immich) journalctl --user -u immich-server -f
+```
+
+#### Folders and external libraries on S3
+
+The role knows nothing about S3, but any folder or external library can be an
+`s3_mount` mount: point it at `/srv/s3/<name>` and run `s3_mount` first.
+
+```yaml
+  vars:
+    immich_library_dir: /srv/s3/immich-library
+    immich_external_libraries:
+      - {host: /srv/s3/photo-archive, path: /external/archive}
+    s3_mount_enable: true
+    s3_mount_buckets:
+      - {name: immich-library, bucket: photos, prefix: library, ...}   # credentials as in S3 mounts above
+      - {name: photo-archive, bucket: archive, read_only: true, ...}
+  roles:
+    - role: afmigoo.selfhosted.s3_mount
+    - role: afmigoo.selfhosted.immich
+```
+
+Owners: an `s3_mount` mount's files belong to `selfhosted-s3` (mode 0664,
+directories 0775), so other local accounts, Immich's among them, may only
+read them. That is enough for a read-only external library. A folder Immich
+writes to must be writable by `selfhosted-immich`, and `library` must be owned
+by it: Immich sets the modification time of each file it moves there, which
+the kernel allows only the file's owner. The role neither adds the account to
+`selfhosted-s3` nor changes a mount's owner or mode, and the server doesn't
+wait for a mount: run `s3_mount` before Immich, and restart `immich-server`
+after remounting.
+
 ### Caddy
 
 ```yaml
@@ -639,11 +755,11 @@ make build      # collection tarball
 ### Molecule tests
 
 `extensions/molecule/` has two scenarios per role (`container`, `systemd_service`, `s3_mount`, `caddy`,
-`minecraft`, `dufs`): `<role>-defaults` runs it with only the variables it requires, from `roles/<role>/vars/test.yml`
+`minecraft`, `dufs`, `immich`): `<role>-defaults` runs it with only the variables it requires, from `roles/<role>/vars/test.yml`
 (`import_role` with `vars_from: test`), and `<role>-full` with every feature at once, from
 `roles/<role>/vars/test-full.yml` (the role never loads these files itself). Each boots its VMs with
 vagrant-libvirt (Debian 13, Ubuntu 24.04 and 26.04 unless noted), runs prepare, converge, idempotence and verify
-on all of them at once, and destroys them. The `caddy`, `s3_mount`, `systemd_service` and `dufs` scenarios also run
+on all of them at once, and destroys them. The `caddy`, `s3_mount`, `systemd_service` and `dufs` scenarios and `immich-defaults` also run
 converge in check mode on the fresh hosts first.
 
 Keep the tests small. `prepare.yml` only provides what the role needs on a fresh host (podman, the Garage S3
@@ -657,6 +773,9 @@ an HTTP request or a file the role writes where that's quick. It never restarts,
 - `minecraft-defaults` builds the Paper server image and starts it with a 1 GiB heap (2 vCPU and 3 GiB each: 6 vCPU,
   9 GiB). Its first start downloads and patches the server, so the run takes a while. `minecraft-full` uses the
   Fabric backend with two mods, on Debian 13 only.
+- `immich-defaults` runs Immich without machine learning, `immich-full` runs it
+  with machine learning (smart search, faces and OCR off, so no models are downloaded), a folder off the media dir
+  and an external library; both need 2 vCPU and 3 GiB each (9 GiB, so usually `SERIAL=1`).
 - `playbook-minecraft_from_scratch` tests the `minecraft_from_scratch` playbook with the roles
   it pulls in from `afmigoo.provision`: no `prepare.yml`, so the playbook sets up
   and hardens bare hosts and installs podman, then the verify playbooks of both collections check

@@ -1,0 +1,7 @@
+---
+# Vars of the immich-defaults Molecule scenario (vars_from: test); the role itself never loads them. Machine learning
+# off, which the 2 GiB VMs have no room for
+immich_enable: true
+# Throwaway
+immich_db_password: moleculeThrowaway0123456789
+immich_ml_enable: false
