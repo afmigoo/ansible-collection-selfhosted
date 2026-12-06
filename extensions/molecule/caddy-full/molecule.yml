@@ -1,6 +1,6 @@
 ---
-# The caddy role with every option (roles/caddy/vars/test-full.yml), on the caddy scenario's prepare.yml. check runs
-# converge in check mode on the fresh hosts first.
+# The caddy role with every option (roles/caddy/vars/test-full.yml), on the caddy-defaults scenario's prepare.yml.
+# check runs converge in check mode on the fresh hosts first.
 # Compiling Caddy with the DNS module needs about 1 GiB, more than the shared Debian platform has: 1 vCPU and 2 GiB
 # per VM. Same boxes as ../config.yml.
 platforms:
@@ -21,7 +21,7 @@ platforms:
 provisioner:
   name: ansible
   playbooks:
-    prepare: ../caddy/prepare.yml
+    prepare: ../caddy-defaults/prepare.yml
 scenario:
   test_sequence:
     - dependency

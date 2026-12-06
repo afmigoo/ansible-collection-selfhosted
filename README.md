@@ -386,22 +386,22 @@ make build      # collection tarball
 ### Molecule tests
 
 `extensions/molecule/` has two scenarios per role (`container`, `systemd_service`, `s3_mount`, `caddy`,
-`minecraft`): `<role>` runs it with only the variables it requires, from `roles/<role>/vars/test.yml`
+`minecraft`): `<role>-defaults` runs it with only the variables it requires, from `roles/<role>/vars/test.yml`
 (`import_role` with `vars_from: test`), and `<role>-full` with every feature at once, from
 `roles/<role>/vars/test-full.yml` (the role never loads these files itself). Each boots its VMs with
 vagrant-libvirt (Debian 13, Ubuntu 24.04 and 26.04 unless noted), runs prepare, converge, idempotence and verify
-on all of them at once, and destroys them. `caddy`, `s3_mount` and `systemd_service` also run converge in check
-mode on the fresh hosts first.
+on all of them at once, and destroys them. The `caddy`, `s3_mount` and `systemd_service` scenarios also run
+converge in check mode on the fresh hosts first.
 
 Keep the tests small. `prepare.yml` only provides what the role needs on a fresh host (podman, the Garage S3
 server for `s3_mount`, a backend and the lowered `net.ipv4.ip_unprivileged_port_start` for `caddy`), and a
-`-full` scenario reuses its `<role>` scenario's `prepare.yml`. `verify.yml` is a read-only smoke test from the
+`-full` scenario reuses its `<role>-defaults` scenario's `prepare.yml`. `verify.yml` is a read-only smoke test from the
 outside: the role's `verification` entry point (unit active, container running, bucket mounted, port open), plus
 an HTTP request or a file the role writes where that's quick. It never restarts, reconfigures or re-runs the role.
 
 - `caddy-full` compiles Caddy with the Cloudflare DNS module, so it needs 1 vCPU and 2 GiB per VM (6 GiB);
   the other scenarios get 1 vCPU each, 1 GiB for Debian and 2 GiB for Ubuntu (5 GiB).
-- `minecraft` builds the Paper server image and starts it with a 1 GiB heap (2 vCPU and 3 GiB each: 6 vCPU,
+- `minecraft-defaults` builds the Paper server image and starts it with a 1 GiB heap (2 vCPU and 3 GiB each: 6 vCPU,
   9 GiB). Its first start downloads and patches the server, so the run takes a while. `minecraft-full` uses the
   Fabric backend with two mods, on Debian 13 only.
 - `playbook-minecraft_from_scratch` tests the `minecraft_from_scratch` playbook with the roles
@@ -410,16 +410,16 @@ an HTTP request or a file the role writes where that's quick. It never restarts,
   every role it ran. Playbook scenarios are named `playbook-<playbook>`:
   `converge.yml` and `verify.yml` start with a play that loads each role's
   `vars/test.yml` with `include_vars`, and set what the dependency roles need
-  as `vars:` on their `import_playbook`. 2 vCPU and 3 GiB each, like `minecraft`.
+  as `vars:` on their `import_playbook`. 2 vCPU and 3 GiB each, like `minecraft-defaults`.
 
 ```sh
-make test-minecraft           # one scenario (molecule test -s minecraft)
-make test                     # all of them, one scenario at a time (molecule test --all)
-make test-minecraft SERIAL=1  # one platform at a time, only one VM up (molecule test -p ...)
-make destroy                  # clean up after an interrupted run
+make test-minecraft-defaults           # one scenario (molecule test -s minecraft-defaults)
+make test                              # all of them, one scenario at a time (molecule test --all)
+make test-minecraft-defaults SERIAL=1  # one platform at a time, only one VM up (molecule test -p ...)
+make destroy                           # clean up after an interrupted run
 ```
 
-On a host that can't fit a scenario's VMs at once (`minecraft` needs 9 GiB),
+On a host that can't fit a scenario's VMs at once (`minecraft-defaults` needs 9 GiB),
 add `SERIAL=1`: each platform runs the whole sequence on its own, so the run
 needs one VM's memory but takes about three times as long. Don't pass
 `--workers` above 1 on a small host. The passwords and keys in
