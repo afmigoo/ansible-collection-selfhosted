@@ -46,3 +46,45 @@
       loop_control:
         loop_var: __s3_mount_unit
         label: "{{ __s3_mount_unit.0.__s3_mount_name }}"
+
+    # A mount whose key can't read the bucket (e.g. a token scoped to another bucket) still comes up, since rclone
+    # lists lazily, and every access then fails. So list the remote as the unit sees it: the remote from its
+    # ExecStart, as its user, with its root-only env file, which systemd reads (no secret reaches a command line or this
+    # output; the listing goes to /dev/null). rclone's exit code 3, directory not found, is an empty prefix, which the
+    # mount shows as an empty directory
+    - name: List the remotes as the units do
+      vars:
+        __s3_mount_status: "{{ __s3_mount_units.results[__s3_mount_index].status | default({}) }}"
+        __s3_mount_remote: >-
+          {{ (__s3_mount_status.ExecStart | default('') | regex_findall('argv\[\]=\S+ mount (\S+) ') + ['']) | first }}
+      ansible.builtin.shell:
+        cmd: >-
+          systemd-run --quiet --wait --pipe --collect --service-type=exec
+          --property=User={{ __s3_mount_status.User | default('') | quote }}
+          --property=EnvironmentFile={{ (__s3_mount_status.EnvironmentFiles | default('') ~ ' ').split(' ') | first | quote }}
+          --property=RuntimeMaxSec=60
+          /usr/bin/rclone lsf --max-depth 1 {{ __s3_mount_remote | quote }} > /dev/null
+      register: __s3_mount_listed
+      changed_when: false
+      failed_when: false
+      check_mode: false
+      loop: "{{ range(__s3_mount_present | length) | list }}"
+      loop_control:
+        loop_var: __s3_mount_index
+        label: "{{ __s3_mount_present[__s3_mount_index] }}"
+
+    - name: Assert every bucket can be listed
+      ansible.builtin.assert:
+        that:
+          - __s3_mount_list.rc in [0, 3]
+        fail_msg: >-
+          Bucket '{{ __s3_mount_present[__s3_mount_list.__s3_mount_index] }}': its unit is up, but listing the remote as
+          the unit does failed (rc {{ __s3_mount_list.rc }}): {{ __s3_mount_list.stderr_lines[-3:] | join(' / ') }}.
+          Every access through /srv/s3/{{ __s3_mount_present[__s3_mount_list.__s3_mount_index] }} fails too. Check the
+          entry's endpoint, access_key_id and secret_access_key, and that the key may read and write this bucket (and
+          prefix): a token scoped to another bucket gets 403 Access Denied.
+        quiet: true
+      loop: "{{ __s3_mount_listed.results }}"
+      loop_control:
+        loop_var: __s3_mount_list
+        label: "{{ __s3_mount_present[__s3_mount_list.__s3_mount_index] }}"

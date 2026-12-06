@@ -109,7 +109,9 @@ argument_specs:
   verification:
     short_description: Verify the S3 mounts
     description:
-      - Checks that the unit of every present entry of s3_mount_buckets is active and its /srv/s3/<name> mounted.
+      - Checks that the unit of every present entry of s3_mount_buckets is active, its /srv/s3/<name> mounted, and
+        that its remote can be listed with the unit's credentials (rclone lsf as the unit's user, with its env file).
+        Read-only.
     author: afmigoo
     options:
       s3_mount_buckets:

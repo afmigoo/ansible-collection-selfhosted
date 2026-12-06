@@ -6,7 +6,9 @@
 # entry's umask 007 locks everyone else out.
 # An entry's owner replaces the uid, for an app that must own its files (to set their times, e.g. Immich). Absent
 # entries, and in check mode owners that don't exist yet, get the mount user's uid
-# rclone sends sd_notify once mounted, and unmounts on stop; a stale mount left by a crash is cleared first.
+# rclone sends sd_notify once mounted, and unmounts on stop. ExecStop doesn't run after a crash, ExecStopPost does: it
+# clears the dead mount right away, before the drop-ins that afmigoo.selfhosted.container writes on this unit stop the
+# containers that use it (a unit's own lines run before its drop-ins'). The next start clears a stale mount too.
 # rclone_args come last, each one quoted for systemd ("--dir-cache-time=1m"; true a bare flag, false or null left out),
 # so one that repeats a design flag wins over it; that's the user's call.
 # No sandboxing: anything that gives the unit its own mount namespace (ProtectSystem=, PrivateTmp=, ...) would
@@ -43,6 +45,7 @@
         | replace('$', '$$') }}"
         {%- endfor %}
       - ExecStop=-/usr/bin/fusermount3 -uz {{ _s3_mount_mountpoint }}
+      - ExecStopPost=-/usr/bin/fusermount3 -uz {{ _s3_mount_mountpoint }}
       # Time for writes still in the cache to upload; whatever is left uploads on the next start
       - TimeoutStopSec=300
     systemd_service_secret_env: >-

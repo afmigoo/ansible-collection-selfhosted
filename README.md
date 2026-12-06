@@ -219,7 +219,18 @@ The directory under each mount belongs to `selfhosted-s3` with mode 0700
 (`fusermount3` needs the mounting user to own it), so nothing lands on the
 local disk while the bucket isn't mounted. Stopping a unit unmounts it,
 waiting up to 5 minutes for uploads; what's left in the cache uploads on the
-next start. The units have no systemd sandboxing: a private mount namespace
+next start. If rclone crashes, the unit's `ExecStopPost=` clears the dead mount
+at once (the unit restarts after 5 seconds). Restarting a unit, or a crash,
+also restarts the containers that use its mount through `container_host_mounts`
+(the `container` role puts a drop-in on the unit; see Container below): they
+would otherwise keep the dead mount. Each stop of the unit waits for those
+containers to stop, and its start starts them again.
+
+The `verification` entry point checks that each unit is active and mounted,
+and lists the remote (`rclone lsf --max-depth 1` of its bucket and prefix) as
+the unit's user with the unit's env file: a key that may not read the bucket
+(e.g. a token scoped to another bucket) still mounts it, and then every access
+fails with 403. The units have no systemd sandboxing: a private mount namespace
 would hide the mount from the host, and `NoNewPrivileges=` breaks the setuid
 `fusermount3`. Where an AppArmor profile confines `fusermount3` to a few
 directories (Ubuntu 26.04), the role allows `/srv/s3/*` in
@@ -660,8 +671,10 @@ the role's `verification` entry point on all of them at once, and destroys them.
   checks that the mount group may write and others only read (nothing with
   `umask: "007"`), that `owner` replaces the files' owner, that the
   read-only mount refuses even root, that nobody else can write to the
-  directory under a stopped mount, `state: absent` (with a stale `owner`),
-  and that an owner that doesn't exist fails the run before a unit is written.
+  directory under a stopped mount, that killing rclone clears the dead mount
+  even when the unit doesn't restart, `state: absent` (with a stale `owner`),
+  that an owner that doesn't exist fails the run before a unit is written, and
+  that the verification fails on a mount whose key may not read the bucket.
 - `immich` runs Immich without machine learning (2 vCPU and 3 GiB each: 6 vCPU,
   9 GiB; `SERIAL=1` on a smaller host). `prepare.yml` runs the `s3_mount`
   scenario's `prepare.yml` (the Garage server), adds a second bucket, creates

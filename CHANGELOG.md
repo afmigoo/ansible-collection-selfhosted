@@ -46,6 +46,12 @@
   unit. A drop-in on a unit that no longer provides one of the container's mounts is removed. `require_mountpoint`
   stays what keeps the container off the empty directory at boot. The `verification` entry point takes
   `container_host_mounts` and checks the units loaded the drop-ins. The `container` scenario restarts a stand-in unit.
+- `s3_mount`: `ExecStopPost=` unmounts too, so a crashed rclone's dead mount is cleared at once, before the containers
+  that use it are stopped, instead of on the next start (a changed unit restarts the mounts once). Each stop of a
+  mount now waits for the containers that use it to stop (see `container`). The `verification` entry point also lists
+  each remote (`rclone lsf --max-depth 1`) as the unit's user with its env file, through `systemd-run`, and fails with
+  a hint at the key and its bucket scope: a key that may not read the bucket still mounts it, and then every access
+  fails with 403. The `s3_mount` scenario checks both.
 
 ## 0.2.0
 

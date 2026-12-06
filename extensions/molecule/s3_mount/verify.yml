@@ -156,6 +156,64 @@
           {{ __mount_written.stat.mode | default('-') }}.
         quiet: true
 
+    # A crashed rclone leaves a dead mount ("Transport endpoint is not connected") that containers would keep using;
+    # ExecStopPost clears it right away, also when the unit doesn't restart (Restart=no here, so nothing else does)
+    - name: Create a runtime drop-in directory for the data mount
+      ansible.builtin.file:
+        path: /run/systemd/system/selfhosted-s3-data.service.d
+        state: directory
+        mode: "0755"
+
+    - name: Keep the data mount from restarting
+      ansible.builtin.copy:
+        content: |
+          [Service]
+          Restart=no
+        dest: /run/systemd/system/selfhosted-s3-data.service.d/molecule-no-restart.conf
+        mode: "0644"
+
+    - name: Read rclone's pid
+      ansible.builtin.systemd_service:
+        name: selfhosted-s3-data.service
+        daemon_reload: true
+      register: __killed_unit
+
+    - name: Kill rclone
+      ansible.builtin.command: kill -KILL {{ __killed_unit.status.MainPID }}
+      changed_when: true
+
+    - name: Wait for the unit to stop
+      ansible.builtin.systemd_service:
+        name: selfhosted-s3-data.service
+      register: __killed_state
+      until: __killed_state.status.ActiveState in ['failed', 'inactive']
+      retries: 30
+      delay: 1
+
+    - name: Probe the killed mount
+      ansible.builtin.command: mountpoint -q /srv/s3/data
+      register: __killed_mounted
+      changed_when: false
+      failed_when: false
+
+    - name: Let the data mount restart again
+      ansible.builtin.file:
+        path: /run/systemd/system/selfhosted-s3-data.service.d/molecule-no-restart.conf
+        state: absent
+
+    - name: Start it again
+      ansible.builtin.systemd_service:
+        name: selfhosted-s3-data.service
+        daemon_reload: true
+        state: started
+
+    - name: Check the killed mount was cleared
+      ansible.builtin.assert:
+        that:
+          - __killed_mounted.rc != 0
+        fail_msg: /srv/s3/data is still a mountpoint after its rclone was killed.
+        quiet: true
+
     # Nothing may land on the local disk while a bucket isn't mounted
     - name: Stop the data mount
       ansible.builtin.systemd_service:
@@ -260,4 +318,55 @@
           - __missing_owner_failed
           - not __new_unit.stat.exists
         fail_msg: "Real run failed: {{ __missing_owner_failed }}; unit written: {{ __new_unit.stat.exists }}"
+        quiet: true
+
+    # A key that may not use the bucket: rclone still mounts it (it lists lazily), and only listing the remote shows
+    # every access fails with 403
+    - name: Create a bucket the test key may not use
+      ansible.builtin.shell:
+        cmd: podman exec garage /garage bucket info molecule-denied >/dev/null 2>&1 || podman exec garage /garage bucket create molecule-denied
+      changed_when: true
+
+    - name: Mount it with the test key
+      ansible.builtin.include_role:
+        name: afmigoo.selfhosted.s3_mount
+      vars:
+        s3_mount_enable: true
+        s3_mount_buckets:
+          - "{{ __s3_mount_ro }}"
+          - "{{ __s3_mount_ro | combine({'name': 'denied', 'bucket': 'molecule-denied', 'prefix': '', 'owner': '', 'read_only': false}) }}"
+
+    - name: Verify the mount the key may not use
+      block:
+        - name: Run the verification
+          ansible.builtin.include_role:
+            name: afmigoo.selfhosted.s3_mount
+            tasks_from: verification
+          vars:
+            s3_mount_buckets: [{name: denied}]
+
+        - name: Note it passed
+          ansible.builtin.set_fact:
+            __denied_message: ""
+      rescue:
+        - name: Note why it failed
+          ansible.builtin.set_fact:
+            __denied_message: "{{ ansible_failed_result.results | default([]) | selectattr('failed', 'defined')
+              | selectattr('failed') | map(attribute='msg') | join(' ') }}"
+
+    - name: Remove the mount the key may not use
+      ansible.builtin.include_role:
+        name: afmigoo.selfhosted.s3_mount
+      vars:
+        s3_mount_enable: true
+        s3_mount_buckets:
+          - "{{ __s3_mount_ro }}"
+          - {name: denied, state: absent}
+
+    - name: Check the verification failed on listing it
+      ansible.builtin.assert:
+        that:
+          - "\"Bucket 'denied': its unit is up, but listing the remote\" in __denied_message"
+          - "'403' in __denied_message or 'accessdenied' in __denied_message | lower"
+        fail_msg: "Verification message: '{{ __denied_message }}'"
         quiet: true
