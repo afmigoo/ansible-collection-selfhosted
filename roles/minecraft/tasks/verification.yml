@@ -8,6 +8,8 @@
   vars:
     container_name: "{{ minecraft_name }}"
     container_user: "{{ minecraft_user }}"
+    container_resources: "{{ minecraft_resources }}"
+    container_user_resources: "{{ minecraft_user_resources }}"
   tags: [minecraft, minecraft_verify]
 
 - name: Probe the server

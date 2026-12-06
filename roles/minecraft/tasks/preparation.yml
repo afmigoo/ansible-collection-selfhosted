@@ -34,6 +34,21 @@
       needs minecraft_rcon_password.
     quiet: true
 
+# The JVM needs its heap plus metaspace, threads and buffers; a limit at or below the heap OOM-kills the server in a
+# loop. Percentages and infinity aren't compared; the container role checks their format
+- name: Check minecraft_resources leave room for the heap
+  ansible.builtin.assert:
+    that:
+      - __minecraft_limits | select('le', minecraft_memory | upper | human_to_bytes) | list | length == 0
+    fail_msg: >-
+      minecraft_resources memory_high and memory_max must be above minecraft_memory ({{ minecraft_memory }}), with a few
+      hundred MB to spare for the JVM itself. Got {{ minecraft_resources }}.
+    quiet: true
+  vars:
+    __minecraft_limits: >-
+      {{ [minecraft_resources.memory_high | default(''), minecraft_resources.memory_max | default('')]
+         | map('string') | select('match', '^[0-9]+[KMGT]?$') | map('human_to_bytes') | list }}
+
 - name: Check the Paper spec
   ansible.builtin.assert:
     that:

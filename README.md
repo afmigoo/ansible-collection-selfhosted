@@ -99,6 +99,9 @@ Install podman with `afmigoo.provision`, then run the server:
         - url: https://cdn.modrinth.com/data/P7dR8mSH/versions/Zns5SSRA/fabric-api-0.166.2%2B26.3.jar
           sha256: e8acacc7836f39237c83c2a664b039647ee36f93822797acc40cda44666002ea   # optional
     minecraft_memory: 3G
+    # minecraft_resources:          # limits of the container, see Resource limits
+    #   memory_high: 3584M          # above minecraft_memory: the JVM needs more than its heap
+    #   memory_max: 4G
     minecraft_port: 25565
     minecraft_properties:
       motd: My server

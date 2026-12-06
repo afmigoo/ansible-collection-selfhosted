@@ -72,6 +72,10 @@
   systemd has the `memory`, `cpu` and `pids` controllers, and fails on a leftover slice drop-in. The `container`
   scenario reads the cgroup files, has an allocation above `memory_max` OOM-killed, and checks the conflict check and
   the removal.
+- `immich`, `caddy`, `minecraft`: `immich_server_resources`, `immich_ml_resources`, `immich_postgres_resources`,
+  `immich_redis_resources` and `immich_user_resources`; `caddy_resources` and `caddy_user_resources`;
+  `minecraft_resources` and `minecraft_user_resources` (`memory_high`/`memory_max` must be above `minecraft_memory`),
+  passed to `container` and to its verification.
 
 ## 0.2.0
 

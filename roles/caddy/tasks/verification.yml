@@ -8,6 +8,8 @@
   vars:
     container_name: "{{ caddy_name }}"
     container_user: "{{ caddy_user }}"
+    container_resources: "{{ caddy_resources }}"
+    container_user_resources: "{{ caddy_user_resources }}"
   tags: [caddy, caddy_verify]
 
 # Caddy is on the host network, so its ports are the host's

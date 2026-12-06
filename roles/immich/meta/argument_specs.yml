@@ -205,6 +205,60 @@ argument_specs:
         type: dict
         default: {}
         description: Environment of the Valkey container (<name>-redis), which has none of the role's.
+      immich_server_resources:
+        type: dict
+        default: {}
+        description:
+          - Resource limits of the server, the container role's container_resources (written into its unit; a change
+            restarts it).
+        options: &resource_options
+          memory_low:
+            type: raw
+            description: MemoryLow=, memory kept under pressure. Bytes with K/M/G/T, 0-100% of RAM or infinity.
+          memory_high:
+            type: raw
+            description: MemoryHigh=, above this the processes are throttled and reclaimed. Same format as memory_low.
+          memory_max:
+            type: raw
+            description: MemoryMax=, hard limit; the kernel OOM-kills inside the cgroup above it. Same format as memory_low.
+          cpu_weight:
+            type: int
+            description: CPUWeight=, 1-10000 (systemd default 100); only matters when CPUs are contended.
+          cpu_quota:
+            type: str
+            description: CPUQuota=, e.g. 200% for two CPUs' worth; caps even on an idle host.
+          tasks_max:
+            type: raw
+            description: TasksMax=, a number, 0-100% of the kernel limit or infinity.
+      immich_ml_resources:
+        type: dict
+        default: {}
+        description:
+          - Resource limits of machine learning, the container role's container_resources (written into its unit; a change
+            restarts it).
+        options: *resource_options
+      immich_postgres_resources:
+        type: dict
+        default: {}
+        description:
+          - Resource limits of Postgres, the container role's container_resources (written into its unit; a change
+            restarts it).
+        options: *resource_options
+      immich_redis_resources:
+        type: dict
+        default: {}
+        description:
+          - Resource limits of Valkey (<name>-redis), the container role's container_resources (written into its unit; a change
+            restarts it).
+        options: *resource_options
+      immich_user_resources:
+        type: dict
+        default: {}
+        description:
+          - Resource limits of all of Immich's containers together, the container role's container_user_resources (a
+            drop-in on immich_user's user-<uid>.slice, applied without a restart).
+          - Empty sets none (and removes the role's drop-in).
+        options: *resource_options
   user:
     short_description: Create Immich's service user
     description:
@@ -245,3 +299,34 @@ argument_specs:
         type: int
         default: 2283
         description: Host port to check.
+      immich_server_resources:
+        type: dict
+        default: {}
+        description:
+          - Resource limits of the server, to check they are applied.
+        options: *resource_options
+      immich_ml_resources:
+        type: dict
+        default: {}
+        description:
+          - Resource limits of machine learning, to check they are applied.
+        options: *resource_options
+      immich_postgres_resources:
+        type: dict
+        default: {}
+        description:
+          - Resource limits of Postgres, to check they are applied.
+        options: *resource_options
+      immich_redis_resources:
+        type: dict
+        default: {}
+        description:
+          - Resource limits of Valkey (<name>-redis), to check they are applied.
+        options: *resource_options
+      immich_user_resources:
+        type: dict
+        default: {}
+        description:
+          - Resource limits of immich_user's slice, to check they are applied; empty checks the role's drop-in is
+            absent.
+        options: *resource_options

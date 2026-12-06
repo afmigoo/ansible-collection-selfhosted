@@ -41,5 +41,11 @@ caddy_acme_dns_resolvers: []
 # Image the module is compiled in; caddy_image's builder variant
 caddy_builder_image: "{{ caddy_image }}-builder"
 
+# Resource limits (memory_low, memory_high, memory_max, cpu_weight, cpu_quota, tasks_max) of the Caddy container, and of
+# everything caddy_user runs (its user slice), passed to afmigoo.selfhosted.container as container_resources and
+# container_user_resources; see the README's "Resource limits". Empty: none
+caddy_resources: {}
+caddy_user_resources: {}
+
 # Secret environment for Caddy, e.g. the DNS provider's API token; written to 0600 files and never logged
 caddy_secret_env: {}

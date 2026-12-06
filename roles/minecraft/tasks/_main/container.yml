@@ -18,6 +18,8 @@
       containerfile: "{{ _minecraft_containerfile }}"
     container_ports: ["{{ minecraft_port }}:25565/tcp"]
     container_volumes: ["{{ _minecraft_data_dir }}:/data"]
+    container_resources: "{{ minecraft_resources }}"
+    container_user_resources: "{{ minecraft_user_resources }}"
     container_env:
       JAVA_OPTS: -Xms{{ minecraft_memory }} -Xmx{{ minecraft_memory }}
     # mcrcon reads the password from MCRCON_PASS

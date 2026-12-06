@@ -72,6 +72,16 @@ immich_ml_env: {}
 immich_postgres_env: {}
 immich_redis_env: {}
 
+# Resource limits (memory_low, memory_high, memory_max, cpu_weight, cpu_quota, tasks_max) of each container, the
+# container role's container_resources (a change restarts that container), and of all four together
+# (immich_user_resources, a drop-in on immich_user's user slice, applied without a restart); see the README's
+# "Resource limits". Empty: none
+immich_server_resources: {}
+immich_ml_resources: {}
+immich_postgres_resources: {}
+immich_redis_resources: {}
+immich_user_resources: {}
+
 # Immich's system config, deep-merged (combine recursive; lists are replaced) over the role's defaults below and
 # rendered to the file IMMICH_CONFIG_FILE points at. That makes the settings read-only in the web UI. Keys as in
 # Immich's config file docs, e.g. {newVersionCheck: {enabled: false}, ffmpeg: {transcode: all}}

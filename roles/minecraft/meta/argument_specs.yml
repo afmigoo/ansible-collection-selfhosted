@@ -85,6 +85,41 @@ argument_specs:
         default: ""
         no_log: true
         description: RCON password, required with minecraft_enable_rcon.
+      minecraft_resources:
+        type: dict
+        default: {}
+        description:
+          - Resource limits of the server container, the container role's container_resources (written into its unit;
+            a change restarts the server).
+          - memory_high and memory_max, given in bytes, must be above minecraft_memory; the JVM needs its heap plus a few
+            hundred MB.
+        options: &resource_options
+          memory_low:
+            type: raw
+            description: MemoryLow=, memory kept under pressure. Bytes with K/M/G/T, 0-100% of RAM or infinity.
+          memory_high:
+            type: raw
+            description: MemoryHigh=, above this the processes are throttled and reclaimed. Same format as memory_low.
+          memory_max:
+            type: raw
+            description: MemoryMax=, hard limit; the kernel OOM-kills inside the cgroup above it. Same format as memory_low.
+          cpu_weight:
+            type: int
+            description: CPUWeight=, 1-10000 (systemd default 100); only matters when CPUs are contended.
+          cpu_quota:
+            type: str
+            description: CPUQuota=, e.g. 200% for two CPUs' worth; caps even on an idle host.
+          tasks_max:
+            type: raw
+            description: TasksMax=, a number, 0-100% of the kernel limit or infinity.
+      minecraft_user_resources:
+        type: dict
+        default: {}
+        description:
+          - Resource limits of everything minecraft_user runs, the container role's container_user_resources (a drop-in
+            on its user-<uid>.slice, applied without a restart).
+          - Empty sets none (and removes the role's drop-in).
+        options: *resource_options
   verification:
     short_description: Verify the Minecraft server
     description:
@@ -112,3 +147,16 @@ argument_specs:
         type: int
         default: 600
         description: Seconds to wait for the server to listen; its first start downloads and patches the server.
+      minecraft_resources:
+        type: dict
+        default: {}
+        description:
+          - The server's container_resources, to check they are applied.
+        options: *resource_options
+      minecraft_user_resources:
+        type: dict
+        default: {}
+        description:
+          - The server's container_user_resources, to check they are applied; empty checks the role's drop-in is
+            absent.
+        options: *resource_options

@@ -115,6 +115,39 @@ argument_specs:
           - Secret environment for Caddy, e.g. the DNS provider's API token, never logged. The container gets it from
             the container role's 0600 EnvironmentFile, caddy validate from a 0600 validate.env in the service user's
             home. A change restarts Caddy.
+      caddy_resources:
+        type: dict
+        default: {}
+        description:
+          - Resource limits of the Caddy container, the container role's container_resources (written into its unit;
+            a change restarts Caddy).
+        options: &resource_options
+          memory_low:
+            type: raw
+            description: MemoryLow=, memory kept under pressure. Bytes with K/M/G/T, 0-100% of RAM or infinity.
+          memory_high:
+            type: raw
+            description: MemoryHigh=, above this the processes are throttled and reclaimed. Same format as memory_low.
+          memory_max:
+            type: raw
+            description: MemoryMax=, hard limit; the kernel OOM-kills inside the cgroup above it. Same format as memory_low.
+          cpu_weight:
+            type: int
+            description: CPUWeight=, 1-10000 (systemd default 100); only matters when CPUs are contended.
+          cpu_quota:
+            type: str
+            description: CPUQuota=, e.g. 200% for two CPUs' worth; caps even on an idle host.
+          tasks_max:
+            type: raw
+            description: TasksMax=, a number, 0-100% of the kernel limit or infinity.
+      caddy_user_resources:
+        type: dict
+        default: {}
+        description:
+          - Resource limits of everything caddy_user runs, the container role's container_user_resources (a drop-in on
+            its user-<uid>.slice, applied without a restart).
+          - Empty sets none (and removes the role's drop-in).
+        options: *resource_options
   verification:
     short_description: Verify Caddy
     description:
@@ -138,3 +171,16 @@ argument_specs:
         type: dict
         default: {}
         description: When set, also checks the running Caddy has the provider's dns.providers module.
+      caddy_resources:
+        type: dict
+        default: {}
+        description:
+          - Caddy's container_resources, to check they are applied.
+        options: *resource_options
+      caddy_user_resources:
+        type: dict
+        default: {}
+        description:
+          - Caddy's container_user_resources, to check they are applied; empty checks the role's drop-in is
+            absent.
+        options: *resource_options

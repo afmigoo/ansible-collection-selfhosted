@@ -8,6 +8,10 @@
   vars:
     container_name: "{{ immich_name }}-{{ __immich_container }}"
     container_user: "{{ immich_user }}"
+    container_resources: >-
+      {{ {'postgres': immich_postgres_resources, 'redis': immich_redis_resources, 'ml': immich_ml_resources,
+          'server': immich_server_resources}[__immich_container] }}
+    container_user_resources: "{{ immich_user_resources }}"
   loop: "{{ ['postgres', 'redis'] + (['ml'] if immich_ml_enable | bool else []) + ['server'] }}"
   loop_control:
     loop_var: __immich_container

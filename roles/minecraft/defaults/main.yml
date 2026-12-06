@@ -36,6 +36,12 @@ minecraft_mcrcon_version: v0.7.2
 
 # Java heap (-Xms and -Xmx), e.g. 2G or 1536M
 minecraft_memory: 2G
+# Resource limits (memory_low, memory_high, memory_max, cpu_weight, cpu_quota, tasks_max) of the server container, and
+# of everything minecraft_user runs (its user slice), passed to afmigoo.selfhosted.container as container_resources
+# and container_user_resources; see the README's "Resource limits". memory_high and memory_max must leave room above
+# minecraft_memory (the JVM needs more than its heap). Empty: none
+minecraft_resources: {}
+minecraft_user_resources: {}
 # Host port; the server listens on 25565 inside the container
 minecraft_port: 25565
 

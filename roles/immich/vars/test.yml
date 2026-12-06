@@ -23,3 +23,10 @@ immich_external_mounts:
 # Immich's default log level, set again; verify.yml finds it next to the role's variables
 immich_server_env:
   IMMICH_LOG_LEVEL: log
+# Generous limits, only to see them reach the units and the slice; the verification compares them with systemd's
+immich_redis_resources:
+  memory_high: 192M
+  memory_max: 256M
+immich_user_resources:
+  cpu_weight: 200
+  tasks_max: 4096
