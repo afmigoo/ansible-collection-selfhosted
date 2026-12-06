@@ -15,6 +15,10 @@
   dufs runs as the container's root, the service account on the host, without a `User=` override. Playbook
   `afmigoo.selfhosted.dufs`, and `afmigoo.selfhosted.verify` checks it. Molecule scenario `dufs` against a real
   `s3_mount` bucket on Garage, with one account's hash carrying a `rounds=N` field.
+- New playbook `afmigoo.selfhosted.dufs_from_scratch`: `afmigoo.provision.base`, `harden` and `podman` on a fresh host,
+  then `s3_mount`, `caddy` and `dufs`. Its play vars, commented, are what those roles need from the provision roles:
+  `harden_os_allow_userns` for rootless podman, `net.ipv4.ip_unprivileged_port_start: 80` in
+  `harden_os_sysctl_overwrite` and ufw rules for 80 and `caddy_https_port` for Caddy.
 
 ## 0.2.0
 

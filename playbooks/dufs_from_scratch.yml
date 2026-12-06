@@ -1,0 +1,44 @@
+---
+# dufs on an S3 bucket behind Caddy, on a fresh host. First, as in afmigoo.provision.basic_hardening:
+# afmigoo.provision.base (apt cache and packages) and afmigoo.provision.harden (DNS, IPv6 off, devsec OS and SSH
+# hardening, ufw with only ssh and Caddy's ports open; the first run reboots). Then podman with
+# afmigoo.provision.podman, the bucket with s3_mount, Caddy, and dufs. The variables below are what the selfhosted
+# roles need from the afmigoo.provision ones; set s3_mount_buckets, caddy_acme_email, caddy_sites, dufs_host_mounts
+# and dufs_users in the inventory (see the README's dufs section):
+# ansible-playbook afmigoo.selfhosted.dufs_from_scratch
+# Hardening is on by default; pass -e harden_enable=false to skip it (Caddy then needs the sysctl below set some
+# other way)
+- name: Base setup, hardening and podman for dufs behind Caddy
+  hosts: "{{ selfhosted_hosts | default('all') }}"
+  gather_facts: false
+  become: true
+  vars:
+    base_enable: true
+    harden_enable: true
+    # Rootless podman (caddy, dufs) needs unprivileged user namespaces, which os_hardening turns off
+    harden_os_allow_userns: true
+    # Rootless Caddy on the host network binds 80 itself; the caddy role fails while this is above its lowest port
+    harden_os_sysctl_overwrite:
+      net.ipv4.ip_unprivileged_port_start: 80
+    # The caddy role fails while ufw is active without these (HTTP for ACME and redirects, HTTPS). dufs listens on
+    # 127.0.0.1 only and needs no rule. HTTP/3 would also want the HTTPS port over UDP, which the role doesn't check
+    harden_ufw_allowed_ports:
+      - {port: 80, comment: Caddy HTTP}
+      - {port: "{{ caddy_https_port | default(443) }}", comment: Caddy HTTPS}
+    # podman >= 4.4 for Quadlet. No podman_rootless_users: the container role gives each service account its own
+    # subuid/subgid range and lingering
+    podman_enable: true
+  roles:
+    - role: afmigoo.provision.base
+    - role: afmigoo.provision.harden
+    - role: afmigoo.provision.podman
+
+# Installs rclone and fuse3 itself; the host needs nothing more from afmigoo.provision
+- name: S3 mounts
+  ansible.builtin.import_playbook: afmigoo.selfhosted.s3_mount
+
+- name: Caddy
+  ansible.builtin.import_playbook: afmigoo.selfhosted.caddy
+
+- name: Dufs file server
+  ansible.builtin.import_playbook: afmigoo.selfhosted.dufs

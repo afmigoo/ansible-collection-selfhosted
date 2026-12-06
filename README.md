@@ -39,6 +39,7 @@ you (e.g. `harden_ufw_allowed_ports` in `afmigoo.provision.harden`); the
 | `afmigoo.selfhosted.minecraft_from_scratch` | `afmigoo.provision.base`, `harden` and `podman`, then `minecraft` |
 | `afmigoo.selfhosted.s3_mount` | `s3_mount` |
 | `afmigoo.selfhosted.dufs` | `dufs` |
+| `afmigoo.selfhosted.dufs_from_scratch` | `afmigoo.provision.base`, `harden` and `podman`, then `s3_mount`, `caddy` and `dufs` |
 | `afmigoo.selfhosted.caddy` | `caddy` |
 | `afmigoo.selfhosted.verify` | the `verification` entry point of every app role whose `<role>_enable` is true |
 
@@ -51,7 +52,7 @@ roles themselves.
 The `<app>_from_scratch` playbooks start like `afmigoo.provision.basic_hardening`: the
 `base` role (the apt cache and a few packages), then hardening: DNS (by
 default 1.1.1.1 and 8.8.8.8), IPv6 off, devsec OS and SSH hardening, and ufw
-with only ssh and the app's port open. The first run reboots the host. Pass `-e harden_enable=false` to skip it; extra vars are
+with only ssh and the app's port open (Caddy's 80 and 443 for dufs). The first run reboots the host. Pass `-e harden_enable=false` to skip it; extra vars are
 needed because the playbook sets `harden_enable: true` as a play var, which
 beats inventory. Setting `harden_ufw_allowed_ports` with `-e` replaces the
 app's port, so list it there too.
@@ -275,6 +276,13 @@ them on for small trees only. Plain downloads and Range requests (seeking in
 a video) read only the bytes asked for. Uploads are written straight to their
 final name; on an `s3_mount` bucket the VFS cache holds the file until it is
 closed, so an interrupted upload never reaches the bucket half-written.
+
+On a fresh host, `afmigoo.selfhosted.dufs_from_scratch` runs base setup,
+hardening and podman from `afmigoo.provision`, then `s3_mount`, `caddy` and
+`dufs`; its play vars are the settings those roles need from the provision
+roles (user namespaces for rootless podman, the unprivileged port sysctl and
+ufw rules for Caddy), commented. Put `s3_mount_buckets`, `caddy_acme_email`,
+`caddy_sites`, `dufs_host_mounts` and `dufs_users` in the inventory.
 
 ### Caddy
 
