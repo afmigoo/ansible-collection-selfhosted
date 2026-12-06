@@ -35,12 +35,12 @@
       become_user: "{{ caddy_user }}"
       environment:
         XDG_RUNTIME_DIR: /run/user/{{ _caddy_uid }}
-      when: caddy_acme_dns | length == 0
+      when: _caddy_modules | length == 0
 
     # Same context dir, Containerfile and modes as the container role's build, which then has nothing left to do; so a
     # rebuild here restarts Caddy through container_restart (container.yml)
-    - name: Build the image with the DNS module as the service user
-      when: caddy_acme_dns | length > 0
+    - name: Build the image with the modules as the service user
+      when: _caddy_modules | length > 0
       become: true
       become_user: "{{ caddy_user }}"
       environment:

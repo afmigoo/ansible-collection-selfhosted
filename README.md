@@ -517,6 +517,7 @@ after remounting.
     # caddy_acme_dns_resolvers: [1.1.1.1]  # for split-horizon DNS
     # caddy_secret_env:
     #   CLOUDFLARE_API_TOKEN: "{{ vault_cloudflare_token }}"
+    # caddy_modules: [github.com/caddyserver/replace-response]  # built in with xcaddy
   roles:
     - role: afmigoo.selfhosted.caddy
 ```
@@ -551,6 +552,70 @@ before it asks the CA; where the host's resolver serves its own copy of the
 zone (split-horizon DNS) it never will, so name public resolvers in
 `caddy_acme_dns_resolvers`. Caddy still needs outbound access to the CA and the
 provider's API.
+
+`caddy_modules` lists further Caddy modules to build in, as Go modules
+(`github.com/caddyserver/replace-response`, optionally pinned with
+`@version`). The role adds `caddy_acme_dns`'s module to them itself. With any
+module it builds the image as described above, and builds it again (and
+restarts Caddy) when the list changes; with none it pulls `caddy_image`.
+`caddy list-modules --packages` inside the container shows what is built in,
+and the `verification` entry point checks each listed module is there. A
+module's own config (most add Caddyfile directives) goes in a site's `extra`,
+raw, as the module's own docs give it; the role has no logic for any
+particular module.
+
+#### Recipes
+
+[caddy-ratelimit](https://github.com/mholt/caddy-ratelimit) answers requests
+over a limit with `429` and a `Retry-After` header, without reaching the
+upstream; its counters live in Caddy's memory, so they survive a reload, not a
+restart. Build it in and add its `rate_limit` directive to a site's `extra`
+(per IP means per address Caddy sees: behind a VPN or proxy that NATs its
+clients to one address, a per-IP limit becomes one global limit).
+
+Immich (`immich_listen_address` `127.0.0.1`, `immich_port` 2283): 10 login or
+first-admin sign-up attempts a minute per IP, the rest of the API (uploads,
+thumbnails) unlimited:
+
+```yaml
+caddy_modules: [github.com/mholt/caddy-ratelimit]
+caddy_sites:
+  - address: photos.example.com
+    upstream: 127.0.0.1:2283
+    extra:
+      - |
+        rate_limit {
+          zone immich_login {
+            match {
+              method POST
+              path /api/auth/login /api/auth/admin-sign-up
+            }
+            key {remote_host}
+            window 1m
+            events 10
+          }
+        }
+```
+
+dufs (`dufs_listen_address` `127.0.0.1`, `dufs_port` 8080) checks HTTP Basic
+credentials on every request, so there is no login request to single out: cap
+the whole site per IP, well above what one listing or WebDAV sync needs:
+
+```yaml
+caddy_modules: [github.com/mholt/caddy-ratelimit]
+caddy_sites:
+  - address: files.example.com
+    upstream: 127.0.0.1:8080
+    extra:
+      - |
+        rate_limit {
+          zone dufs_site {
+            key {remote_host}
+            window 1m
+            events 600
+          }
+        }
+```
 
 The role never changes the host's network settings; it fails before touching
 anything unless:
@@ -735,7 +800,8 @@ server for `s3_mount`, a tmpfs with a file for `dufs`, a backend and the lowered
 outside: the role's `verification` entry point (unit active, container running, bucket mounted, port open), plus
 an HTTP request or a file the role writes where that's quick. It never restarts, reconfigures or re-runs the role.
 
-- `caddy-full` compiles Caddy with the Cloudflare DNS module, so it needs 1 vCPU and 2 GiB per VM (6 GiB);
+- `caddy-full` compiles Caddy with the Cloudflare DNS module and `caddy-ratelimit` (`caddy_modules`), and checks that
+  the 4th request a minute to a site's raw `rate_limit` block gets 429, so it needs 1 vCPU and 2 GiB per VM (6 GiB);
   the other scenarios get 1 vCPU each, 1 GiB for Debian and 2 GiB for Ubuntu (5 GiB).
 - `minecraft-defaults` builds the Paper server image and starts it with a 1 GiB heap (2 vCPU and 3 GiB each: 6 vCPU,
   9 GiB). Its first start downloads and patches the server, so the run takes a while. `minecraft-full` uses the

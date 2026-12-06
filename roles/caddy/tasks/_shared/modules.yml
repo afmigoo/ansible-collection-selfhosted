@@ -1,0 +1,6 @@
+---
+# Shared by preparation.yml and verification.yml. The modules built in: caddy_modules plus caddy_acme_dns's module, if
+# set, each Go module once
+- name: Collect the modules to build in
+  ansible.builtin.set_fact:
+    _caddy_modules: "{{ (caddy_modules + ([caddy_acme_dns.module] if caddy_acme_dns | length > 0 else [])) | unique }}"

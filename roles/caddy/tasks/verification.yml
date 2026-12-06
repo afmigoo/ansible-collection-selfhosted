@@ -21,8 +21,12 @@
     loop_var: __caddy_port
   tags: [caddy, caddy_verify]
 
-- name: Check the DNS provider is built in
-  when: caddy_acme_dns | length > 0
+- name: Collect the modules
+  ansible.builtin.import_tasks: _shared/modules.yml
+  tags: [caddy, caddy_verify]
+
+- name: Check the modules are built in
+  when: _caddy_modules | length > 0
   tags: [caddy, caddy_verify]
   block:
     - name: Look up the service user
@@ -30,8 +34,9 @@
         database: passwd
         key: "{{ caddy_user }}"
 
+    # One line per Caddy module: its ID and the Go package it comes from
     - name: List Caddy's modules
-      ansible.builtin.command: podman exec {{ caddy_name }} caddy list-modules
+      ansible.builtin.command: podman exec {{ caddy_name }} caddy list-modules --packages
       become: true
       become_user: "{{ caddy_user }}"
       environment:
@@ -39,10 +44,25 @@
       register: __caddy_modules
       changed_when: false
 
-    - name: Check the provider's module is among them
+    # A Go module's packages are its path or below it
+    - name: Check every Go module built in provides a Caddy module
       ansible.builtin.assert:
         that:
-          - ('dns.providers.' ~ caddy_acme_dns.provider.split() | first) in __caddy_modules.stdout_lines
+          - __caddy_packages | select('equalto', __caddy_module.split('@') | first) | list | length > 0 or __caddy_packages
+            | select('match', (__caddy_module.split('@') | first | regex_escape) ~ '/') | list | length > 0
+        fail_msg: The running Caddy has no module from {{ __caddy_module }}.
+        quiet: true
+      vars:
+        __caddy_packages: "{{ __caddy_modules.stdout_lines | map('split') | select | map('last') | list }}"
+      loop: "{{ _caddy_modules }}"
+      loop_control:
+        loop_var: __caddy_module
+
+    - name: Check the provider's module is among them
+      when: caddy_acme_dns | length > 0
+      ansible.builtin.assert:
+        that:
+          - ('dns.providers.' ~ caddy_acme_dns.provider.split() | first) in __caddy_modules.stdout_lines | map('split') | select | map('first') | list
         fail_msg: >-
           The running Caddy has no dns.providers.{{ caddy_acme_dns.provider.split() | first }} module; is
           {{ caddy_acme_dns.module }} the module for that provider?

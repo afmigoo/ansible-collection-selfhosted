@@ -1,8 +1,8 @@
 ---
 # The caddy role with every option (roles/caddy/vars/test-full.yml), on the caddy-defaults scenario's prepare.yml.
 # check runs converge in check mode on the fresh hosts first.
-# Compiling Caddy with the DNS module needs about 1 GiB, more than the shared Debian platform has: 1 vCPU and 2 GiB
-# per VM. Same boxes as ../config.yml.
+# Compiling Caddy with the DNS module and caddy-ratelimit needs about 1 GiB, more than the shared Debian platform
+# has: 1 vCPU and 2 GiB per VM. Same boxes as ../config.yml.
 platforms:
   - name: molecule-debian-13
     box: debian/trixie64
