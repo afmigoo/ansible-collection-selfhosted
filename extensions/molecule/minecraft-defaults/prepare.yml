@@ -1,0 +1,12 @@
+---
+- name: Prepare
+  hosts: all
+  gather_facts: false
+  become: true
+  tasks:
+    # What afmigoo.provision.podman installs (the container role installs acl itself)
+    - name: Install podman
+      ansible.builtin.apt:
+        name: [podman, uidmap]
+        update_cache: true
+        cache_valid_time: 3600

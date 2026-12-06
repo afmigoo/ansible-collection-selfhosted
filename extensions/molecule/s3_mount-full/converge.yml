@@ -1,0 +1,10 @@
+---
+- name: Converge
+  hosts: all
+  gather_facts: false
+  become: true
+  tasks:
+    - name: Run the s3_mount role with every entry key
+      ansible.builtin.import_role:
+        name: afmigoo.selfhosted.s3_mount
+        vars_from: test-full

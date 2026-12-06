@@ -1,0 +1,81 @@
+---
+# An S3 server for the role to mount: Garage in rootful podman on the host network, with the bucket and key from
+# roles/s3_mount/vars/test.yml (s3_mount-full uses the same ones)
+- name: Prepare
+  hosts: all
+  gather_facts: false
+  become: true
+  vars:
+    __garage_image: docker.io/dxflrs/garage:v2.1.0
+  tasks:
+    - name: Load the role's test vars for the bucket and key
+      ansible.builtin.include_vars:
+        file: "{{ lookup('ansible.builtin.env', 'MOLECULE_PROJECT_DIRECTORY') }}/roles/s3_mount/vars/test.yml"
+
+    - name: Install podman
+      ansible.builtin.apt:
+        name: podman
+        state: present
+        update_cache: true
+        cache_valid_time: 3600
+
+    - name: Create Garage's data directory
+      ansible.builtin.file:
+        path: /var/lib/garage
+        state: directory
+        mode: "0700"
+
+    # A single node; the rpc secret only guards the loopback RPC port
+    - name: Write Garage's config
+      ansible.builtin.copy:
+        content: |
+          metadata_dir = "/var/lib/garage/meta"
+          data_dir = "/var/lib/garage/data"
+          db_engine = "sqlite"
+          replication_factor = 1
+          rpc_bind_addr = "127.0.0.1:3901"
+          rpc_public_addr = "127.0.0.1:3901"
+          rpc_secret = "0000000000000000000000000000000000000000000000000000000000000001"
+
+          [s3_api]
+          # The role's default region
+          s3_region = "us-east-1"
+          api_bind_addr = "127.0.0.1:3900"
+        dest: /etc/garage.toml
+        mode: "0600"
+
+    - name: Run Garage
+      containers.podman.podman_container:
+        name: garage
+        image: "{{ __garage_image }}"
+        network: host
+        volumes:
+          - /etc/garage.toml:/etc/garage.toml:ro
+          - /var/lib/garage:/var/lib/garage
+        state: started
+
+    - name: Wait for Garage's S3 API
+      ansible.builtin.wait_for:
+        host: 127.0.0.1
+        port: 3900
+        timeout: 60
+
+    - name: Set up the layout, bucket and key
+      ansible.builtin.shell:
+        cmd: |
+          set -euo pipefail
+          g() { podman exec garage /garage "$@"; }
+          if g bucket info {{ s3_mount_buckets[0].bucket }} >/dev/null 2>&1; then exit 0; fi
+          id=$(g node id -q | cut -d@ -f1)
+          g layout assign -z dc1 -c 1G "$id"
+          g layout apply --version 1
+          g bucket create {{ s3_mount_buckets[0].bucket }}
+          g key import --yes -n molecule {{ s3_mount_buckets[0].access_key_id }} {{ s3_mount_buckets[0].secret_access_key }}
+          g bucket allow --read --write --owner {{ s3_mount_buckets[0].bucket }} --key molecule
+          echo changed
+        executable: /bin/bash
+      register: __garage_setup
+      changed_when: "'changed' in __garage_setup.stdout"
+      retries: 5
+      delay: 3
+      until: __garage_setup is succeeded

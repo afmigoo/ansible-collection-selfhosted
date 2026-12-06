@@ -1,20 +1,8 @@
 ---
-# Test vars for the Molecule scenario, loaded with vars_from: test; the role itself never loads them
+# Vars of the container Molecule scenario (vars_from: test); the role itself never loads them.
+# busybox has no server of its own, so Exec= starts one
 container_enable: true
 container_name: busybox-web
 container_image: docker.io/library/busybox:1.37
-container_ports: ["8080:8080/tcp"]
-container_bind: 127.0.0.1
-# % and $ must reach the container literally, not as systemd specifiers or variables
-container_env:
-  GREETING: 100% ${HOME} %h
-container_secret_env:
-  TOKEN: molecule-throwaway-token
 container_extra:
   - Exec=httpd -f -p 8080 -h /tmp
-# prepare.yml mounts a tmpfs here that only group molecule-share may read; verify.yml checks the container reads it
-# through the kept group, can't write to it, sees a mount made under it later, and doesn't start while it's unmounted
-container_host_mounts:
-  - host: /srv/molecule-share
-    path: /share
-    group: molecule-share

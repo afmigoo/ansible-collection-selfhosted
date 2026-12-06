@@ -1,0 +1,31 @@
+---
+# Vars of the s3_mount-full Molecule scenario (vars_from: test-full): every entry key at once, on the bucket and key
+# that prepare.yml of the s3_mount scenario sets up from vars/test.yml
+s3_mount_enable: true
+s3_mount_buckets:
+  - name: data
+    bucket: molecule
+    provider: Other
+    endpoint: http://127.0.0.1:3900
+    region: us-east-1
+    access_key_id: GK6d6f6c6563756c652d746573
+    secret_access_key: 6d6f6c6563756c652d7468726f776177617900000000000000000000000000ff
+    cache_max_size: 100M
+    # An override, a bare flag and a dropped default
+    rclone_args:
+      dir_cache_time: 30s
+      vfs_fast_fingerprint: true
+      vfs_cache_max_age: false
+  # The same bucket's ro/ prefix, read-only
+  - name: data-ro
+    bucket: molecule
+    prefix: /ro/
+    read_only: true
+    endpoint: http://127.0.0.1:3900
+    access_key_id: GK6d6f6c6563756c652d746573
+    secret_access_key: 6d6f6c6563756c652d7468726f776177617900000000000000000000000000ff
+    cache_max_size: 50M
+    state: present
+  # Never mounted; absent removes nothing then
+  - name: gone
+    state: absent

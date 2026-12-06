@@ -1,0 +1,20 @@
+---
+# The minecraft role with only what it needs (roles/minecraft/vars/test.yml): the Paper server image built on each VM.
+# prepare.yml installs podman.
+# The server with a 1 GiB heap and the image build need more than the shared platforms get: 2 vCPU and 3 GiB per VM,
+# so the host needs 6 vCPU and 9 GiB free for the three VMs (or SERIAL=1). Same boxes as ../config.yml.
+platforms:
+  - name: molecule-debian-13
+    box: debian/trixie64
+    cpus: 2
+    memory: 3072
+  - name: molecule-ubuntu-2404
+    box: cloud-image/ubuntu-24.04-amd64
+    box_url: file://${MOLECULE_SCENARIO_DIRECTORY}/../boxes/ubuntu-24.04.json
+    cpus: 2
+    memory: 3072
+  - name: molecule-ubuntu-2604
+    box: cloud-image/ubuntu-26.04-amd64
+    box_url: file://${MOLECULE_SCENARIO_DIRECTORY}/../boxes/ubuntu-26.04.json
+    cpus: 2
+    memory: 3072

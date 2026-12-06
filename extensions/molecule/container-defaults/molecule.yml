@@ -1,0 +1,5 @@
+---
+# The container role with only what it needs (roles/container/vars/test.yml): a pulled busybox httpd.
+# prepare.yml installs podman and mounts a tmpfs that container-full uses as a host mount.
+provisioner:
+  name: ansible

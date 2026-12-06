@@ -1,0 +1,26 @@
+---
+# Vars of the container-full Molecule scenario (vars_from: test-full): every option at once. The image is built
+# instead of pulled, and httpd serves the host mount, a tmpfs only group molecule-share may read (prepare.yml)
+container_enable: true
+container_name: busybox-web
+container_build:
+  containerfile: |
+    FROM docker.io/library/busybox:1.37
+    COPY motd /etc/motd
+  files:
+    motd: built by molecule
+container_ports: ["8080:8080/tcp"]
+container_bind: 127.0.0.1
+container_volumes:
+  - /var/lib/selfhosted/busybox-web:/data:ro
+container_host_mounts:
+  - host: /srv/molecule-share
+    path: /share
+    group: molecule-share
+# % and $ must reach the container literally, not as systemd specifiers or variables
+container_env:
+  GREETING: 100% ${HOME} %h
+container_secret_env:
+  TOKEN: molecule-throwaway-token
+container_extra:
+  - Exec=httpd -f -p 8080 -h /share

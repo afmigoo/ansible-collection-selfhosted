@@ -84,14 +84,14 @@ argument_specs:
           - When set, the role builds caddy_image with the module on the host (xcaddy in caddy_builder_image, as the
             service user, about 1 GiB of memory and a few minutes) and runs that image instead, rebuilding and
             restarting Caddy when the Containerfile changes.
+        # module and provider are required when caddy_acme_dns is set; preparation.yml checks that, since required
+        # suboptions would also reject the empty default
         options:
           module:
             type: str
-            required: true
             description: Go module of the caddy-dns provider, optionally pinned with @version, e.g. github.com/caddy-dns/cloudflare.
           provider:
             type: str
-            required: true
             description:
               - Provider name and arguments as the Caddyfile takes them, with secrets as {env.NAME} placeholders
                 filled from caddy_secret_env, e.g. cloudflare {env.CLOUDFLARE_API_TOKEN}.

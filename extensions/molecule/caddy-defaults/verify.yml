@@ -1,0 +1,22 @@
+---
+- name: Verify
+  hosts: all
+  gather_facts: false
+  become: true
+  tasks:
+    - name: Check the service is active and listens on 80 and 443
+      ansible.builtin.import_role:
+        name: afmigoo.selfhosted.caddy
+        tasks_from: verification
+        vars_from: test
+
+    # The first certificate may still be on its way from the internal CA
+    - name: Request the site over HTTPS
+      ansible.builtin.uri:
+        url: https://molecule.test/
+        ca_path: /var/lib/selfhosted/caddy/data/caddy/pki/authorities/local/root.crt
+        return_content: true
+      register: __caddy_https
+      until: __caddy_https.content | default('') | trim == 'backend-ok'
+      retries: 10
+      delay: 3

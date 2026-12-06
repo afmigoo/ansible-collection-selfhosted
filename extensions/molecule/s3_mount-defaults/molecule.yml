@@ -1,0 +1,17 @@
+---
+# The s3_mount role with only what it needs (roles/s3_mount/vars/test.yml): one mount of a bucket on a Garage server
+# that prepare.yml runs in rootful podman on each VM. check runs converge in check mode on the fresh hosts first.
+provisioner:
+  name: ansible
+scenario:
+  test_sequence:
+    - dependency
+    - destroy
+    - syntax
+    - create
+    - prepare
+    - check
+    - converge
+    - idempotence
+    - verify
+    - destroy

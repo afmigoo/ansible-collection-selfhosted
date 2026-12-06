@@ -4,7 +4,7 @@
 # (afmigoo.provision.podman) are the playbook's job. Converge runs the playbook, then idempotence, then the verify
 # playbooks of both collections. converge.yml and verify.yml load the minecraft role's vars/test.yml first; the
 # dependency roles' vars are set on their import_playbook.
-# 2 vCPU and 3 GiB per VM, as in the minecraft scenario: 6 vCPU and 9 GiB for the three VMs at once, or run it with
+# 2 vCPU and 3 GiB per VM, as in minecraft-defaults: 6 vCPU and 9 GiB for the three VMs at once, or run it with
 # make test-playbook-minecraft_from_scratch SERIAL=1 for one VM at a time. Same boxes as ../config.yml.
 platforms:
   - name: molecule-debian-13

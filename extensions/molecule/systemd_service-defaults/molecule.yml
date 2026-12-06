@@ -1,0 +1,17 @@
+---
+# The systemd_service role with only what it needs (roles/systemd_service/vars/test.yml): a unit that sleeps. It
+# needs nothing on the host, so there is no prepare.yml. check runs converge in check mode on the fresh hosts first.
+provisioner:
+  name: ansible
+scenario:
+  test_sequence:
+    - dependency
+    - destroy
+    - syntax
+    - create
+    - prepare
+    - check
+    - converge
+    - idempotence
+    - verify
+    - destroy
