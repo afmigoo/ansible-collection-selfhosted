@@ -1,0 +1,30 @@
+---
+- name: Verify
+  hosts: all
+  gather_facts: false
+  become: true
+  tasks:
+    - name: Check the service is active, healthy and refuses anonymous access
+      ansible.builtin.import_role:
+        name: afmigoo.selfhosted.dufs
+        tasks_from: verification
+        vars_from: test-full
+
+    # dufs serves /srv, the host mount is its data/ folder. The passwords behind the hashes in
+    # roles/dufs/vars/test-full.yml; rounds has a $6$rounds=N$ hash
+    - name: Download the file in the host mount as each account
+      ansible.builtin.uri:
+        url: http://127.0.0.1:8081/data/hello.txt
+        url_username: "{{ __dufs_account.name }}"
+        url_password: "{{ __dufs_account.password }}"
+        force_basic_auth: true
+        return_content: true
+      register: __dufs_hello
+      failed_when: __dufs_hello.content != 'served by dufs'
+      loop:
+        - {name: admin, password: molecule-dufs-Admin-4711}
+        - {name: guest, password: molecule-dufs-Guest-2093}
+        - {name: rounds, password: molecule-dufs-Rounds-5150}
+      loop_control:
+        loop_var: __dufs_account
+        label: "{{ __dufs_account.name }}"

@@ -13,8 +13,8 @@
   search and zip downloads (`dufs_allow_search`, `dufs_allow_archive`) are off by default because both walk the whole
   tree per request, which on a bucket costs a LIST per folder (and a GET per file for zip). The image has no `USER`, so
   dufs runs as the container's root, the service account on the host, without a `User=` override. Playbook
-  `afmigoo.selfhosted.dufs`, and `afmigoo.selfhosted.verify` checks it. Molecule scenario `dufs` against a real
-  `s3_mount` bucket on Garage, with one account's hash carrying a `rounds=N` field.
+  `afmigoo.selfhosted.dufs`, and `afmigoo.selfhosted.verify` checks it. Molecule scenarios `dufs-defaults` and
+  `dufs-full` on a tmpfs host mount, with one account's hash carrying a `rounds=N` field.
 - New playbook `afmigoo.selfhosted.dufs_from_scratch`: `afmigoo.provision.base`, `harden` and `podman` on a fresh host,
   then `dufs`.
 - README: sharing one bucket between dufs and Immich, as a main bucket (one `s3_mount`, served read-write by dufs and

@@ -587,9 +587,10 @@ make build      # collection tarball
 
 ### Molecule tests
 
-`extensions/molecule/` has one scenario per role (`container`, `systemd_service`, `s3_mount`, `dufs`,
+`extensions/molecule/` has one scenario per role (`container`, `systemd_service`, `s3_mount`,
 `caddy`, `minecraft`), plus
-`minecraft-fabric` for the Fabric backend. Each runs its role alone with the
+`minecraft-fabric` for the Fabric backend, and two for `dufs` (`dufs-defaults` with only the variables it
+requires, `dufs-full` with every feature at once). Each runs its role alone with the
 role's test vars: `roles/<role>/vars/test.yml` (`import_role` with
 `vars_from: test`), or `test-<scenario>.yml` for a scenario of its own (the role
 never loads these files itself). A scenario's `prepare.yml` installs podman,
@@ -618,16 +619,14 @@ the role's `verification` entry point on all of them at once, and destroys them.
   checks that the mount group may write and others only read, that the
   read-only mount refuses even root, that nobody else can write to the
   directory under a stopped mount, and `state: absent`.
-- `dufs` serves a real S3 mount: `prepare.yml` runs the `s3_mount` scenario's
-  `prepare.yml` (the Garage server) and mounts its bucket with `s3_mount` and
-  its test vars (shared platforms). Before converge it runs converge in check
-  mode on the fresh hosts. `verify.yml` uploads a file through dufs and reads
-  it in Garage, lists an object written to Garage, reads a byte range, checks
-  that overwriting, deleting, search and zip downloads are refused by default
-  and that the read-only account can't upload, that an account whose hash has
-  a `rounds=N` field logs in, that dufs runs as the service
-  account with the hashes only in its 0600 `config.yaml`, and that the port
-  listens on 127.0.0.1 only.
+- `dufs-defaults` serves a tmpfs that `prepare.yml` mounts, read-only, to one
+  account (`roles/dufs/vars/test.yml`); `dufs-full` serves the directory above
+  it, mounted read-write through a group, with every option on and three
+  accounts, one with a `rounds=N` hash (`roles/dufs/vars/test-full.yml`, on
+  `dufs-defaults`' `prepare.yml`). Both run converge in check mode on the fresh
+  hosts first (shared platforms). `verify.yml` checks the service is active and
+  healthy, refuses anonymous access, and downloads the tmpfs's file as each
+  account.
 - `caddy` builds the image with the Cloudflare DNS module (1 vCPU and 2 GiB
   each: 3 vCPU, 6 GiB) and serves three sites (two on explicit ports, one of them 443) with certificates from
   Caddy's internal CA (`local_certs`, since ACME can't reach the VMs) in front
@@ -664,7 +663,7 @@ On a host that can't fit a scenario's VMs at once (`minecraft` needs 9 GiB),
 add `SERIAL=1`: each platform runs the whole sequence on its own, so the run
 needs one VM's memory but takes about three times as long. Don't pass
 `--workers` above 1 on a small host. The passwords and keys in
-`roles/*/vars/test.yml` are throwaways, allowlisted for gitleaks in
+`roles/*/vars/test*.yml` are throwaways, allowlisted for gitleaks in
 `.gitleaks.toml`.
 
 Role conventions (variable prefixes, layout, check mode, tags, handlers) follow

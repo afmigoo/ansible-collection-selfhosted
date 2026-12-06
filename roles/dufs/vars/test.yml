@@ -1,21 +1,11 @@
 ---
-# Test vars for the Molecule scenario, loaded with vars_from: test; the role itself never loads them. prepare.yml
-# mounts the s3_mount scenario's bucket at /srv/s3/data (s3_mount's own test vars); dufs serves it
+# Vars of the dufs-defaults Molecule scenario (vars_from: test); the role itself never loads them. prepare.yml mounts
+# the tmpfs at /srv/molecule-dufs. Throwaway hash of the password in extensions/molecule/dufs-defaults/verify.yml
 dufs_enable: true
 dufs_host_mounts:
-  - host: /srv/s3/data
+  - host: /srv/molecule-dufs
     path: /srv/data
-    read_only: false
-    group: selfhosted-s3
-# Throwaway hashes of the passwords in extensions/molecule/dufs/verify.yml
+# Read-only
 dufs_users:
-  - name: admin
-    password_hash: $6$moleculedufs01$2eSLned3zAh21KzpbdCcZcX8Cth6ntLIey7lOMPjwQVFVXo90eSLr9NA.bsb9GXq8y2hh4abWOSKowEujNkFZ0
-    read_write: true
-  # Read-only
   - name: guest
     password_hash: $6$moleculedufs02$WEdPA3Dk3FxTR.x7sdnMo6/gnSA7qFwqjbPYUPnL4TPrSIA7k2ePcx8ixmjW1kwV0Aonjr1GT7pm4d05C4W8l/
-  # Read-only, with a rounds=N field (openssl passwd -6 can't set rounds; perl's crypt() can:
-  # perl -e 'print crypt("<password>", q($6$rounds=10000$<salt>$))')
-  - name: rounds
-    password_hash: $6$rounds=10000$moleculedufs03$2vz9zE0hY86/EeuuAwUDdUAEQq6ZYxQyRBo4wGATdj8U.1rlKZvNg9IPaTArJrtoKE..4KfQvJv8M5EyNtT2a0

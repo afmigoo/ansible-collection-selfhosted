@@ -4,4 +4,4 @@ useDefault = true
 
 [[allowlists]]
 description = "Role test vars: throwaway passwords for Molecule VMs that protect nothing"
-paths = ['''^roles/[^/]+/vars/test\.yml$''']
+paths = ['''^roles/[^/]+/vars/test(-full)?\.yml$''']

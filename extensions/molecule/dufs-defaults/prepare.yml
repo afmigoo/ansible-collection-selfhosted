@@ -1,0 +1,32 @@
+---
+- name: Prepare
+  hosts: all
+  gather_facts: false
+  become: true
+  tasks:
+    # What afmigoo.provision.podman installs (the container role installs acl itself)
+    - name: Install podman
+      ansible.builtin.apt:
+        name: [podman, uidmap]
+        update_cache: true
+        cache_valid_time: 3600
+
+    # dufs-full mounts it read-write through this group
+    - name: Create the mount's group
+      ansible.builtin.group:
+        name: molecule-dufs
+
+    # A mountpoint, as container_host_mounts requires by default: everyone may read, the group may write
+    - name: Mount a tmpfs to serve
+      ansible.builtin.shell:
+        cmd: >-
+          mkdir -p /srv/molecule-dufs && { mountpoint -q /srv/molecule-dufs ||
+          mount -t tmpfs molecule-dufs /srv/molecule-dufs; } && chgrp molecule-dufs /srv/molecule-dufs &&
+          chmod 0775 /srv/molecule-dufs
+      changed_when: true
+
+    - name: Put a file there
+      ansible.builtin.copy:
+        content: served by dufs
+        dest: /srv/molecule-dufs/hello.txt
+        mode: "0644"
