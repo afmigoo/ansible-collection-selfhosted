@@ -4,7 +4,8 @@
 # bucket with the s3_mount role. check runs converge in check mode first, then converge, idempotence and its
 # verification entry point. verify.yml also uploads through dufs and reads the file in Garage, lists an object written
 # to Garage, reads a byte range, checks that overwriting, deleting, search and zip are refused by default, that the
-# read-only account can't upload, that dufs runs as the service account, and that the port listens on 127.0.0.1 only.
+# read-only account can't upload, that an account with a rounds=N hash logs in, that dufs runs as the service
+# account, and that the port listens on 127.0.0.1 only.
 provisioner:
   name: ansible
 scenario:

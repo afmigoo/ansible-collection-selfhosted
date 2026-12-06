@@ -89,6 +89,32 @@
         status_code: 206
       register: __dufs_range
 
+    # The rounds account's hash has a rounds=N field ($6$rounds=10000$salt$hash), which dufs must accept too; a wrong
+    # password must still be refused
+    - name: Read the file as the account with a rounds= hash, with its password and a wrong one
+      ansible.builtin.uri:
+        url: "{{ __dufs_url }}/from-dufs.txt"
+        return_content: true
+        url_username: rounds
+        url_password: "{{ __dufs_password }}"
+        force_basic_auth: true
+        status_code: [200, 401]
+      register: __dufs_rounds
+      loop: [molecule-dufs-Rounds-5150, molecule-dufs-Rounds-5151]
+      loop_control:
+        loop_var: __dufs_password
+
+    - name: Check the rounds= hash works
+      ansible.builtin.assert:
+        that:
+          - __dufs_rounds.results[0].status == 200
+          - __dufs_rounds.results[0].content == __dufs_body
+          - __dufs_rounds.results[1].status == 401
+        fail_msg: >-
+          With its password and a wrong one, the rounds account got
+          {{ __dufs_rounds.results | map(attribute='status') | list }}.
+        quiet: true
+
     # With search off, ?q= is ignored and dufs lists the folder itself; with zip off, ?zip is a 404. Overwriting and
     # deleting need dufs_allow_delete, off by default; the guest account is read-only
     - name: Try search, zip, overwrite, delete and a read-only upload

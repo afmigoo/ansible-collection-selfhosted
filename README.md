@@ -230,7 +230,7 @@ directories (Ubuntu 26.04), the role allows `/srv/s3/*` in
         group: selfhosted-s3
     dufs_users:                             # required
       - name: me
-        password_hash: "{{ vault_dufs_me_hash }}"   # openssl passwd -6, "$6$..." only
+        password_hash: "{{ vault_dufs_me_hash }}"   # openssl passwd -6: "$6$..." (SHA-512 crypt) only
         read_write: true                    # default false: read-only
         # paths: ["/"]                      # default, relative to dufs_serve_path
       - name: family
@@ -256,7 +256,8 @@ so dufs runs as the container's root, which is `selfhosted-dufs` on the host;
 The accounts, flags and password hashes go into
 `/var/lib/selfhosted/dufs/config/config.yaml` (0600), never on a command line,
 and a changed file restarts the service. dufs takes only SHA-512 crypt hashes
-(`openssl passwd -6`), and the role refuses anything else. With hashed
+(`$6$salt$hash` from `openssl passwd -6`, or `$6$rounds=N$salt$hash` from
+`mkpasswd -m sha-512 -R N`), and the role refuses anything else. With hashed
 passwords dufs falls back from Digest to Basic auth, so the password crosses
 the wire with every request: serve it over TLS only. Without accounts dufs
 would let everyone read and write, so `dufs_users` is required.
@@ -489,7 +490,8 @@ the role's `verification` entry point on all of them at once, and destroys them.
   mode on the fresh hosts. `verify.yml` uploads a file through dufs and reads
   it in Garage, lists an object written to Garage, reads a byte range, checks
   that overwriting, deleting, search and zip downloads are refused by default
-  and that the read-only account can't upload, that dufs runs as the service
+  and that the read-only account can't upload, that an account whose hash has
+  a `rounds=N` field logs in, that dufs runs as the service
   account with the hashes only in its 0600 `config.yaml`, and that the port
   listens on 127.0.0.1 only.
 - `caddy` builds the image with the Cloudflare DNS module (1 vCPU and 2 GiB

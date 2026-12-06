@@ -24,7 +24,7 @@ dufs_serve_path: /srv/data
 dufs_host_mounts: []
 
 # Accounts, required (with none, dufs would serve everyone read-write). Entries: name, password_hash (SHA-512 crypt,
-# "$6$...", from `openssl passwd -6`; dufs supports no other format), paths (default ["/"], relative to
+# "$6$salt$hash" or "$6$rounds=N$salt$hash", e.g. from `openssl passwd -6`; dufs supports no other format), paths (default ["/"], relative to
 # dufs_serve_path), read_write (default false: read-only)
 dufs_users: []
 

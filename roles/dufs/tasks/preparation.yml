@@ -1,6 +1,8 @@
 ---
 # An auth rule is "name:hash@/path:rw,/other"; dufs splits it at "@/", ":" and ",", and rules at "|". dufs compares
-# against SHA-512 crypt hashes only; a plain password would be taken as one (and Digest auth with it)
+# against SHA-512 crypt hashes only; a plain password would be taken as one (and Digest auth with it). The shape is
+# crypt(3)'s: $6$, an optional rounds=N$ (1000 to 999999999, as glibc writes it), a salt of 1-16 characters, $ and
+# the 86-character hash, all in [./0-9A-Za-z]
 - name: Check the inputs
   ansible.builtin.assert:
     that:
@@ -20,17 +22,19 @@
 - name: Check the accounts
   vars:
     __dufs_account: "{{ dufs_users[__dufs_index] }}"
+    __dufs_hash_pattern: '^\$6\$(rounds=[1-9][0-9]{3,8}\$)?[./0-9A-Za-z]{1,16}\$[./0-9A-Za-z]{86}\Z'
   ansible.builtin.assert:
     that:
       - __dufs_account.name | default('') is match('^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$')
-      - __dufs_account.password_hash | default('') is match('^\$6\$[A-Za-z0-9./$]+$')
+      - __dufs_account.password_hash | default('') is match(__dufs_hash_pattern)
       - __dufs_account.paths | default(['/']) is sequence and __dufs_account.paths | default(['/']) is not string
       - __dufs_account.paths | default(['/']) | length > 0
       - __dufs_account.paths | default(['/']) | reject('match', '^/[^:,|@\\s]*$') | list | length == 0
     fail_msg: >-
       Each dufs_users entry needs a name (letters, digits, ., _ and -), a password_hash in SHA-512 crypt format
-      ("$6$...", e.g. from openssl passwd -6), and paths a non-empty list of absolute paths without :, commas, |, @ or
-      spaces. Got name '{{ __dufs_account.name | default('') }}', paths {{ __dufs_account.paths | default(['/']) }}.
+      ("$6$salt$hash" or "$6$rounds=N$salt$hash", e.g. from openssl passwd -6 or mkpasswd -m sha-512), and paths a
+      non-empty list of absolute paths without :, commas, |, @ or spaces. Got name
+      '{{ __dufs_account.name | default('') }}', paths {{ __dufs_account.paths | default(['/']) }}.
     quiet: true
   loop: "{{ range(dufs_users | length) | list }}"
   loop_control:

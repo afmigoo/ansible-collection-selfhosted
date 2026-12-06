@@ -96,8 +96,9 @@ argument_specs:
             required: true
             no_log: true
             description:
-              - The password as a SHA-512 crypt hash (C($6$...)), e.g. from C(openssl passwd -6) or C(mkpasswd -m
-                sha-512); dufs supports no other format, and the role refuses anything else.
+              - The password as a SHA-512 crypt hash, C($6$salt$hash) or C($6$rounds=N$salt$hash) (salt of 1-16 and hash
+                of 86 characters from C([./0-9A-Za-z]), N from 1000 to 999999999), e.g. from C(openssl passwd -6) or
+                C(mkpasswd -m sha-512 -R 10000); dufs supports no other format, and the role refuses anything else.
               - Hashed passwords make dufs fall back from Digest to Basic auth, so the password crosses the wire with
                 every request; keep dufs behind TLS (e.g. afmigoo.selfhosted.caddy).
           paths:
