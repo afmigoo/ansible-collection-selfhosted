@@ -2,7 +2,8 @@
 # Four containers of one account (container_home shared) on the private network <name>, where they reach each other by
 # container name; only the server publishes a port, on 127.0.0.1. All run as the container's root, which is
 # immich_user on the host, except Postgres, which drops to its own user (a subordinate id). They start in this order,
-# and the server's unit requires the database and Valkey (Requires= and After=), so it stops and restarts with them
+# and the server's unit requires the database and Valkey (Requires= and After=), so it stops and restarts with them.
+# immich_<container>_env is combined over each one's environment
 - name: Run the database
   ansible.builtin.include_role:
     name: afmigoo.selfhosted.container
@@ -18,10 +19,9 @@
     container_network_extra: ["Subnet={{ immich_network_subnet }}"]
     container_volumes: ["{{ immich_postgres_dir }}:/var/lib/postgresql/data"]
     # As in Immich's docker-compose.yml; the password only counts when the database is created
-    container_env:
-      POSTGRES_USER: postgres
-      POSTGRES_DB: immich
-      POSTGRES_INITDB_ARGS: --data-checksums
+    container_env: >-
+      {{ {'POSTGRES_USER': 'postgres', 'POSTGRES_DB': 'immich', 'POSTGRES_INITDB_ARGS': '--data-checksums'}
+         | combine(immich_postgres_env) }}
     container_secret_env:
       POSTGRES_PASSWORD: "{{ immich_db_password }}"
     # Postgres needs more shared memory than podman's default 64m, and time for a clean shutdown
@@ -44,10 +44,13 @@
     container_image: "{{ immich_valkey_image }}"
     container_network: "{{ immich_name }}"
     container_network_extra: ["Subnet={{ immich_network_subnet }}"]
+    container_env: "{{ immich_redis_env }}"
   tags: [immich, immich_containers]
 
 # Reads the previews in thumbs through the server's API, never the originals; models are downloaded into the local
-# cache on first use and unloaded after 5 minutes idle
+# cache on first use and unloaded after 5 minutes idle. Its gunicorn listens on [::] by default, which fails ("Address
+# family not supported") on a kernel without IPv6 (ipv6.disable=1, as afmigoo.provision.harden sets); the network
+# has IPv4 only anyway
 - name: Run machine learning
   ansible.builtin.include_role:
     name: afmigoo.selfhosted.container
@@ -62,14 +65,14 @@
     container_network: "{{ immich_name }}"
     container_network_extra: ["Subnet={{ immich_network_subnet }}"]
     container_volumes: ["{{ immich_ml_cache_dir }}:/cache"]
-    container_env:
-      MACHINE_LEARNING_MODEL_REVISION: v2
+    container_env: "{{ {'MACHINE_LEARNING_MODEL_REVISION': 'v2', 'IMMICH_HOST': '0.0.0.0'} | combine(immich_ml_env) }}"
   when: immich_ml_enable | bool
   tags: [immich, immich_containers]
 
 # The S3 folders are host mounts with group selfhosted-s3 (container_host_mounts): the run fails while one isn't
-# mounted, and the unit waits for it. A changed system config restarts the server; the first start runs the database
-# migrations, so it gets longer than the default 300 s
+# mounted, and the unit waits for it; the mounts' units restart the server with them. immich_external_mounts follow
+# (read-only unless they say otherwise). A changed system config restarts the server; the first start runs the
+# database migrations, so it gets longer than the default 300 s
 - name: Run the server
   ansible.builtin.include_role:
     name: afmigoo.selfhosted.container
@@ -87,14 +90,11 @@
     container_volumes: >-
       {{ [immich_data_dir ~ ':/data', _immich_home ~ '/config:/config:ro', '/etc/localtime:/etc/localtime:ro']
          + _immich_local_volumes }}
-    container_host_mounts: "{{ _immich_host_mounts }}"
-    container_env:
-      DB_HOSTNAME: "{{ immich_name }}-postgres"
-      DB_USERNAME: postgres
-      DB_DATABASE_NAME: immich
-      REDIS_HOSTNAME: "{{ immich_name }}-redis"
-      IMMICH_CONFIG_FILE: /config/immich.json
-      IMMICH_TRUSTED_PROXIES: "{{ immich_trusted_proxies }}"
+    container_host_mounts: "{{ _immich_host_mounts + _immich_external_mounts }}"
+    container_env: >-
+      {{ {'DB_HOSTNAME': immich_name ~ '-postgres', 'DB_USERNAME': 'postgres', 'DB_DATABASE_NAME': 'immich',
+          'REDIS_HOSTNAME': immich_name ~ '-redis', 'IMMICH_CONFIG_FILE': '/config/immich.json',
+          'IMMICH_TRUSTED_PROXIES': immich_trusted_proxies} | combine(immich_server_env) }}
     container_secret_env:
       DB_PASSWORD: "{{ immich_db_password }}"
     container_unit_extra: >-

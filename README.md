@@ -252,6 +252,9 @@ directories (Ubuntu 26.04), the role allows `/srv/s3/*` in
     # immich_checksum_check: false          # true: a monthly checksum run over the originals
     # immich_config:                        # deep-merged over the role's defaults
     #   newVersionCheck: {enabled: false}
+    # immich_external_mounts:               # external libraries, read-only by default (see below)
+    #   - {host: /srv/s3/photo-archive, path: /external/archive, group: selfhosted-s3}
+    # immich_server_env: {TZ: Europe/Berlin}   # also immich_ml_env, immich_postgres_env, immich_redis_env
     s3_mount_enable: true
     s3_mount_buckets:                       # one mount per folder; owner: Immich's account
       - &immich_r2
@@ -300,8 +303,8 @@ the database.
 Each of Immich's folders lives where its `immich_<folder>_location` says and
 is mounted at `/data/<folder>`: `<immich_data_dir>/<folder>` stays inside the
 local data dir, a path under `/srv/s3` must be an `s3_mount` mount (the run
-fails, and the server waits, while it isn't mounted), and any other path is a
-local directory the role creates. rclone 1.60 can't keep empty directories on
+fails, and the server waits, while it isn't mounted; restarting the mount
+restarts the server), and any other path is a local directory the role creates. rclone 1.60 can't keep empty directories on
 S3, so each S3 folder is a mount of its own (a bucket, or a `prefix` of one)
 rather than local folders on top of one bucket. The defaults:
 
@@ -380,6 +383,27 @@ integrity checks off nothing reports damaged originals, which is left to the
 bucket's durability; `immich_checksum_check: true` runs the checksum check on
 the 1st of each month (up to an hour). Every other setting keeps Immich's
 default; see Immich's config file docs for the keys.
+
+Each container's environment is the role's with `immich_server_env`,
+`immich_ml_env`, `immich_postgres_env` or `immich_redis_env` combined over it
+(your keys win); a change restarts that container. Machine learning listens on
+`IMMICH_HOST=0.0.0.0`: Immich's default `[::]` makes it crash-loop ("Address
+family not supported") on a kernel without IPv6, as `afmigoo.provision.harden`
+leaves it, and the private network has only IPv4 anyway.
+
+`immich_external_mounts` adds external libraries: each entry is a host mount
+of the server container as the `container` role's `container_host_mounts`
+takes it (`host`, `path`, `group`, `require_mountpoint`, `unit`), read-only
+unless it sets `read_only: false`. `path` must be outside `/data`, `/config`
+and `/usr/src`, e.g. `/external/archive`. For a bucket, mount it with
+`s3_mount` (`read_only: true` there too) and give the entry
+`group: selfhosted-s3`; the account joins the entries' groups before any
+container starts, and a restart of the mount restarts the server, as for the
+S3 folders. Then add the path (`/external/archive`) as an External Library in
+Immich's administration (External Libraries, import paths). The role keeps
+the scheduled library scan off: each scan lists every folder of the library,
+one LIST request per folder on S3, so scan by hand (Scan on the library) after
+adding files.
 
 Immich needs 6 GB of memory with machine learning (`immich_ml_enable`), 4 GB
 without; turning it off later leaves the machine learning container running
@@ -675,9 +699,11 @@ the role's `verification` entry point on all of them at once, and destroys them.
   even when the unit doesn't restart, `state: absent` (with a stale `owner`),
   that an owner that doesn't exist fails the run before a unit is written, and
   that the verification fails on a mount whose key may not read the bucket.
-- `immich` runs Immich without machine learning (2 vCPU and 3 GiB each: 6 vCPU,
-  9 GiB; `SERIAL=1` on a smaller host). `prepare.yml` runs the `s3_mount`
-  scenario's `prepare.yml` (the Garage server), adds a second bucket, creates
+- `immich` runs Immich with machine learning but smart search, faces and OCR
+  off, so no model is downloaded (2 vCPU and 3 GiB each: 6 vCPU, 9 GiB;
+  `SERIAL=1` on a smaller host), on hosts that `prepare.yml` first reboots with
+  IPv6 off (`ipv6.disable=1`, as `afmigoo.provision.harden` does). `prepare.yml`
+  then runs the `s3_mount` scenario's `prepare.yml` (the Garage server), adds a second bucket, creates
   Immich's account and mounts library, thumbs and encoded-video (prefixes of
   one bucket) and backups (the other bucket) with the recommended rclone
   settings, owned by that account with `umask: "007"`. Before converge it runs converge in check
@@ -685,8 +711,11 @@ the role's `verification` entry point on all of them at once, and destroys them.
   uploads a photo through the API and finds it moved into the library mount
   with its modification time and in Garage, its thumbnails in the thumbs
   mount, a database dump in the backups bucket, that one account runs the
-  containers with the server's unit ordered after the database's, that a
-  changed config restarts only the server, and the port on 127.0.0.1 only.
+  containers with the server's unit ordered after the database's, that
+  machine learning answers the server and never restarted, the environment
+  override, an external library read-only, that a changed config restarts
+  only the server, that restarting the library mount restarts the server,
+  which then reads the original again, and the port on 127.0.0.1 only.
 - `caddy` builds the image with the Cloudflare DNS module (1 vCPU and 2 GiB
   each: 3 vCPU, 6 GiB) and serves three sites (two on explicit ports, one of them 443) with certificates from
   Caddy's internal CA (`local_certs`, since ACME can't reach the VMs) in front

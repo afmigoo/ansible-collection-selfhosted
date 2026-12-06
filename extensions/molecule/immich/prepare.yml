@@ -1,6 +1,49 @@
 ---
-# The s3_mount scenario's Garage server (bucket molecule), plus a bucket for the database dumps; then Immich's account,
-# which owns the files in its mounts, and the mounts themselves
+# IPv6 off in the kernel, as afmigoo.provision.harden turns it off (ipv6.disable=1; the sysctls would leave the address
+# family, and the containers' network namespaces get IPv6 back anyway). The s3_mount scenario's Garage server (bucket
+# molecule), plus a bucket for the database dumps; then Immich's account, which owns the files in its mounts, and the
+# mounts themselves
+- name: IPv6 off
+  hosts: all
+  gather_facts: false
+  become: true
+  tasks:
+    - name: Create the GRUB drop-in directory
+      ansible.builtin.file:
+        path: /etc/default/grub.d
+        state: directory
+        mode: "0755"
+
+    - name: Add ipv6.disable=1 to the kernel command line
+      ansible.builtin.copy:
+        content: |
+          GRUB_CMDLINE_LINUX_DEFAULT="${GRUB_CMDLINE_LINUX_DEFAULT} ipv6.disable=1"
+        dest: /etc/default/grub.d/95-molecule-disable-ipv6.cfg
+        mode: "0644"
+      register: __ipv6_grub
+
+    - name: Update GRUB and reboot
+      when: __ipv6_grub is changed  # noqa: no-handler
+      block:
+        - name: Update GRUB
+          ansible.builtin.command: update-grub
+          changed_when: true
+
+        - name: Reboot
+          ansible.builtin.reboot:
+
+    - name: Look for the kernel's IPv6
+      ansible.builtin.stat:
+        path: /proc/sys/net/ipv6
+      register: __ipv6_proc
+
+    - name: Check IPv6 is off
+      ansible.builtin.assert:
+        that:
+          - not __ipv6_proc.stat.exists
+        fail_msg: The kernel still has IPv6 after rebooting with ipv6.disable=1.
+        quiet: true
+
 - name: Garage
   ansible.builtin.import_playbook: ../s3_mount/prepare.yml
 
@@ -39,8 +82,8 @@
 
     # Library, thumbs and encoded-video under prefixes of the bucket, backups in a bucket of their own, at the role's
     # default locations, owned by Immich's account and closed to other users, with the rclone settings the README
-    # recommends for Immich; immich-unowned, without owner, is for verify.yml to check the role refuses it. The
-    # credentials are those of roles/s3_mount/vars/test.yml
+    # recommends for Immich; immich-unowned, without owner, is for verify.yml to check the role refuses it as a folder,
+    # and an external library in roles/immich/vars/test.yml. The credentials are those of roles/s3_mount/vars/test.yml
     - name: Load the s3_mount test vars for the Garage credentials
       ansible.builtin.include_vars:
         file: "{{ lookup('ansible.builtin.env', 'MOLECULE_PROJECT_DIRECTORY') }}/roles/s3_mount/vars/test.yml"

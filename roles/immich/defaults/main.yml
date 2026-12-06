@@ -58,6 +58,20 @@ immich_profile_location: "{{ immich_data_dir }}/profile"
 # other two integrity checks
 immich_checksum_check: false
 
+# External libraries: more host mounts for the server container, entries as afmigoo.selfhosted.container's
+# container_host_mounts takes them (host, path, group, require_mountpoint, unit) except that read_only defaults to true
+# here whatever that role's default. path must be absolute and outside /data, /config and /usr/src (e.g. /external/
+# photos). Add each path as an External Library in Immich's admin settings; the library scan is off (immich_config),
+# so scan by hand. A bucket under /srv/s3 needs group: selfhosted-s3 (or an s3_mount entry owned by immich_user)
+immich_external_mounts: []
+
+# Environment of each container, combined over the role's own (your keys win), e.g. {TZ: Europe/Berlin} or
+# {IMMICH_LOG_LEVEL: verbose}; restarts that container when changed
+immich_server_env: {}
+immich_ml_env: {}
+immich_postgres_env: {}
+immich_redis_env: {}
+
 # Immich's system config, deep-merged (combine recursive; lists are replaced) over the role's defaults below and
 # rendered to the file IMMICH_CONFIG_FILE points at. That makes the settings read-only in the web UI. Keys as in
 # Immich's config file docs, e.g. {newVersionCheck: {enabled: false}, ffmpeg: {transcode: all}}

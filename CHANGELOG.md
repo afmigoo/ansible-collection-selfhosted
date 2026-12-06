@@ -52,6 +52,14 @@
   each remote (`rclone lsf --max-depth 1`) as the unit's user with its env file, through `systemd-run`, and fails with
   a hint at the key and its bucket scope: a key that may not read the bucket still mounts it, and then every access
   fails with 403. The `s3_mount` scenario checks both.
+- `immich`: machine learning listens on `IMMICH_HOST=0.0.0.0`; Immich's default `[::]` crash-looped it ("Address family
+  not supported") on a kernel without IPv6 (`afmigoo.provision.harden`). `immich_external_mounts` adds external
+  libraries as host mounts of the server (read-only by default; paths outside `/data`, `/config` and `/usr/src`;
+  their groups joined before any container starts); add them as External Libraries in Immich and scan by hand.
+  `immich_server_env`, `immich_ml_env`, `immich_postgres_env` and `immich_redis_env` are combined over each container's
+  environment. The `verification` entry point pings machine learning from the server. The `immich` scenario now runs
+  machine learning (smart search, faces and OCR off) on hosts rebooted with `ipv6.disable=1`, an external library and
+  an environment override, and restarts the library mount, expecting the server to restart and read it again.
 
 ## 0.2.0
 

@@ -1,11 +1,25 @@
 ---
-# Test vars for the Molecule scenario, loaded with vars_from: test; the role itself never loads them. The VMs are too
-# small for machine learning
+# Test vars for the Molecule scenario, loaded with vars_from: test; the role itself never loads them. Machine learning
+# runs, but with smart search, faces and OCR off it never downloads a model, which the VMs have no room for
 immich_enable: true
-immich_ml_enable: false
 # Throwaway
 immich_db_password: moleculeThrowaway0123456789
 # An extra key over the role's defaults, which verify.yml finds in the system config
 immich_config:
   newVersionCheck:
     enabled: false
+  machineLearning:
+    clip:
+      enabled: false
+    facialRecognition:
+      enabled: false
+    ocr:
+      enabled: false
+# prepare.yml mounts immich-unowned (no owner, so others may read it); verify.yml reads a file through it, read-only
+immich_external_mounts:
+  - host: /srv/s3/immich-unowned
+    path: /external/molecule
+    group: selfhosted-s3
+# Immich's default log level, set again; verify.yml finds it next to the role's variables
+immich_server_env:
+  IMMICH_LOG_LEVEL: log

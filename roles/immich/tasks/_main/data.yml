@@ -52,15 +52,20 @@
           mounted there with owner: {{ immich_user }}, created before this role runs (see the README).
         quiet: true
 
-    # Before any container starts: adding the group later (the server's container_host_mounts) restarts the user's
-    # systemd, which would stop the database that was just started, maybe in the middle of creating its cluster
-    - name: Add the service user to the S3 mounts' group
+    # Before any container starts: adding a group later (the server's container_host_mounts) restarts the user's
+    # systemd, which would stop the database that was just started, maybe in the middle of creating its cluster. The
+    # external libraries' groups too
+    - name: Add the service user to the host mounts' groups
+      vars:
+        __immich_groups: >-
+          {{ ((['selfhosted-s3'] if _immich_locations | selectattr('kind', '==', 's3') | list | length > 0 else [])
+              + _immich_external_mounts | map(attribute='group', default='') | select | list) | unique }}
       ansible.builtin.user:
         name: "{{ immich_user }}"
-        groups: [selfhosted-s3]
+        groups: "{{ __immich_groups }}"
         append: true
       register: __immich_s3_group
-      when: _immich_locations | selectattr('kind', '==', 's3') | list | length > 0
+      when: __immich_groups | length > 0
 
     # The user's systemd keeps the groups it started with, and the containers inherit them from it
     - name: Restart the user's systemd to pick up the group

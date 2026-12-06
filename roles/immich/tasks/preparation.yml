@@ -10,6 +10,10 @@
       - immich_db_password is defined and immich_db_password is string and immich_db_password is match('^[A-Za-z0-9]{16,}$')
       - immich_port | int >= 1 and immich_port | int <= 65535
       - immich_config is mapping
+      - >-
+        [immich_server_env, immich_ml_env, immich_postgres_env, immich_redis_env] | reject('mapping') | list
+        | length == 0
+      - immich_external_mounts is sequence and immich_external_mounts is not string
       - immich_network_subnet is match('^[0-9.]+/[0-9]+$')
       - >-
         [immich_data_dir, immich_postgres_dir, immich_ml_cache_dir] | reject('match', '^/[^:,%\\s]*[^/:,%\\s]$')
@@ -18,7 +22,8 @@
       immich_name must be lowercase letters, digits and - (up to 23 characters, starting with a letter; got
       '{{ immich_name }}'), immich_user a user name of up to 32 characters (got '{{ immich_user }}'; the default
       selfhosted-<name> allows a name of up to 21), immich_db_password (required, keep it in vault) at least 16 letters and digits,
-      immich_port a port number, immich_config a dict, immich_network_subnet a CIDR, and immich_data_dir,
+      immich_port a port number, immich_config and immich_<container>_env dicts, immich_external_mounts a list,
+      immich_network_subnet a CIDR, and immich_data_dir,
       immich_postgres_dir and immich_ml_cache_dir absolute paths without a trailing /, :, commas, % or spaces.
     quiet: true
 
@@ -62,3 +67,30 @@
                | map('regex_replace', '^', '/data/'))
          | map('join', ':') | list }}
     _immich_config: "{{ _immich_config_defaults | combine(immich_config, recursive=true) }}"
+
+# The container role checks the paths' characters; the server's own paths and Immich's app dir stay out of reach
+- name: Check immich_external_mounts
+  ansible.builtin.assert:
+    that:
+      - __immich_mount is mapping
+      - __immich_mount.host | default('') is match('^/')
+      - __immich_mount.path | default('') is match('^/[^:,%\\s]*[^/:,%\\s]$')
+      - __immich_mount.path is not search('(^|/)\.\.?(/|$)')
+      - __immich_mount.path is not match('/(data|config|usr/src)(/|$)')
+      - __immich_mount.path is not match('/(etc/localtime|usr|etc|bin|lib|sbin|proc|sys|dev)$')
+      - immich_external_mounts | map(attribute='path') | select('==', __immich_mount.path) | list | length == 1
+    fail_msg: >-
+      Each immich_external_mounts entry needs an absolute host and an absolute path in the container, without . or ..
+      parts, a trailing /, :, commas, % or spaces, used by no other entry, and not /data, /config or /usr/src or under
+      them (the server's folders, config and app) nor a system directory. Got {{ __immich_mount }}.
+    quiet: true
+  loop: "{{ immich_external_mounts }}"
+  loop_control:
+    loop_var: __immich_mount
+    label: "{{ __immich_mount.path | default('') }}"
+
+- name: Set the external libraries' mounts
+  ansible.builtin.set_fact:
+    _immich_external_mounts: >-
+      {% set mounts = [] %}{% for mount in immich_external_mounts %}{% set _ = mounts.append({'read_only': true}
+      | combine(mount)) %}{% endfor %}{{ mounts }}

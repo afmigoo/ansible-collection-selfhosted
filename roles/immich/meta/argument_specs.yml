@@ -147,6 +147,64 @@ argument_specs:
             /var/lib/selfhosted/<name>/config/immich.json; a change restarts the server. Keys as in Immich's config
             file docs, e.g. C({ffmpeg: {transcode: all}, newVersionCheck: {enabled: false}})."
           - Immich ignores unknown keys with a warning and refuses to start on invalid values.
+      immich_external_mounts:
+        type: list
+        elements: dict
+        default: []
+        description:
+          - External libraries, mounted into the server container as afmigoo.selfhosted.container's
+            container_host_mounts (rslave, the run fails and the server waits while one isn't mounted unless
+            require_mountpoint is false, and a mount's systemd unit restarts the server with it). Add each path as an
+            External Library in Immich's administration. The library scan stays off by default (immich_config), since
+            each scan lists every folder (a LIST request each on S3), so scan by hand.
+          - The service user joins the entries' groups before any container starts.
+        options:
+          host:
+            type: str
+            required: true
+            description: Absolute host path, e.g. an s3_mount mount /srv/s3/<name> (then group selfhosted-s3).
+          path:
+            type: str
+            required: true
+            description: Absolute path in the server container, not /data, /config or /usr/src or under them.
+          read_only:
+            type: bool
+            default: true
+            description: Mount it read-only; true here whatever the container role's default.
+          group:
+            type: str
+            description: An existing host group that may read the mount, e.g. selfhosted-s3.
+          require_mountpoint:
+            type: bool
+            default: true
+            description: As in the container role; false for a plain local directory.
+          unit:
+            type: str
+            description:
+              - The system unit that provides the mount, as in the container role; selfhosted-s3-<name>.service by
+                default for /srv/s3/<name>. "" for none.
+      immich_server_env:
+        type: dict
+        default: {}
+        description:
+          - Environment of the server container, combined over the role's (DB_*, REDIS_HOSTNAME, IMMICH_CONFIG_FILE,
+            IMMICH_TRUSTED_PROXIES); your keys win. A change restarts the container.
+      immich_ml_env:
+        type: dict
+        default: {}
+        description:
+          - Environment of the machine learning container, combined over the role's (MACHINE_LEARNING_MODEL_REVISION,
+            IMMICH_HOST 0.0.0.0, so it also starts on a kernel without IPv6); your keys win.
+      immich_postgres_env:
+        type: dict
+        default: {}
+        description:
+          - Environment of the Postgres container, combined over the role's (POSTGRES_USER, POSTGRES_DB,
+            POSTGRES_INITDB_ARGS); your keys win. The POSTGRES_* ones count only when the database is created.
+      immich_redis_env:
+        type: dict
+        default: {}
+        description: Environment of the Valkey container (<name>-redis), which has none of the role's.
   user:
     short_description: Create Immich's service user
     description:
@@ -167,7 +225,8 @@ argument_specs:
     short_description: Verify Immich
     description:
       - Checks that the services are active and their containers running (machine learning only with
-        immich_ml_enable), and that the server answers /api/server/ping on 127.0.0.1:immich_port.
+        immich_ml_enable), that the server answers /api/server/ping on 127.0.0.1:immich_port, and that machine
+        learning answers its /ping from the server container.
     author: afmigoo
     options:
       immich_name:
