@@ -1,0 +1,143 @@
+---
+# Immich on a fresh host, behind Caddy, sharing one S3 bucket's photos read-only while keeping its own data on a
+# second, disposable bucket -- the README's "Sharing a bucket with Immich" recipe (see also
+# ~/wt-selfhosted-dufs/playbooks/dufs_from_scratch.yml, which would serve the same main-bucket mount read-write
+# through dufs; that playbook is on another branch and not imported here). First, as in
+# afmigoo.provision.basic_hardening: afmigoo.provision.base (apt cache and packages) and afmigoo.provision.harden
+# (DNS, IPv6 off, devsec OS and SSH hardening, ufw with only ssh and Caddy's ports open; the first run reboots).
+# Then podman with afmigoo.provision.podman, Caddy, then Immich (which creates its own service account, mounts its
+# S3 buckets -- the shared main bucket and its own disposable one -- and runs).
+#
+# Purpose: a reference for which afmigoo.provision variables the selfhosted roles need (commented in the first
+# play below) and for the shape of the recipe's own variables (commented in the Caddy and Immich imports). Fill in
+# real hosts, domains and bucket credentials before using it; every secret here is a placeholder or a vault
+# reference, never a real value.
+# ansible-playbook afmigoo.selfhosted.immich_from_scratch
+# Hardening is on by default; pass -e harden_enable=false to skip it (Caddy then needs the sysctl below set some
+# other way)
+- name: Base setup, hardening and podman for Immich behind Caddy
+  hosts: "{{ selfhosted_hosts | default('all') }}"
+  gather_facts: false
+  become: true
+  vars:
+    base_enable: true
+    harden_enable: true
+    # Rootless podman (caddy, and Immich's four containers: server, machine learning, postgres, valkey) needs
+    # unprivileged user namespaces, which os_hardening turns off
+    harden_os_allow_userns: true
+    # Rootless Caddy on the host network binds 80 itself; the caddy role fails while this is above its lowest port
+    harden_os_sysctl_overwrite:
+      net.ipv4.ip_unprivileged_port_start: 80
+    # The caddy role fails while ufw is active without these (HTTP for ACME and redirects, HTTPS). Immich itself
+    # needs no rule: immich_port is published on 127.0.0.1 only, for Caddy to reach on the same host. HTTP/3 would
+    # also want the HTTPS port over UDP, which the role doesn't check
+    harden_ufw_allowed_ports:
+      - {port: 80, comment: Caddy HTTP}
+      - {port: "{{ caddy_https_port | default(443) }}", comment: Caddy HTTPS}
+    # podman >= 4.4 for Quadlet. No podman_rootless_users: the container role gives each service account its own
+    # subuid/subgid range and lingering
+    podman_enable: true
+  roles:
+    - role: afmigoo.provision.base
+    - role: afmigoo.provision.harden
+    - role: afmigoo.provision.podman
+
+- name: Caddy
+  ansible.builtin.import_playbook: afmigoo.selfhosted.caddy
+  vars:
+    caddy_acme_email: admin@example.com     # required; real ACME account email
+    caddy_sites:
+      - address: photos.example.com
+        upstream: "127.0.0.1:{{ immich_port | default(2283) }}"
+        extra:
+          # Upload-blocking backstop, verified against Immich v3.4.2's own OpenAPI spec (every POST/PUT that can
+          # store a new or replaced original): the main upload and the profile picture, which a storage quota does
+          # NOT gate in this version (see immich_config below and the handoff report). This is the backstop layer
+          # only -- the primary layer is a storage quota of 0 set per user in Immich's admin UI (Users, edit; or
+          # PUT /api/admin/users/<id> {"quotaSizeInBytes": 0}; new users default to unlimited, so repeat it for
+          # each one), which rejects POST /api/assets with 400 before the file ever reaches disk. Reads, thumbnails,
+          # search, albums and login are unaffected by either layer.
+          - |-
+            @upload {
+                method POST PUT
+                path /api/assets /api/assets/*/original /api/users/profile-image
+            }
+          - respond @upload 403
+
+# Creates Immich's service account first (its own mounts' owner must exist before s3_mount runs), then mounts the
+# S3 buckets below, then runs Immich itself -- in that order, unlike the dufs_from_scratch/caddy/s3_mount sequence
+# in dufs_from_scratch.yml. A standalone "S3 mounts" play (as dufs_from_scratch.yml has) can't come first here: the
+# disposable bucket's entries below set owner: selfhosted-immich, and s3_mount fails when that account doesn't
+# exist yet. The main bucket has no such owner, so it would be safe either way; it is mounted here too, since
+# playbooks/immich.yml mounts every entry of s3_mount_buckets in one pass.
+- name: Immich
+  ansible.builtin.import_playbook: afmigoo.selfhosted.immich
+  vars:
+    immich_db_password: "{{ vault_immich_db_password }}"   # vault; >=16 letters/digits, Immich allows no other characters
+    s3_mount_buckets:
+      - name: main                          # /srv/s3/main; the one mount shared with dufs (see dufs_from_scratch.yml)
+        bucket: main                        # no prefix: the whole bucket
+        provider: Cloudflare
+        endpoint: "https://<account id>.r2.cloudflarestorage.com"
+        access_key_id: "{{ vault_r2_access_key_id }}"
+        secret_access_key: "{{ vault_r2_secret_access_key }}"
+        cache_max_size: 5G
+        # owner and umask stay the role defaults (selfhosted-s3, "002"): dufs would serve this mount read-write;
+        # Immich only ever gets it read-only, below, as immich_external_mounts
+      # The disposable Immich bucket: losing it loses only Immich's database dumps (albums, faces, favourites),
+      # never the photos, which Immich can index again from the main bucket. One prefix mount per folder, at each
+      # immich_<folder>_location default, owned by Immich's own account (selfhosted-immich, created by
+      # playbooks/immich.yml before this role) so it can set mtimes on its files; umask "007" keeps them private
+      - name: immich-library
+        bucket: immich
+        prefix: library                     # immich_library_location: /srv/s3/immich-library
+        provider: Cloudflare
+        endpoint: "https://<account id>.r2.cloudflarestorage.com"
+        access_key_id: "{{ vault_r2_access_key_id }}"
+        secret_access_key: "{{ vault_r2_secret_access_key }}"
+        owner: selfhosted-immich
+        umask: "007"
+        cache_max_size: 1G
+        rclone_args: {dir_cache_time: 168h, vfs_fast_fingerprint: true, s3_chunk_size: 64M}
+      - name: immich-thumbs
+        bucket: immich
+        prefix: thumbs                      # immich_thumbs_location
+        provider: Cloudflare
+        endpoint: "https://<account id>.r2.cloudflarestorage.com"
+        access_key_id: "{{ vault_r2_access_key_id }}"
+        secret_access_key: "{{ vault_r2_secret_access_key }}"
+        owner: selfhosted-immich
+        umask: "007"
+        cache_max_size: 1500M
+        rclone_args: {dir_cache_time: 168h, vfs_fast_fingerprint: true, s3_chunk_size: 64M}
+      - name: immich-encoded-video
+        bucket: immich
+        prefix: encoded-video               # immich_encoded_video_location
+        provider: Cloudflare
+        endpoint: "https://<account id>.r2.cloudflarestorage.com"
+        access_key_id: "{{ vault_r2_access_key_id }}"
+        secret_access_key: "{{ vault_r2_secret_access_key }}"
+        owner: selfhosted-immich
+        umask: "007"
+        cache_max_size: 256M
+        rclone_args: {dir_cache_time: 168h, vfs_fast_fingerprint: true, s3_chunk_size: 64M}
+      - name: immich-backups
+        bucket: immich
+        prefix: backups                     # immich_backups_location
+        provider: Cloudflare
+        endpoint: "https://<account id>.r2.cloudflarestorage.com"
+        access_key_id: "{{ vault_r2_access_key_id }}"
+        secret_access_key: "{{ vault_r2_secret_access_key }}"
+        owner: selfhosted-immich
+        umask: "007"
+        cache_max_size: 256M
+        rclone_args: {dir_cache_time: 168h, vfs_fast_fingerprint: true, s3_chunk_size: 64M}
+    immich_external_mounts:                 # read-only by default (the role forces it true regardless)
+      - {host: /srv/s3/main, path: /external/main, group: selfhosted-s3}
+    immich_config:
+      library:
+        watch: {enabled: true}              # index what's written into /external/main (e.g. by dufs) within seconds
+        scan: {enabled: true, cronExpression: "0 3 * * *"}   # nightly: catches S3-side changes watch never sees
+
+# After this runs: in Immich's administration, add /external/main as one External Library (exclusion patterns for
+# any non-photo folders, e.g. **/Music/**), and set every user's storage quota to 0 (see the Caddy comment above).
