@@ -1,0 +1,19 @@
+---
+- name: Verify
+  hosts: all
+  gather_facts: false
+  become: true
+  tasks:
+    - name: Check the service is active and its container running
+      ansible.builtin.import_role:
+        name: afmigoo.selfhosted.container
+        tasks_from: verification
+        vars_from: test-full
+
+    # Through the published port on 127.0.0.1, from the host mount the container reads through the kept group
+    - name: Request the file in the host mount
+      ansible.builtin.uri:
+        url: http://127.0.0.1:8080/hello.txt
+        return_content: true
+      register: __container_hello
+      failed_when: __container_hello.content != 'shared'

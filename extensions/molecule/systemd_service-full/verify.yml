@@ -1,0 +1,24 @@
+---
+- name: Verify
+  hosts: all
+  gather_facts: false
+  become: true
+  vars:
+    # The plain variable and the secret, both literally
+    __demo_expected: hello|it's molecule "throwaway" \ `x` $HOME %h
+  tasks:
+    - name: Check the service is enabled and active as its user, and its secrets root-only
+      ansible.builtin.import_role:
+        name: afmigoo.selfhosted.systemd_service
+        tasks_from: verification
+        vars_from: test-full
+
+    - name: Read what the service wrote
+      ansible.builtin.slurp:
+        src: /var/lib/molecule-demo/env.txt
+      register: __demo_env
+      failed_when: __demo_env.content | b64decode != __demo_expected
+      # The service writes it right after it starts
+      until: __demo_env is not failed
+      retries: 5
+      delay: 2

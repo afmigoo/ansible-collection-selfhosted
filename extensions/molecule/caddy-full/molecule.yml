@@ -1,0 +1,36 @@
+---
+# The caddy role with every option (roles/caddy/vars/test-full.yml), on the caddy scenario's prepare.yml. check runs
+# converge in check mode on the fresh hosts first.
+# Compiling Caddy with the DNS module needs about 1 GiB, more than the shared Debian platform has: 1 vCPU and 2 GiB
+# per VM. Same boxes as ../config.yml.
+platforms:
+  - name: molecule-debian-13
+    box: debian/trixie64
+    cpus: 1
+    memory: 2048
+  - name: molecule-ubuntu-2404
+    box: cloud-image/ubuntu-24.04-amd64
+    box_url: file://${MOLECULE_SCENARIO_DIRECTORY}/../boxes/ubuntu-24.04.json
+    cpus: 1
+    memory: 2048
+  - name: molecule-ubuntu-2604
+    box: cloud-image/ubuntu-26.04-amd64
+    box_url: file://${MOLECULE_SCENARIO_DIRECTORY}/../boxes/ubuntu-26.04.json
+    cpus: 1
+    memory: 2048
+provisioner:
+  name: ansible
+  playbooks:
+    prepare: ../caddy/prepare.yml
+scenario:
+  test_sequence:
+    - dependency
+    - destroy
+    - syntax
+    - create
+    - prepare
+    - check
+    - converge
+    - idempotence
+    - verify
+    - destroy

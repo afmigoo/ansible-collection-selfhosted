@@ -1,0 +1,6 @@
+---
+# The container role with every option (roles/container/vars/test-full.yml), on the container scenario's prepare.yml.
+provisioner:
+  name: ansible
+  playbooks:
+    prepare: ../container/prepare.yml

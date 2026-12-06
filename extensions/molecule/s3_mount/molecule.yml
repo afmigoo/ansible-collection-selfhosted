@@ -1,9 +1,6 @@
 ---
-# Tests the s3_mount role alone: converge and verify run it with roles/s3_mount/vars/test.yml (vars_from: test), two
-# mounts of a bucket on a Garage server that prepare.yml runs in rootful podman on each VM. check runs converge in
-# check mode on the fresh hosts first, then converge, idempotence and its verification entry point. verify.yml also
-# moves files both ways between Garage and the mount, checks permissions, the read-only mount, the directory under a
-# stopped mount, and state absent.
+# The s3_mount role with only what it needs (roles/s3_mount/vars/test.yml): one mount of a bucket on a Garage server
+# that prepare.yml runs in rootful podman on each VM. check runs converge in check mode on the fresh hosts first.
 provisioner:
   name: ansible
 scenario:

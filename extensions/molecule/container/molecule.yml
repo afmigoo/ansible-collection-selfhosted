@@ -1,7 +1,5 @@
 ---
-# Tests the container role alone: converge and verify run it with roles/container/vars/test.yml (vars_from: test),
-# a pulled busybox httpd, then idempotence and its verification entry point.
-# prepare.yml installs podman, which the role expects, and mounts the tmpfs for container_host_mounts; verify.yml
-# also checks the host mount's wiring and the foreign-account guard.
+# The container role with only what it needs (roles/container/vars/test.yml): a pulled busybox httpd.
+# prepare.yml installs podman and mounts a tmpfs that container-full uses as a host mount.
 provisioner:
   name: ansible

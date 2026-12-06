@@ -1,13 +1,6 @@
 ---
-# Test vars for the Molecule scenario, loaded with vars_from: test; the role itself never loads them
+# Vars of the systemd_service Molecule scenario (vars_from: test); the role itself never loads them
 systemd_service_enable: true
 systemd_service_name: demo
-systemd_service_unit:
-  - After=network.target
-# Writes the secret and a plain variable to the user's home, where verify.yml reads them back
 systemd_service_service:
-  - Environment=DEMO_GREETING=hello
-  - ExecStart=/bin/sh -c 'printf "%%s|%%s" "$$DEMO_GREETING" "$$DEMO_SECRET" > /var/lib/selfhosted/demo/env.txt; exec sleep infinity'
-# ' " \ ` and $ must reach the service literally
-systemd_service_secret_env:
-  DEMO_SECRET: it's molecule "throwaway" \ `x` $HOME %h
+  - ExecStart=/bin/sleep infinity

@@ -1,0 +1,24 @@
+---
+# Vars of the caddy-full Molecule scenario (vars_from: test-full): every option at once, on the caddy scenario's
+# prepare.yml
+caddy_enable: true
+caddy_acme_email: molecule@example.com
+# Not 443, so the redirects must carry it
+caddy_https_port: 8443
+caddy_global_extra: [skip_install_trust]
+# Builds the image with the Cloudflare module and a made-up token in the format the module accepts. tls internal
+# keeps the sites on Caddy's internal CA, so nothing asks Cloudflare (local_certs can't go next to the resolvers)
+caddy_acme_dns:
+  module: github.com/caddy-dns/cloudflare
+  provider: cloudflare {env.CLOUDFLARE_API_TOKEN}
+caddy_acme_dns_resolvers: [1.1.1.1]
+caddy_secret_env:
+  CLOUDFLARE_API_TOKEN: molecule0molecule0molecule0molecule00000
+caddy_sites:
+  - address: molecule.test
+    upstream: 127.0.0.1:8081
+    extra: [tls internal]
+  # An explicit port
+  - address: other.test:9443
+    upstream: 127.0.0.1:8081
+    extra: [tls internal, header X-Site other]

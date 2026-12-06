@@ -385,54 +385,25 @@ make build      # collection tarball
 
 ### Molecule tests
 
-`extensions/molecule/` has one scenario per role (`container`, `systemd_service`, `s3_mount`, `caddy`,
-`minecraft`), plus
-`minecraft-fabric` for the Fabric backend. Each runs its role alone with the
-role's test vars: `roles/<role>/vars/test.yml` (`import_role` with
-`vars_from: test`), or `test-<scenario>.yml` for a scenario of its own (the role
-never loads these files itself). A scenario's `prepare.yml` installs podman,
-which the roles expect. Each boots its VMs with vagrant-libvirt (Debian 13,
-Ubuntu 24.04 and 26.04 unless noted), runs prepare, converge, idempotence, then
-the role's `verification` entry point on all of them at once, and destroys them.
+`extensions/molecule/` has two scenarios per role (`container`, `systemd_service`, `s3_mount`, `caddy`,
+`minecraft`): `<role>` runs it with only the variables it requires, from `roles/<role>/vars/test.yml`
+(`import_role` with `vars_from: test`), and `<role>-full` with every feature at once, from
+`roles/<role>/vars/test-full.yml` (the role never loads these files itself). Each boots its VMs with
+vagrant-libvirt (Debian 13, Ubuntu 24.04 and 26.04 unless noted), runs prepare, converge, idempotence and verify
+on all of them at once, and destroys them. `caddy`, `s3_mount` and `systemd_service` also run converge in check
+mode on the fresh hosts first.
 
-- `container` runs a pulled busybox httpd (1 vCPU each, 1 GiB for Debian, 2 GiB
-  for Ubuntu: 3 vCPU, 5 GiB). It also checks the foreign-account guard: `prepare.yml`
-  creates a plain user whose name collides with a default `container_user`, and
-  `verify.yml` asserts the role refuses to touch it. For `container_host_mounts`,
-  `prepare.yml` mounts a tmpfs only one group may read, and `verify.yml` checks
-  the container reads it through that group, can't write to it, sees a mount made
-  under it later (rslave), doesn't start while it's unmounted and starts by
-  itself once it's back, and that the run fails on a host path that isn't mounted.
-- `systemd_service` runs a shell loop as a system unit (shared platforms, as
-  `container`). Before converge it runs converge in check mode on the fresh
-  hosts. `verify.yml` also checks that the service gets its secrets literally,
-  restarts when they change, the env file goes when they're empty, the
-  foreign-account guard, and `state: absent`.
-- `s3_mount` mounts two paths of a bucket (one read-only, under a prefix) from
-  a Garage server (`dxflrs/garage:v2.1.0`) that `prepare.yml` runs in rootful
-  podman on each VM, with the bucket and key from the role's test vars
-  (shared platforms). Before converge it runs converge in check mode on the
-  fresh hosts. `verify.yml` moves files both ways between Garage and the mount,
-  checks that the mount group may write and others only read, that the
-  read-only mount refuses even root, that nobody else can write to the
-  directory under a stopped mount, and `state: absent`.
-- `caddy` builds the image with the Cloudflare DNS module (1 vCPU and 2 GiB
-  each: 3 vCPU, 6 GiB) and serves three sites (two on explicit ports, one of them 443) with certificates from
-  Caddy's internal CA (`local_certs`, since ACME can't reach the VMs) in front
-  of a busybox httpd that `prepare.yml` runs on 127.0.0.1; `prepare.yml` also
-  lowers `net.ipv4.ip_unprivileged_port_start` to 80 and installs ufw, inactive
-  (shared platforms). Before converge it runs converge in check mode on the
-  fresh hosts. `verify.yml` checks the redirects on 80 keep the HTTPS port (8443)
-  and leave out 443, every site over HTTPS,
-  that a changed Caddyfile is reloaded without a restart and an invalid one
-  never installed, that `caddy validate` and the running Caddy get the DNS
-  provider's token, and that the role refuses the host while the sysctl is too
-  high or an active ufw blocks its ports, and accepts list and range rules.
-- `minecraft` builds the server image and starts it with a 1 GiB heap
-  (2 vCPU and 3 GiB each: 6 vCPU, 9 GiB) with the Paper backend. Its first
-  start downloads and patches the server, so the run takes a while.
-- `minecraft-fabric` does the same with the Fabric backend and two mods
-  (`vars/test-fabric.yml`), on Debian 13 only (2 vCPU, 3 GiB).
+Keep the tests small. `prepare.yml` only provides what the role needs on a fresh host (podman, the Garage S3
+server for `s3_mount`, a backend and the lowered `net.ipv4.ip_unprivileged_port_start` for `caddy`), and a
+`-full` scenario reuses its `<role>` scenario's `prepare.yml`. `verify.yml` is a read-only smoke test from the
+outside: the role's `verification` entry point (unit active, container running, bucket mounted, port open), plus
+an HTTP request or a file the role writes where that's quick. It never restarts, reconfigures or re-runs the role.
+
+- `caddy-full` compiles Caddy with the Cloudflare DNS module, so it needs 1 vCPU and 2 GiB per VM (6 GiB);
+  the other scenarios get 1 vCPU each, 1 GiB for Debian and 2 GiB for Ubuntu (5 GiB).
+- `minecraft` builds the Paper server image and starts it with a 1 GiB heap (2 vCPU and 3 GiB each: 6 vCPU,
+  9 GiB). Its first start downloads and patches the server, so the run takes a while. `minecraft-full` uses the
+  Fabric backend with two mods, on Debian 13 only.
 - `playbook-minecraft_from_scratch` tests the `minecraft_from_scratch` playbook with the roles
   it pulls in from `afmigoo.provision`: no `prepare.yml`, so the playbook sets up
   and hardens bare hosts and installs podman, then the verify playbooks of both collections check
@@ -452,7 +423,7 @@ On a host that can't fit a scenario's VMs at once (`minecraft` needs 9 GiB),
 add `SERIAL=1`: each platform runs the whole sequence on its own, so the run
 needs one VM's memory but takes about three times as long. Don't pass
 `--workers` above 1 on a small host. The passwords and keys in
-`roles/*/vars/test.yml` are throwaways, allowlisted for gitleaks in
+`roles/*/vars/test*.yml` are throwaways, allowlisted for gitleaks in
 `.gitleaks.toml`.
 
 Role conventions (variable prefixes, layout, check mode, tags, handlers) follow

@@ -1,6 +1,6 @@
 ---
 # An S3 server for the role to mount: Garage in rootful podman on the host network, with the bucket and key from
-# roles/s3_mount/vars/test.yml (first entry)
+# roles/s3_mount/vars/test.yml (s3_mount-full uses the same ones)
 - name: Prepare
   hosts: all
   gather_facts: false
@@ -38,7 +38,8 @@
           rpc_secret = "0000000000000000000000000000000000000000000000000000000000000001"
 
           [s3_api]
-          s3_region = "{{ s3_mount_buckets[0].region }}"
+          # The role's default region
+          s3_region = "us-east-1"
           api_bind_addr = "127.0.0.1:3900"
         dest: /etc/garage.toml
         mode: "0600"

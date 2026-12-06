@@ -1,0 +1,25 @@
+---
+- name: Verify
+  hosts: all
+  gather_facts: false
+  become: true
+  tasks:
+    - name: Check the service is active, listens on 80 and 8443, and has the DNS module
+      ansible.builtin.import_role:
+        name: afmigoo.selfhosted.caddy
+        tasks_from: verification
+        vars_from: test-full
+
+    # The first certificates may still be on their way from the internal CA
+    - name: Request both sites over HTTPS
+      ansible.builtin.uri:
+        url: "{{ __caddy_url }}"
+        ca_path: /var/lib/selfhosted/caddy/data/caddy/pki/authorities/local/root.crt
+        return_content: true
+      register: __caddy_https
+      until: __caddy_https.content | default('') | trim == 'backend-ok'
+      retries: 10
+      delay: 3
+      loop: [https://molecule.test:8443/, https://other.test:9443/]
+      loop_control:
+        loop_var: __caddy_url

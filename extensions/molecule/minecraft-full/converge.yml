@@ -4,7 +4,7 @@
   gather_facts: false
   become: true
   tasks:
-    - name: Run the minecraft role with its Fabric test vars
+    - name: Run the minecraft role with every option
       ansible.builtin.import_role:
         name: afmigoo.selfhosted.minecraft
-        vars_from: test-fabric
+        vars_from: test-full

@@ -1,0 +1,17 @@
+---
+- name: Verify
+  hosts: all
+  gather_facts: false
+  become: true
+  tasks:
+    - name: Check the present entries' units are active and mounted
+      ansible.builtin.import_role:
+        name: afmigoo.selfhosted.s3_mount
+        tasks_from: verification
+        vars_from: test-full
+
+    - name: Read the read-only mount's options
+      ansible.builtin.command: findmnt --noheadings --output OPTIONS /srv/s3/data-ro
+      register: __s3_ro_options
+      changed_when: false
+      failed_when: "'ro' not in __s3_ro_options.stdout.split(',')"

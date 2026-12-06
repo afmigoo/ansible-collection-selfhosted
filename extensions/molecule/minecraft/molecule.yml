@@ -1,10 +1,8 @@
 ---
-# Tests the minecraft role alone: converge and verify run it with roles/minecraft/vars/test.yml (vars_from: test),
-# which builds the Paper server image on each VM, then idempotence and its verification entry point. The Fabric
-# backend has its own scenario, minecraft-fabric.
-# prepare.yml installs podman, which the role expects.
+# The minecraft role with only what it needs (roles/minecraft/vars/test.yml): the Paper server image built on each VM.
+# prepare.yml installs podman.
 # The server with a 1 GiB heap and the image build need more than the shared platforms get: 2 vCPU and 3 GiB per VM,
-# so the host needs 6 vCPU and 9 GiB free for the three VMs. Same boxes as ../config.yml.
+# so the host needs 6 vCPU and 9 GiB free for the three VMs (or SERIAL=1). Same boxes as ../config.yml.
 platforms:
   - name: molecule-debian-13
     box: debian/trixie64

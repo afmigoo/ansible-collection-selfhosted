@@ -4,27 +4,29 @@
   gather_facts: false
   become: true
   tasks:
-    # What afmigoo.provision.podman installs: podman and uidmap for rootless podman (the container role installs
-    # acl itself)
+    # What afmigoo.provision.podman installs (the role installs acl itself)
     - name: Install podman
       ansible.builtin.apt:
         name: [podman, uidmap]
-        state: present
         update_cache: true
         cache_valid_time: 3600
 
-    # A plain account that happens to collide with container_name "guardtest"'s default container_user, to check
-    # that the role's foreign-account guard refuses to touch it (verify.yml)
-    - name: Create a foreign account colliding with a default container_user
-      ansible.builtin.user:
-        name: selfhosted-guardtest
-        home: /home/selfhosted-guardtest
-        create_home: true
-
-    # The "mountpoint" for container_host_mounts in roles/container/vars/test.yml: a tmpfs only its group can read
+    # container-full's host mount: a tmpfs only group molecule-share may read
     - name: Create the shared group
       ansible.builtin.group:
         name: molecule-share
 
-    - name: Mount it
-      ansible.builtin.include_tasks: tasks/share.yml
+    - name: Mount a tmpfs only the shared group may read
+      ansible.builtin.shell:
+        cmd: >-
+          mkdir -p /srv/molecule-share && { mountpoint -q /srv/molecule-share ||
+          mount -t tmpfs molecule-share /srv/molecule-share; } && chgrp molecule-share /srv/molecule-share &&
+          chmod 0750 /srv/molecule-share
+      changed_when: true
+
+    - name: Put a file there that only the shared group can read
+      ansible.builtin.copy:
+        content: shared
+        dest: /srv/molecule-share/hello.txt
+        group: molecule-share
+        mode: "0640"

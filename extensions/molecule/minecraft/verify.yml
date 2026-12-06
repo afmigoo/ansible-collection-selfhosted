@@ -4,7 +4,7 @@
   gather_facts: false
   become: true
   tasks:
-    - name: Verify the minecraft role with its test vars
+    - name: Check the service is active and the server listens
       ansible.builtin.import_role:
         name: afmigoo.selfhosted.minecraft
         tasks_from: verification

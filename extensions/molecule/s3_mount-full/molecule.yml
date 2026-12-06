@@ -1,0 +1,19 @@
+---
+# The s3_mount role with every entry key (roles/s3_mount/vars/test-full.yml), on the s3_mount scenario's Garage
+# server. check runs converge in check mode on the fresh hosts first.
+provisioner:
+  name: ansible
+  playbooks:
+    prepare: ../s3_mount/prepare.yml
+scenario:
+  test_sequence:
+    - dependency
+    - destroy
+    - syntax
+    - create
+    - prepare
+    - check
+    - converge
+    - idempotence
+    - verify
+    - destroy

@@ -1,0 +1,16 @@
+---
+# Vars of the systemd_service-full Molecule scenario (vars_from: test-full): every option at once. The service writes
+# its plain and secret environment to its home, where verify.yml reads them back
+systemd_service_enable: true
+systemd_service_name: demo
+systemd_service_state: present
+systemd_service_user: molecule-demo
+systemd_service_home: /var/lib/molecule-demo
+systemd_service_unit:
+  - After=network.target
+systemd_service_service:
+  - Environment=DEMO_GREETING=hello
+  - ExecStart=/bin/sh -c 'printf "%%s|%%s" "$$DEMO_GREETING" "$$DEMO_SECRET" > /var/lib/molecule-demo/env.txt; exec sleep infinity'
+# ' " \ ` and $ must reach the service literally
+systemd_service_secret_env:
+  DEMO_SECRET: it's molecule "throwaway" \ `x` $HOME %h

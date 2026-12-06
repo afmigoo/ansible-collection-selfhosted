@@ -4,16 +4,14 @@
   gather_facts: false
   become: true
   tasks:
-    # What afmigoo.provision.podman installs: podman and uidmap for rootless podman (the container role installs
-    # acl itself). ufw stays inactive until verify.yml turns it on to check the role's firewall check
-    - name: Install podman and ufw
+    # What afmigoo.provision.podman installs (the container role installs acl itself)
+    - name: Install podman
       ansible.builtin.apt:
-        name: [podman, uidmap, ufw]
-        state: present
+        name: [podman, uidmap]
         update_cache: true
         cache_valid_time: 3600
 
-    # What afmigoo.provision.harden does with harden_os_sysctl_overwrite; 80 is the lowest port Caddy binds
+    # What afmigoo.provision.harden does with harden_os_sysctl_overwrite; the role checks it but never sets it
     - name: Let unprivileged users bind ports from 80 at boot
       ansible.builtin.copy:
         content: "net.ipv4.ip_unprivileged_port_start = 80\n"
@@ -27,32 +25,11 @@
     - name: Point the sites' names at the host
       ansible.builtin.lineinfile:
         path: /etc/hosts
-        line: 127.0.0.1 molecule.test other.test plain.test
+        line: 127.0.0.1 molecule.test other.test
 
-    - name: Create the backend's document root
-      ansible.builtin.file:
-        path: /srv/molecule-www
-        state: directory
-        mode: "0755"
-
-    - name: Write the backend's page
-      ansible.builtin.copy:
-        content: backend-ok
-        dest: /srv/molecule-www/index.html
-        mode: "0644"
-
-    - name: Run the backend on 127.0.0.1:8081
+    - name: Run a backend on 127.0.0.1:8081
       containers.podman.podman_container:
         name: molecule-backend
         image: docker.io/library/busybox:1.37
         network: host
-        command: httpd -f -p 127.0.0.1:8081 -h /www
-        volumes:
-          - /srv/molecule-www:/www:ro
-        state: started
-
-    - name: Wait for the backend
-      ansible.builtin.wait_for:
-        host: 127.0.0.1
-        port: 8081
-        timeout: 60
+        command: sh -c 'echo backend-ok > /tmp/index.html && exec httpd -f -p 127.0.0.1:8081 -h /tmp'
