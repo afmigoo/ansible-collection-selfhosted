@@ -1,0 +1,12 @@
+---
+# Immich on 127.0.0.1:2283, for a reverse proxy on the same host (e.g. the caddy playbook). Needs podman >= 4.4 on the
+# host already (e.g. from afmigoo.provision.podman) and immich_db_password (keep it in vault):
+# ansible-playbook afmigoo.selfhosted.immich -e @immich-secrets.yml
+- name: Immich
+  hosts: "{{ selfhosted_hosts | default('all') }}"
+  gather_facts: false
+  become: true
+  vars:
+    immich_enable: true
+  roles:
+    - role: afmigoo.selfhosted.immich

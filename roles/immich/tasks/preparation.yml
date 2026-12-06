@@ -1,0 +1,87 @@
+---
+# immich_name prefixes container names (<name>-postgres, the longest, must stay a valid 32-character user name too),
+# and the default immich_user is selfhosted-<name>, which must also fit in 32 characters.
+# Immich's docs allow only letters and digits in the database password
+- name: Check the inputs
+  ansible.builtin.assert:
+    that:
+      - immich_name is match('^[a-z][a-z0-9-]{0,22}$')
+      - immich_user is match('^[a-z_][a-z0-9_-]{0,31}$')
+      - immich_db_password is defined and immich_db_password is string and immich_db_password is match('^[A-Za-z0-9]{16,}$')
+      - immich_port | int >= 1 and immich_port | int <= 65535
+      - immich_config is mapping
+      - >-
+        [immich_server_env, immich_ml_env, immich_postgres_env, immich_redis_env] | reject('mapping') | list
+        | length == 0
+      - immich_external_libraries is sequence and immich_external_libraries is not string
+      - immich_network_subnet is match('^[0-9.]+/[0-9]+$')
+      - >-
+        [immich_media_dir, immich_postgres_dir, immich_ml_cache_dir] | reject('match', '^/[^:,%\\s]*[^/:,%\\s]$')
+        | list | length == 0
+    fail_msg: >-
+      immich_name must be lowercase letters, digits and - (up to 23 characters, starting with a letter; got
+      '{{ immich_name }}'), immich_user a user name of up to 32 characters (got '{{ immich_user }}'; the default
+      selfhosted-<name> allows a name of up to 21), immich_db_password (required, keep it in vault) at least 16 letters
+      and digits, immich_port a port number, immich_config and
+      immich_<container>_env dicts, immich_external_libraries a list, immich_network_subnet a CIDR, and
+      immich_media_dir, immich_postgres_dir and immich_ml_cache_dir absolute paths without a trailing /, :, commas, %
+      or spaces.
+    quiet: true
+
+# Each folder is <immich_media_dir>/<folder> (inside /data already) or a directory of its own, mounted at /data/<folder>
+- name: Find Immich's folders
+  ansible.builtin.set_fact:
+    _immich_home: /var/lib/selfhosted/{{ immich_name }}
+    _immich_folder_dirs: >-
+      {% set dirs = [] %}{% for folder in _immich_folders %}{% set host = lookup('ansible.builtin.vars',
+      'immich_' ~ folder | replace('-', '_') ~ '_dir') %}{% set _ = dirs.append({'folder': folder, 'host': host,
+      'moved': host != immich_media_dir ~ '/' ~ folder}) %}{% endfor %}{{ dirs }}
+
+- name: Check the folders
+  ansible.builtin.assert:
+    that:
+      - __immich_folder.host is match('^/[^:,%\\s]*[^/:,%\\s]$')
+      - __immich_folder.host is not search('(^|/)\.\.?(/|$)')
+      - _immich_folder_dirs | selectattr('host', '==', __immich_folder.host) | list | length == 1
+      - not __immich_folder.moved or not __immich_folder.host.startswith(immich_media_dir ~ '/')
+    fail_msg: >-
+      immich_{{ __immich_folder.folder | replace('-', '_') }}_dir must be an absolute path without . or .. parts, a
+      trailing /, :, commas, % or spaces, used by no other folder, and inside immich_media_dir only as
+      {{ immich_media_dir }}/{{ __immich_folder.folder }}. Got '{{ __immich_folder.host }}'.
+    quiet: true
+  loop: "{{ _immich_folder_dirs }}"
+  loop_control:
+    loop_var: __immich_folder
+    label: "{{ __immich_folder.folder }}"
+
+# The container role checks the paths' characters; the server's own paths and Immich's app dir stay out of reach
+- name: Check immich_external_libraries
+  ansible.builtin.assert:
+    that:
+      - __immich_library is mapping
+      - __immich_library.host | default('') is match('^/')
+      - __immich_library.path | default('') is match('^/[^:,%\\s]*[^/:,%\\s]$')
+      - __immich_library.path is not search('(^|/)\.\.?(/|$)')
+      - __immich_library.path is not match('/(data|config|usr/src)(/|$)')
+      - __immich_library.path is not match('/(etc/localtime|usr|etc|bin|lib|sbin|proc|sys|dev)$')
+      - immich_external_libraries | map(attribute='path') | select('==', __immich_library.path) | list | length == 1
+    fail_msg: >-
+      Each immich_external_libraries entry needs an absolute host path and an absolute path in the container, without
+      . or .. parts, a trailing /, :, commas, % or spaces, used by no other entry, and not /data, /config or /usr/src
+      or under them (the server's folders, config and app) nor a system directory. Got {{ __immich_library }}.
+    quiet: true
+  loop: "{{ immich_external_libraries }}"
+  loop_control:
+    loop_var: __immich_library
+    label: "{{ __immich_library.path | default('') }}"
+
+# Moved folders and external libraries are host mounts of the server: plain directories (no mountpoint required),
+# writable for the folders and read-only for the libraries
+- name: Set the server's host mounts and the system config
+  ansible.builtin.set_fact:
+    _immich_host_mounts: >-
+      {% set mounts = [] %}{% for dir in _immich_folder_dirs | selectattr('moved') %}{% set _ = mounts.append({
+      'host': dir.host, 'path': '/data/' ~ dir.folder, 'read_only': false, 'require_mountpoint': false}) %}{% endfor
+      %}{% for library in immich_external_libraries %}{% set _ = mounts.append({'host': library.host,
+      'path': library.path, 'read_only': true, 'require_mountpoint': false}) %}{% endfor %}{{ mounts }}
+    _immich_config: "{{ _immich_config_defaults | combine(immich_config, recursive=true) }}"

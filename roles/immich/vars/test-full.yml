@@ -1,0 +1,36 @@
+---
+# Vars of the immich-full Molecule scenario (vars_from: test-full): every option at once. Machine learning runs, but
+# with smart search, faces and OCR off it never downloads a model
+immich_enable: true
+immich_name: molecule-photos
+immich_listen_address: 0.0.0.0
+immich_port: 2284
+# Throwaway
+immich_db_password: moleculeThrowaway0123456789
+immich_ml_enable: true
+# An extra key over the role's defaults, which verify.yml finds in the system config
+immich_config:
+  newVersionCheck:
+    enabled: false
+  machineLearning:
+    clip:
+      enabled: false
+    facialRecognition:
+      enabled: false
+    ocr:
+      enabled: false
+# Off the media dir, so mounted at /data/thumbs on its own
+immich_thumbs_dir: /srv/molecule-thumbs
+# prepare.yml puts a file there
+immich_external_libraries:
+  - host: /srv/molecule-library
+    path: /external/molecule
+# Each one's default value, set again
+immich_server_env:
+  IMMICH_LOG_LEVEL: log
+immich_ml_env:
+  MACHINE_LEARNING_MODEL_TTL: "300"
+immich_postgres_env:
+  POSTGRES_INITDB_ARGS: --data-checksums
+immich_redis_env:
+  TZ: Etc/UTC

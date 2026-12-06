@@ -19,9 +19,34 @@
 - New playbook `afmigoo.selfhosted.dufs_from_scratch`: `afmigoo.provision.base`, `harden` and `podman` on a fresh host,
   then `dufs`.
 - README: sharing one bucket between dufs and Immich, as a main bucket (one `s3_mount`, served read-write by dufs and
-  given to Immich read-only through `immich_external_mounts` as one watched external library) and a disposable Immich
-  bucket for Immich's own folders, with uploads to Immich refused (storage quota 0 per user, optionally a Caddy rule
-  on the upload endpoints). Separate buckets or prefixes remain the simple setup when nothing is shared.
+  given to Immich read-only through `immich_external_libraries` as one watched external library), with Immich's own
+  folders kept on local disk and uploads to Immich refused (storage quota 0 per user, optionally a Caddy rule on the
+  upload endpoints). Separate buckets or prefixes remain the simple setup when nothing is shared.
+- `container`: several containers can share one service account, a private network and start-up ordering, without
+  pods (so it works on podman 4.9). `container_home` (default `container_base_dir/container_name`, as before) decouples
+  the account's home from the container's name: calls with the same `container_user` and `container_home` share the
+  account and its rootless podman. `container_network` writes the Quadlet `<name>.network` unit (podman network
+  `<name>`, raw `[Network]` lines in `container_network_extra`) and joins the container to it, so containers reach each
+  other by name. `container_unit_extra` and `container_service_extra` add raw `[Unit]` (e.g. `Requires=`/`After=` on
+  another container's unit) and `[Service]` lines. With none of them set, the units, accounts and files are the same
+  as before. The account's comment now comes from its home's name (the container's name by default), and a build
+  context is `~/build-<name>` when the home isn't named after the container. With a network the role creates
+  `/var/lib/cni` if missing: podman 4 (Ubuntu 24.04) otherwise mounts an empty directory over `/var/lib` for rootless
+  networks, hiding the account's network configs ("network not found"). The `container-full` scenario also runs two
+  containers of one account on a network.
+- `immich`: new role. Immich (server, machine learning, Postgres with VectorChord, Valkey; `v3.4.2`, images pinned
+  as in that release's `docker-compose.yml`) as four containers of one account on a private network, the server
+  published on `immich_listen_address:immich_port` (`127.0.0.1:2283` by default) for a local reverse proxy. Media in
+  `immich_media_dir` (`/srv/<name>`, mounted at `/data`); each folder's `immich_<folder>_dir` can move it elsewhere,
+  with a mount of its own. The role creates missing directories only and never changes an existing one's owner or
+  mode. The system config is rendered from the role's defaults (integrity checks, library scan and file watching
+  off; storage template, nightly tasks, database dump and machine learning on) and `immich_config`.
+  `immich_external_libraries` mounts host directories read-only into the server. `immich_server_env`,
+  `immich_ml_env`, `immich_postgres_env` and `immich_redis_env` are combined over each container's environment.
+  Machine learning listens on `IMMICH_HOST=0.0.0.0`, so it also starts on a kernel without IPv6. Scenarios
+  `immich-defaults` and `immich-full`, and the `immich` playbook.
+- `immich_from_scratch` playbook (base setup, hardening, podman and Immich), with the `playbook-immich_from_scratch`
+  scenario.
 
 ## 0.2.0
 

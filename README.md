@@ -10,10 +10,11 @@ container a Quadlet unit in that user's systemd.
 
 | Role | What it does |
 |------|--------------|
-| `afmigoo.selfhosted.container` | Library role for the app roles: one container per call. Creates the service account `container_user` (default `selfhosted-<name>`, home `container_base_dir/<name>`, default base dir `/var/lib/selfhosted`) with a subuid/subgid range and lingering, pulls or builds the image as that user, writes the Quadlet unit and starts it |
+| `afmigoo.selfhosted.container` | Library role for the app roles: one container per call; several calls may share one account (`container_home`), a private Quadlet network and unit ordering. Creates the service account `container_user` (default `selfhosted-<name>`, home `container_home`, default `container_base_dir/<name>`, default base dir `/var/lib/selfhosted`) with a subuid/subgid range and lingering, pulls or builds the image as that user, writes the Quadlet unit and starts it |
 | `afmigoo.selfhosted.systemd_service` | Library role for services that run on the host: one systemd system unit per call, under its own system account (default `selfhosted-<name>`), from the caller's raw `[Unit]` and `[Service]` lines, with secrets in a root-only EnvironmentFile; `state: absent` removes it |
 | `afmigoo.selfhosted.s3_mount` | Mounts S3 buckets (any S3-compatible backend, e.g. Cloudflare R2) on the host at `/srv/s3/<name>` with the distro's rclone and a full VFS cache, one systemd unit per bucket via `systemd_service`, for containers to use through `container_host_mounts` |
 | `afmigoo.selfhosted.dufs` | dufs file server (web UI and WebDAV) on `127.0.0.1:8080` for a reverse proxy, run with `container`; one root per instance, such as an `s3_mount` bucket, accounts with SHA-512 crypt password hashes in a 0600 config file, upload on, delete, search and zip off by default |
+| `afmigoo.selfhosted.immich` | Immich photo server: server, machine learning, Postgres and Valkey as four containers of one account on a private network, server on `127.0.0.1:2283` for a reverse proxy; media in `/srv/<name>`, any folder movable elsewhere; system config rendered from variables |
 | `afmigoo.selfhosted.caddy` | Caddy as the host's only reverse proxy and TLS terminator (automatic HTTPS), rootless on the host network via `container`: HTTP on 80, HTTPS on `caddy_https_port`, one site per `caddy_sites` entry proxying to 127.0.0.1; checks, never sets, the unprivileged port sysctl and ufw |
 | `afmigoo.selfhosted.minecraft` | Paper or Fabric Minecraft server. Builds its image on the host (mcrcon from source, Eclipse Temurin 25 JRE; the Paper jar or the Fabric installer checked against its sha256), downloads Fabric mods, manages `eula.txt` and chosen `server.properties` keys, runs it with `container` |
 
@@ -40,6 +41,8 @@ you (e.g. `harden_ufw_allowed_ports` in `afmigoo.provision.harden`); the
 | `afmigoo.selfhosted.s3_mount` | `s3_mount` |
 | `afmigoo.selfhosted.dufs` | `dufs` |
 | `afmigoo.selfhosted.dufs_from_scratch` | `afmigoo.provision.base`, `harden` and `podman`, then `dufs` |
+| `afmigoo.selfhosted.immich` | `immich` |
+| `afmigoo.selfhosted.immich_from_scratch` | `afmigoo.provision.base`, `harden` and `podman`, then `immich` |
 | `afmigoo.selfhosted.caddy` | `caddy` |
 | `afmigoo.selfhosted.verify` | the `verification` entry point of every app role whose `<role>_enable` is true |
 
@@ -52,7 +55,7 @@ roles themselves.
 The `<app>_from_scratch` playbooks start like `afmigoo.provision.basic_hardening`: the
 `base` role (the apt cache and a few packages), then hardening: DNS (by
 default 1.1.1.1 and 8.8.8.8), IPv6 off, devsec OS and SSH hardening, and ufw
-with only ssh and the app's port open (Caddy's 80 and 443 for dufs). The first run reboots the host. Pass `-e harden_enable=false` to skip it; extra vars are
+with only ssh and the app's port open (Caddy's 80 and 443 for dufs; none for Immich, which listens on 127.0.0.1). The first run reboots the host. Pass `-e harden_enable=false` to skip it; extra vars are
 needed because the playbook sets `harden_enable: true` as a play var, which
 beats inventory. Setting `harden_ufw_allowed_ports` with `-e` replaces the
 app's port, so list it there too.
@@ -289,77 +292,44 @@ to serve and TLS in front of it.
 When dufs and Immich need nothing from each other, give each its own bucket
 or prefix: dufs serves one mount, Immich keeps its folders on others, as in
 their own sections. To let Immich show photos you keep in dufs (a phone
-syncing its camera folder over WebDAV, say), use a main bucket and a
-disposable Immich bucket:
-
-- The main bucket holds your files. It is mounted once, without a prefix;
-  dufs serves that mount read-write, and the phone syncs its photos into a
-  folder of it (e.g. `Photos/Phone`) through dufs' WebDAV, with any WebDAV
-  sync app.
-- Immich gets the same mount read-only, as one external library over the
-  whole bucket, and never writes to it.
-- Immich's own data (`library`, `thumbs`, `encoded-video`, `backups`) goes to
-  a second bucket that you can lose: that loses the database dumps (albums,
-  faces, favourites), never the photos, which Immich can index again.
-  Uploads, profile pictures, Postgres, Valkey, the model cache and the logs
-  stay on local disk (the role's defaults).
+syncing its camera folder over WebDAV, say), mount the bucket once, serve it
+read-write with dufs, and give Immich the same mount read-only as an external
+library. Keep Immich's own folders, `library` especially, on local disk: an
+`s3_mount` mount is owned by `selfhosted-s3` with no way yet to hand a folder
+of it to `selfhosted-immich`, and a folder Immich writes to must be owned by
+it (see "Folders and external libraries on S3" above).
 
 ```yaml
-- name: dufs and Immich on one main bucket
+- name: dufs and Immich sharing one bucket
   hosts: storage
   gather_facts: false
   become: true
   vars:
     s3_mount_enable: true
     s3_mount_buckets:
-      - &r2
-        name: main                          # /srv/s3/main, shared by dufs and Immich
+      - name: main                          # /srv/s3/main, shared by dufs and Immich
         bucket: main                        # no prefix: the whole bucket
         provider: Cloudflare
         endpoint: https://<account id>.r2.cloudflarestorage.com
         access_key_id: "{{ vault_r2_access_key_id }}"
         secret_access_key: "{{ vault_r2_secret_access_key }}"
         cache_max_size: 5G
-        # owner and umask stay the defaults: selfhosted-s3, whose group both services join
-      # The disposable Immich bucket, one prefix mount per folder, at the immich_<folder>_location defaults
-      - &immich
-        <<: *r2
-        name: immich-library
-        bucket: immich
-        prefix: library
-        owner: selfhosted-immich
-        umask: "007"
-        cache_max_size: 1G
-        rclone_args: {dir_cache_time: 168h, vfs_fast_fingerprint: true, s3_chunk_size: 64M}
-      - {<<: *immich, name: immich-thumbs, prefix: thumbs, cache_max_size: 1500M}
-      - {<<: *immich, name: immich-encoded-video, prefix: encoded-video, cache_max_size: 256M}
-      - {<<: *immich, name: immich-backups, prefix: backups, cache_max_size: 256M}
     dufs_enable: true
     dufs_host_mounts:
       - {host: /srv/s3/main, path: /srv/data, read_only: false, group: selfhosted-s3}
     dufs_users: [...]
     immich_enable: true
     immich_db_password: "{{ vault_immich_db_password }}"
-    immich_external_mounts:                 # read-only by default
-      - {host: /srv/s3/main, path: /external/main, group: selfhosted-s3}
+    immich_external_libraries:
+      - {host: /srv/s3/main, path: /external/main}
     immich_config:
       library:
         watch: {enabled: true}              # index what dufs writes, within seconds
         scan: {enabled: true, cronExpression: "0 3 * * *"}   # nightly, for changes made around the mount
-  tasks:
-    - name: Create Immich's account, which owns the files in its mounts
-      ansible.builtin.include_role:
-        name: afmigoo.selfhosted.immich
-        tasks_from: user
-    - name: Mount the buckets
-      ansible.builtin.include_role:
-        name: afmigoo.selfhosted.s3_mount
-    - name: Run dufs
-      ansible.builtin.include_role:
-        name: afmigoo.selfhosted.dufs
-    - name: Run Immich
-      ansible.builtin.include_role:
-        name: afmigoo.selfhosted.immich
+  roles:
+    - role: afmigoo.selfhosted.s3_mount
+    - role: afmigoo.selfhosted.dufs
+    - role: afmigoo.selfhosted.immich
 ```
 
 Then, in Immich's administration, add `/external/main` as one external
@@ -383,17 +353,16 @@ To see what that is for your bucket, count its folders (prints one number):
 rclone lsf -R --dirs-only <remote>:<bucket> | wc -l
 ```
 
-Immich must not accept uploads, or they would go to the disposable bucket
-(the storage template moves them into `library`). Set each user's storage
-quota to 0 in Immich's administration (Users, edit; or `PUT
+If dufs (and whatever syncs into it) should be the only way new photos reach
+this library, keep Immich from accepting uploads of its own: set each user's
+storage quota to 0 in Immich's administration (Users, edit; or `PUT
 /api/admin/users/<id>` with `{"quotaSizeInBytes": 0}`); new users start
 unlimited, so do it for every user you add. Uploads (`POST /api/assets`) then
-fail with 400 "Quota has been exceeded!" and nothing lands on disk, while the
-external library's assets don't count toward the quota and stay visible.
-Profile pictures (`POST /api/users/profile-image`) ignore the quota; they go
-to local disk. Keep the phone app's backup off. As a backstop that survives a
-reset of Immich's database, refuse the upload endpoints in Caddy, in the
-Immich site's `extra`:
+fail with 400 "Quota has been exceeded!", while the external library's assets
+don't count toward the quota and stay visible. Profile pictures (`POST
+/api/users/profile-image`) ignore the quota; they go to local disk. Keep the
+phone app's backup off. As a backstop that survives a reset of Immich's
+database, refuse the upload endpoints in Caddy, in the Immich site's `extra`:
 
 ```yaml
 caddy_sites:
@@ -410,6 +379,120 @@ caddy_sites:
 
 Browsing, thumbnails, downloads, search, albums and logging in are
 unaffected.
+
+### Immich
+
+```yaml
+- name: Immich
+  hosts: photos
+  gather_facts: false
+  become: true
+  vars:
+    immich_enable: true
+    immich_db_password: "{{ vault_immich_db_password }}"   # required, 16+ letters and digits
+    # immich_listen_address: 127.0.0.1     # default; 0.0.0.0 publishes on all interfaces
+    # immich_port: 2283                     # default, published on immich_listen_address only
+    # immich_ml_enable: true                # default; smart search, faces, OCR (1-2 GB of memory)
+    # immich_media_dir: /srv/immich         # default; mounted at /data
+    # immich_library_dir: /mnt/disk/photos  # any folder elsewhere gets a mount of its own
+    # immich_checksum_check: false          # true: a monthly checksum run over the originals
+    # immich_config:                        # deep-merged over the role's defaults
+    #   newVersionCheck: {enabled: false}
+    # immich_external_libraries:            # read-only, added as External Libraries by hand
+    #   - {host: /mnt/archive, path: /external/archive}
+    # immich_server_env: {TZ: Europe/Berlin}   # also immich_ml_env, immich_postgres_env, immich_redis_env
+  roles:
+    - role: afmigoo.selfhosted.immich
+```
+
+Immich (`v3.4.2`) runs as four containers of the one account
+`selfhosted-immich` (home `/var/lib/selfhosted/immich`) on a private podman
+network (`immich`, subnet `immich_network_subnet`): `immich-server`,
+`immich-ml`, `immich-postgres` and `immich-redis` (Valkey, no password,
+reachable only from the network). Only the server publishes a port,
+`immich_listen_address:immich_port` (`127.0.0.1:2283` by default); put `caddy`
+in front of it (`upstream: 127.0.0.1:2283`). Rootless podman hands connections
+to that port in from inside the network, so `IMMICH_TRUSTED_PROXIES` is the
+network's subnet. The server's unit requires the database's and Valkey's, so
+it starts after them and restarts with them. Server and machine learning are
+pinned to `immich_version`; Postgres and Valkey to the digests of that
+release's `docker-compose.yml`, so bump all of them together. The database
+password goes to the containers in 0600 env files; Postgres takes it only when
+it creates the database.
+
+Immich's media lives in `immich_media_dir` (`/srv/immich`), mounted at `/data`:
+`library` (the originals; the storage template moves uploads here), `upload`,
+`thumbs`, `encoded-video`, `profile` and `backups` (the nightly database
+dumps). Each folder is `<immich_media_dir>/<folder>` unless its
+`immich_<folder>_dir` (`immich_library_dir`, `immich_encoded_video_dir`, ...)
+points elsewhere; such a folder gets a mount of its own at `/data/<folder>`,
+e.g. on another disk. The database (`immich_postgres_dir`) and the model cache
+(`immich_ml_cache_dir`) stay under `/var/lib/selfhosted/immich`. The role
+creates a missing directory (owner `selfhosted-immich`, 0750; the database's
+0700) and never changes an existing one's owner or mode, so a directory you
+create yourself must let Immich's account write to it.
+
+The system config is rendered to `/var/lib/selfhosted/immich/config/immich.json`
+(`IMMICH_CONFIG_FILE`) from the role's defaults with `immich_config`
+deep-merged over them; a change restarts the server, and Immich's settings
+page becomes read-only. The defaults turn off the three integrity checks (each
+night they list every folder, stat every original, or read originals for an
+hour), the external library scan and file watching; they turn on the storage
+template, the nightly tasks, the daily database dump and machine learning
+(smart search, faces and OCR). `immich_checksum_check: true` runs the checksum
+check on the 1st of each month (up to an hour). Every other setting keeps
+Immich's default; see Immich's config file docs for the keys.
+
+Each container's environment is the role's with `immich_server_env`,
+`immich_ml_env`, `immich_postgres_env` or `immich_redis_env` combined over it
+(your keys win); a change restarts that container. Machine learning listens on
+`IMMICH_HOST=0.0.0.0`: Immich's default `[::]` makes it crash-loop ("Address
+family not supported") on a kernel without IPv6, as `afmigoo.provision.harden`
+leaves it, and the private network has only IPv4 anyway.
+
+`immich_external_libraries` mounts host directories read-only into the server,
+each `{host, path}` with `path` outside `/data`, `/config` and `/usr/src`
+(e.g. `/external/archive`). Add the path as an External Library in Immich's
+administration (External Libraries, import paths). The scheduled library scan
+is off, so scan by hand (Scan on the library) after adding files.
+
+Immich needs 6 GB of memory with machine learning (`immich_ml_enable`), 4 GB
+without; turning it off later leaves the machine learning container running
+until you stop it. Manage the containers as the account:
+
+```sh
+sudo -u selfhosted-immich XDG_RUNTIME_DIR=/run/user/$(id -u selfhosted-immich) systemctl --user status immich-server
+sudo -u selfhosted-immich XDG_RUNTIME_DIR=/run/user/$(id -u selfhosted-immich) journalctl --user -u immich-server -f
+```
+
+#### Folders and external libraries on S3
+
+The role knows nothing about S3, but any folder or external library can be an
+`s3_mount` mount: point it at `/srv/s3/<name>` and run `s3_mount` first.
+
+```yaml
+  vars:
+    immich_library_dir: /srv/s3/immich-library
+    immich_external_libraries:
+      - {host: /srv/s3/photo-archive, path: /external/archive}
+    s3_mount_enable: true
+    s3_mount_buckets:
+      - {name: immich-library, bucket: photos, prefix: library, ...}   # credentials as in S3 mounts above
+      - {name: photo-archive, bucket: archive, read_only: true, ...}
+  roles:
+    - role: afmigoo.selfhosted.s3_mount
+    - role: afmigoo.selfhosted.immich
+```
+
+Owners: an `s3_mount` mount's files belong to `selfhosted-s3` (mode 0664,
+directories 0775), so other local accounts, Immich's among them, may only
+read them. That is enough for a read-only external library. A folder Immich
+writes to must be writable by `selfhosted-immich`, and `library` must be owned
+by it: Immich sets the modification time of each file it moves there, which
+the kernel allows only the file's owner. The role neither adds the account to
+`selfhosted-s3` nor changes a mount's owner or mode, and the server doesn't
+wait for a mount: run `s3_mount` before Immich, and restart `immich-server`
+after remounting.
 
 ### Caddy
 
@@ -513,6 +596,10 @@ with its inputs as `vars:` and `apply: tags:` so the app's tags reach it:
     container_env: {TZ: UTC}
     container_secret_env: {API_TOKEN: "{{ vault_myapp_token }}"}   # 0600 EnvironmentFile
     container_extra: ["PodmanArgs=--stop-timeout=30"]              # raw [Container] lines
+    # container_unit_extra: []                  # raw [Unit] lines, e.g. ordering (see below)
+    # container_service_extra: []               # raw [Service] lines, after (and overriding) the role's
+    # container_network: ""                     # private Quadlet network shared by the user's containers
+    # container_network_extra: []               # raw [Network] lines, e.g. [Subnet=10.89.0.0/24]
     container_restart: "{{ __myapp_config is changed }}"           # restart for the app's own config files
   tags: [myapp]
 ```
@@ -527,6 +614,52 @@ fails instead of touching it — pick another `container_user` or
 secret env file restarts the service. When the app role has to write files the
 user owns before the container first starts, it creates the user first with
 `tasks_from: user` (as `minecraft` does).
+
+Several containers can share one service account, and with it one rootless
+podman, its networks and its systemd: pass the same `container_user` and
+`container_home` in each call. They can then join a private network
+(`container_network`): the role writes the Quadlet unit
+`<home>/.config/containers/systemd/<network>.network` (podman network
+`<network>`, `container_network_extra` adds raw `[Network]` lines) and adds
+`Network=<network>.network`, so each container's unit requires the network's
+and the containers reach each other by `container_name`. `container_unit_extra`
+orders them (`Requires=` and `After=` on another container's `<name>.service`),
+and `container_service_extra` adds or overrides `[Service]` settings such as
+`TimeoutStartSec=`. This needs no pods, so it works on podman 4.4+ (Ubuntu
+24.04 has 4.9). Every container on a network must pass the same
+`container_network_extra`; podman creates the network once, so a change needs
+`podman network rm` with its containers stopped. With a network the role
+creates `/var/lib/cni` if it's missing: podman 4 otherwise hides all of
+`/var/lib` from a rootless network, and with it the account's network
+configs, so the containers fail with "network not found". The account's comment is
+taken from its home's name, and a build context is `~/build-<name>` when the
+home isn't named after the container.
+
+One `include_role` per container, not a loop: the handlers of a looped
+`include_role` see only the last item's variables, so they would restart the
+wrong container.
+
+```yaml
+- name: Run the app's database
+  ansible.builtin.include_role:
+    name: afmigoo.selfhosted.container
+  vars: &myapp
+    container_enable: true
+    container_name: myapp-db
+    container_user: selfhosted-myapp
+    container_home: /var/lib/selfhosted/myapp
+    container_image: docker.io/library/postgres:17
+    container_network: myapp
+
+- name: Run the app's web server, which reaches the database as myapp-db
+  ansible.builtin.include_role:
+    name: afmigoo.selfhosted.container
+  vars:
+    <<: *myapp
+    container_name: myapp-web
+    container_image: docker.io/library/nginx:1.29
+    container_unit_extra: [Requires=myapp-db.service, After=myapp-db.service]
+```
 
 `container_host_mounts` is for host directories that are mountpoints of their
 own, such as a FUSE mount. Each one becomes `Volume=<host>:<path>:rslave`
@@ -589,11 +722,11 @@ make build      # collection tarball
 ### Molecule tests
 
 `extensions/molecule/` has two scenarios per role (`container`, `systemd_service`, `s3_mount`, `caddy`,
-`minecraft`, `dufs`): `<role>-defaults` runs it with only the variables it requires, from `roles/<role>/vars/test.yml`
+`minecraft`, `dufs`, `immich`): `<role>-defaults` runs it with only the variables it requires, from `roles/<role>/vars/test.yml`
 (`import_role` with `vars_from: test`), and `<role>-full` with every feature at once, from
 `roles/<role>/vars/test-full.yml` (the role never loads these files itself). Each boots its VMs with
 vagrant-libvirt (Debian 13, Ubuntu 24.04 and 26.04 unless noted), runs prepare, converge, idempotence and verify
-on all of them at once, and destroys them. The `caddy`, `s3_mount`, `systemd_service` and `dufs` scenarios also run
+on all of them at once, and destroys them. The `caddy`, `s3_mount`, `systemd_service` and `dufs` scenarios and `immich-defaults` also run
 converge in check mode on the fresh hosts first.
 
 Keep the tests small. `prepare.yml` only provides what the role needs on a fresh host (podman, the Garage S3
@@ -607,6 +740,9 @@ an HTTP request or a file the role writes where that's quick. It never restarts,
 - `minecraft-defaults` builds the Paper server image and starts it with a 1 GiB heap (2 vCPU and 3 GiB each: 6 vCPU,
   9 GiB). Its first start downloads and patches the server, so the run takes a while. `minecraft-full` uses the
   Fabric backend with two mods, on Debian 13 only.
+- `immich-defaults` runs Immich without machine learning, `immich-full` runs it
+  with machine learning (smart search, faces and OCR off, so no models are downloaded), a folder off the media dir
+  and an external library; both need 2 vCPU and 3 GiB each (9 GiB, so usually `SERIAL=1`).
 - `playbook-minecraft_from_scratch` tests the `minecraft_from_scratch` playbook with the roles
   it pulls in from `afmigoo.provision`: no `prepare.yml`, so the playbook sets up
   and hardens bare hosts and installs podman, then the verify playbooks of both collections check
@@ -614,6 +750,8 @@ an HTTP request or a file the role writes where that's quick. It never restarts,
   `converge.yml` and `verify.yml` start with a play that loads each role's
   `vars/test.yml` with `include_vars`, and set what the dependency roles need
   as `vars:` on their `import_playbook`. 2 vCPU and 3 GiB each, like `minecraft-defaults`.
+  `playbook-immich_from_scratch` does the same for `immich_from_scratch`, with machine learning on, so it also
+  checks that it starts on a hardened host without IPv6.
 
 ```sh
 make test-minecraft-defaults           # one scenario (molecule test -s minecraft-defaults)

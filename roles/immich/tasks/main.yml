@@ -1,0 +1,28 @@
+---
+- name: Immich
+  when: immich_enable | bool
+  block:
+    - name: Preparation
+      ansible.builtin.import_tasks: preparation.yml
+      tags: [immich, always]
+
+    # The user has to own the media, config and database dirs before the containers first start
+    - name: Create the service user
+      ansible.builtin.include_role:
+        name: afmigoo.selfhosted.container
+        tasks_from: user
+        apply:
+          tags: [immich, immich_data]
+      vars:
+        container_name: "{{ immich_name }}-server"
+        container_user: "{{ immich_user }}"
+        container_home: "{{ _immich_home }}"
+      tags: [immich, immich_data]
+
+    - name: Data
+      ansible.builtin.import_tasks: _main/data.yml
+      tags: [immich, immich_data]
+
+    - name: Containers
+      ansible.builtin.import_tasks: _main/containers.yml
+      tags: [immich, immich_containers]

@@ -1,0 +1,27 @@
+---
+- name: Verify
+  hosts: all
+  gather_facts: false
+  become: true
+  tasks:
+    - name: Check the services are active and the server answers
+      ansible.builtin.import_role:
+        name: afmigoo.selfhosted.immich
+        tasks_from: verification
+        vars_from: test
+
+    - name: Look at the media dir's folders
+      ansible.builtin.stat:
+        path: /srv/immich/{{ __immich_folder }}
+      register: __immich_folders
+      loop: [library, upload, thumbs, encoded-video, profile, backups]
+      loop_control:
+        loop_var: __immich_folder
+
+    - name: Check the folders exist and belong to the service user
+      ansible.builtin.assert:
+        that:
+          - __immich_folders.results | rejectattr('stat.isdir', 'defined') | list | length == 0
+          - __immich_folders.results | map(attribute='stat.pw_name') | reject('==', 'selfhosted-immich') | list | length == 0
+        fail_msg: "Owners: {{ __immich_folders.results | map(attribute='stat.pw_name', default='missing') | list }}"
+        quiet: true

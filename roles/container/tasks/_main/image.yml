@@ -1,5 +1,9 @@
 ---
+# The build context is ~/build, or ~/build-<name> when containers share the user and the home isn't named after this one
 - name: Pull or build as the service user
+  vars:
+    __container_build_dir: >-
+      {{ _container_home }}/build{{ '' if _container_home | basename == container_name else '-' ~ container_name }}
   become: true
   become_user: "{{ container_user }}"
   environment:
@@ -17,20 +21,20 @@
       block:
         - name: Create the build context
           ansible.builtin.file:
-            path: "{{ _container_home }}/build"
+            path: "{{ __container_build_dir }}"
             state: directory
             mode: "0700"
 
         - name: Write the Containerfile
           ansible.builtin.copy:
             content: "{{ container_build.containerfile }}"
-            dest: "{{ _container_home }}/build/Containerfile"
+            dest: "{{ __container_build_dir }}/Containerfile"
             mode: "0600"
 
         - name: Write the extra context files
           ansible.builtin.copy:
             content: "{{ __container_file.value }}"
-            dest: "{{ _container_home }}/build/{{ __container_file.key }}"
+            dest: "{{ __container_build_dir }}/{{ __container_file.key }}"
             mode: "0600"
           loop: "{{ container_build.files | default({}) | dict2items }}"
           loop_control:
@@ -43,9 +47,9 @@
         - name: Build the image
           containers.podman.podman_image:
             name: "{{ _container_image }}"
-            path: "{{ _container_home }}/build"
+            path: "{{ __container_build_dir }}"
             build:
-              file: "{{ _container_home }}/build/Containerfile"
+              file: "{{ __container_build_dir }}/Containerfile"
             state: build
             force: "{{ __container_context_files is changed }}"
           notify: Restart the container service
