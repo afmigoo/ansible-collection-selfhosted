@@ -13,6 +13,7 @@ container a Quadlet unit in that user's systemd.
 | `afmigoo.selfhosted.container` | Library role for the app roles: one container per call. Creates the service account `container_user` (default `selfhosted-<name>`, home `container_base_dir/<name>`, default base dir `/var/lib/selfhosted`) with a subuid/subgid range and lingering, pulls or builds the image as that user, writes the Quadlet unit and starts it |
 | `afmigoo.selfhosted.systemd_service` | Library role for services that run on the host: one systemd system unit per call, under its own system account (default `selfhosted-<name>`), from the caller's raw `[Unit]` and `[Service]` lines, with secrets in a root-only EnvironmentFile; `state: absent` removes it |
 | `afmigoo.selfhosted.s3_mount` | Mounts S3 buckets (any S3-compatible backend, e.g. Cloudflare R2) on the host at `/srv/s3/<name>` with the distro's rclone and a full VFS cache, one systemd unit per bucket via `systemd_service`, for containers to use through `container_host_mounts` |
+| `afmigoo.selfhosted.dufs` | dufs file server (web UI and WebDAV) on `127.0.0.1:8080` for a reverse proxy, run with `container`; one root per instance, such as an `s3_mount` bucket, accounts with SHA-512 crypt password hashes in a 0600 config file, upload on, delete, search and zip off by default |
 | `afmigoo.selfhosted.caddy` | Caddy as the host's only reverse proxy and TLS terminator (automatic HTTPS), rootless on the host network via `container`: HTTP on 80, HTTPS on `caddy_https_port`, one site per `caddy_sites` entry proxying to 127.0.0.1; checks, never sets, the unprivileged port sysctl and ufw |
 | `afmigoo.selfhosted.minecraft` | Paper or Fabric Minecraft server. Builds its image on the host (mcrcon from source, Eclipse Temurin 25 JRE; the Paper jar or the Fabric installer checked against its sha256), downloads Fabric mods, manages `eula.txt` and chosen `server.properties` keys, runs it with `container` |
 
@@ -37,6 +38,8 @@ you (e.g. `harden_ufw_allowed_ports` in `afmigoo.provision.harden`); the
 | `afmigoo.selfhosted.minecraft` | `minecraft` |
 | `afmigoo.selfhosted.minecraft_from_scratch` | `afmigoo.provision.base`, `harden` and `podman`, then `minecraft` |
 | `afmigoo.selfhosted.s3_mount` | `s3_mount` |
+| `afmigoo.selfhosted.dufs` | `dufs` |
+| `afmigoo.selfhosted.dufs_from_scratch` | `afmigoo.provision.base`, `harden` and `podman`, then `dufs` |
 | `afmigoo.selfhosted.caddy` | `caddy` |
 | `afmigoo.selfhosted.verify` | the `verification` entry point of every app role whose `<role>_enable` is true |
 
@@ -49,7 +52,7 @@ roles themselves.
 The `<app>_from_scratch` playbooks start like `afmigoo.provision.basic_hardening`: the
 `base` role (the apt cache and a few packages), then hardening: DNS (by
 default 1.1.1.1 and 8.8.8.8), IPv6 off, devsec OS and SSH hardening, and ufw
-with only ssh and the app's port open. The first run reboots the host. Pass `-e harden_enable=false` to skip it; extra vars are
+with only ssh and the app's port open (Caddy's 80 and 443 for dufs). The first run reboots the host. Pass `-e harden_enable=false` to skip it; extra vars are
 needed because the playbook sets `harden_enable: true` as a play var, which
 beats inventory. Setting `harden_ufw_allowed_ports` with `-e` replaces the
 app's port, so list it there too.
@@ -207,6 +210,206 @@ would hide the mount from the host, and `NoNewPrivileges=` breaks the setuid
 `fusermount3`. Where an AppArmor profile confines `fusermount3` to a few
 directories (Ubuntu 26.04), the role allows `/srv/s3/*` in
 `/etc/apparmor.d/local/fusermount3` and reloads the profile.
+
+### dufs
+
+```yaml
+- name: dufs on an S3 bucket
+  hosts: storage
+  gather_facts: false
+  become: true
+  vars:
+    s3_mount_enable: true
+    s3_mount_buckets: [...]                 # as above, e.g. files
+    dufs_enable: true
+    # dufs_listen_address: 127.0.0.1        # default; 0.0.0.0 publishes on all interfaces
+    # dufs_port: 8080                       # default, published on dufs_listen_address only
+    # dufs_serve_path: /srv/data            # default: the root dufs serves, in the container
+    dufs_host_mounts:                       # required; passed to container_host_mounts
+      - host: /srv/s3/files
+        path: /srv/data
+        read_only: false                    # default true
+        group: selfhosted-s3
+    dufs_users:                             # required
+      - name: me
+        password_hash: "{{ vault_dufs_me_hash }}"   # openssl passwd -6: "$6$..." (SHA-512 crypt) only
+        read_write: true                    # default false: read-only
+        # paths: ["/"]                      # default, relative to dufs_serve_path
+      - name: family
+        password_hash: "{{ vault_dufs_family_hash }}"
+        paths: [/photos]
+    # dufs_allow_upload: true               # default
+    # dufs_allow_delete: false              # default; also needed to overwrite or move a file (not to append)
+    # dufs_allow_search: false              # default; walks the whole tree per search
+    # dufs_allow_archive: false             # default; zip downloads read every file
+    # dufs_hidden: [".cache", "*.tmp"]      # names left out of listings
+  roles:
+    - role: afmigoo.selfhosted.s3_mount
+    - role: afmigoo.selfhosted.dufs
+```
+
+dufs (`docker.io/sigoden/dufs:v0.47.0`, a web UI plus WebDAV) listens on
+`dufs_listen_address:dufs_port` (`127.0.0.1:8080` by default) only; put a reverse proxy such as `caddy` in front of it. One
+instance serves one root: for a second bucket with its own accounts, run the
+role again with another `dufs_name` and `dufs_port`. The image has no `USER`,
+so dufs runs as the container's root, which is `selfhosted-dufs` on the host;
+`group: selfhosted-s3` lets it write to the bucket.
+
+The accounts, flags and password hashes go into
+`/var/lib/selfhosted/dufs/config/config.yaml` (0600), never on a command line,
+and a changed file restarts the service. dufs takes only SHA-512 crypt hashes
+(`$6$salt$hash` from `openssl passwd -6`, or `$6$rounds=N$salt$hash` from
+`mkpasswd -m sha-512 -R N`), and the role refuses anything else. With hashed
+passwords dufs falls back from Digest to Basic auth, so the password crosses
+the wire with every request: serve it over TLS only. Without accounts dufs
+would let everyone read and write, so `dufs_users` is required.
+
+Uploading new files and folders is on. dufs needs `dufs_allow_delete` to
+delete, and also to overwrite or move a file. It doesn't stop appending,
+though: a `read_write` account can add bytes to the end of any existing file
+(`PATCH` with `X-Update-Range: append`, dufs' resumable upload) and write
+into an empty one, and dufs (v0.47.0) has no option against that. Grant
+`read_write` only on paths where that is acceptable, or refuse `PATCH` in the
+reverse proxy (which also stops resuming interrupted uploads). Search and zip downloads are off: dufs has no index
+and walks the whole tree on every search or zip, which on a bucket costs a
+LIST per folder each time, and a zip also downloads every file in it. Turn
+them on for small trees only. Plain downloads and Range requests (seeking in
+a video) read only the bytes asked for. Uploads are written straight to their
+final name; on an `s3_mount` bucket the VFS cache holds the file until it is
+closed, so an interrupted upload never reaches the bucket half-written.
+
+On a fresh host, `afmigoo.selfhosted.dufs_from_scratch` runs base setup,
+hardening and podman from `afmigoo.provision`, then `dufs`. Put
+`dufs_host_mounts` and `dufs_users` in the inventory. dufs then listens on
+127.0.0.1 only: run the `s3_mount` and `caddy` playbooks as well for a bucket
+to serve and TLS in front of it.
+
+#### Sharing a bucket with Immich
+
+When dufs and Immich need nothing from each other, give each its own bucket
+or prefix: dufs serves one mount, Immich keeps its folders on others, as in
+their own sections. To let Immich show photos you keep in dufs (a phone
+syncing its camera folder over WebDAV, say), use a main bucket and a
+disposable Immich bucket:
+
+- The main bucket holds your files. It is mounted once, without a prefix;
+  dufs serves that mount read-write, and the phone syncs its photos into a
+  folder of it (e.g. `Photos/Phone`) through dufs' WebDAV, with any WebDAV
+  sync app.
+- Immich gets the same mount read-only, as one external library over the
+  whole bucket, and never writes to it.
+- Immich's own data (`library`, `thumbs`, `encoded-video`, `backups`) goes to
+  a second bucket that you can lose: that loses the database dumps (albums,
+  faces, favourites), never the photos, which Immich can index again.
+  Uploads, profile pictures, Postgres, Valkey, the model cache and the logs
+  stay on local disk (the role's defaults).
+
+```yaml
+- name: dufs and Immich on one main bucket
+  hosts: storage
+  gather_facts: false
+  become: true
+  vars:
+    s3_mount_enable: true
+    s3_mount_buckets:
+      - &r2
+        name: main                          # /srv/s3/main, shared by dufs and Immich
+        bucket: main                        # no prefix: the whole bucket
+        provider: Cloudflare
+        endpoint: https://<account id>.r2.cloudflarestorage.com
+        access_key_id: "{{ vault_r2_access_key_id }}"
+        secret_access_key: "{{ vault_r2_secret_access_key }}"
+        cache_max_size: 5G
+        # owner and umask stay the defaults: selfhosted-s3, whose group both services join
+      # The disposable Immich bucket, one prefix mount per folder, at the immich_<folder>_location defaults
+      - &immich
+        <<: *r2
+        name: immich-library
+        bucket: immich
+        prefix: library
+        owner: selfhosted-immich
+        umask: "007"
+        cache_max_size: 1G
+        rclone_args: {dir_cache_time: 168h, vfs_fast_fingerprint: true, s3_chunk_size: 64M}
+      - {<<: *immich, name: immich-thumbs, prefix: thumbs, cache_max_size: 1500M}
+      - {<<: *immich, name: immich-encoded-video, prefix: encoded-video, cache_max_size: 256M}
+      - {<<: *immich, name: immich-backups, prefix: backups, cache_max_size: 256M}
+    dufs_enable: true
+    dufs_host_mounts:
+      - {host: /srv/s3/main, path: /srv/data, read_only: false, group: selfhosted-s3}
+    dufs_users: [...]
+    immich_enable: true
+    immich_db_password: "{{ vault_immich_db_password }}"
+    immich_external_mounts:                 # read-only by default
+      - {host: /srv/s3/main, path: /external/main, group: selfhosted-s3}
+    immich_config:
+      library:
+        watch: {enabled: true}              # index what dufs writes, within seconds
+        scan: {enabled: true, cronExpression: "0 3 * * *"}   # nightly, for changes made around the mount
+  tasks:
+    - name: Create Immich's account, which owns the files in its mounts
+      ansible.builtin.include_role:
+        name: afmigoo.selfhosted.immich
+        tasks_from: user
+    - name: Mount the buckets
+      ansible.builtin.include_role:
+        name: afmigoo.selfhosted.s3_mount
+    - name: Run dufs
+      ansible.builtin.include_role:
+        name: afmigoo.selfhosted.dufs
+    - name: Run Immich
+      ansible.builtin.include_role:
+        name: afmigoo.selfhosted.immich
+```
+
+Then, in Immich's administration, add `/external/main` as one external
+library with the exclusion patterns `**/Music/**` and `**/.obsidian/**` (or
+whatever folders of yours hold images that aren't photos: album covers,
+screenshots pasted into notes).
+
+Immich must get the same mount as dufs (the same host path), not a second
+`s3_mount` entry for the same bucket; the mount itself stays read-write for
+dufs, and Immich's entry is read-only. With file watching on, Immich then
+indexes a file written through dufs within about 6 seconds, new nested
+folders included, because the write goes through the very mount it watches.
+Files written to the bucket any other way (another rclone, the provider's web
+console, a second mount) aren't noticed until a library scan, hence the
+nightly scheduled scan. Watching and scanning cost the same: when the server
+starts, and on each scan, Immich walks the whole library, one S3 LIST per
+folder (not per file), cheaper when rclone's directory cache is still warm.
+To see what that is for your bucket, count its folders (prints one number):
+
+```sh
+rclone lsf -R --dirs-only <remote>:<bucket> | wc -l
+```
+
+Immich must not accept uploads, or they would go to the disposable bucket
+(the storage template moves them into `library`). Set each user's storage
+quota to 0 in Immich's administration (Users, edit; or `PUT
+/api/admin/users/<id>` with `{"quotaSizeInBytes": 0}`); new users start
+unlimited, so do it for every user you add. Uploads (`POST /api/assets`) then
+fail with 400 "Quota has been exceeded!" and nothing lands on disk, while the
+external library's assets don't count toward the quota and stay visible.
+Profile pictures (`POST /api/users/profile-image`) ignore the quota; they go
+to local disk. Keep the phone app's backup off. As a backstop that survives a
+reset of Immich's database, refuse the upload endpoints in Caddy, in the
+Immich site's `extra`:
+
+```yaml
+caddy_sites:
+  - address: photos.example.com
+    upstream: 127.0.0.1:2283
+    extra:
+      - |-
+        @upload {
+            method POST PUT
+            path /api/assets /api/assets/*/original /api/users/profile-image
+        }
+      - respond @upload 403
+```
+
+Browsing, thumbnails, downloads, search, albums and logging in are
+unaffected.
 
 ### Caddy
 
@@ -386,15 +589,15 @@ make build      # collection tarball
 ### Molecule tests
 
 `extensions/molecule/` has two scenarios per role (`container`, `systemd_service`, `s3_mount`, `caddy`,
-`minecraft`): `<role>-defaults` runs it with only the variables it requires, from `roles/<role>/vars/test.yml`
+`minecraft`, `dufs`): `<role>-defaults` runs it with only the variables it requires, from `roles/<role>/vars/test.yml`
 (`import_role` with `vars_from: test`), and `<role>-full` with every feature at once, from
 `roles/<role>/vars/test-full.yml` (the role never loads these files itself). Each boots its VMs with
 vagrant-libvirt (Debian 13, Ubuntu 24.04 and 26.04 unless noted), runs prepare, converge, idempotence and verify
-on all of them at once, and destroys them. The `caddy`, `s3_mount` and `systemd_service` scenarios also run
+on all of them at once, and destroys them. The `caddy`, `s3_mount`, `systemd_service` and `dufs` scenarios also run
 converge in check mode on the fresh hosts first.
 
 Keep the tests small. `prepare.yml` only provides what the role needs on a fresh host (podman, the Garage S3
-server for `s3_mount`, a backend and the lowered `net.ipv4.ip_unprivileged_port_start` for `caddy`), and a
+server for `s3_mount`, a tmpfs with a file for `dufs`, a backend and the lowered `net.ipv4.ip_unprivileged_port_start` for `caddy`), and a
 `-full` scenario reuses its `<role>-defaults` scenario's `prepare.yml`. `verify.yml` is a read-only smoke test from the
 outside: the role's `verification` entry point (unit active, container running, bucket mounted, port open), plus
 an HTTP request or a file the role writes where that's quick. It never restarts, reconfigures or re-runs the role.

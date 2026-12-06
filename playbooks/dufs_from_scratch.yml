@@ -1,0 +1,24 @@
+---
+# The dufs playbook on a fresh host. First, as in afmigoo.provision.basic_hardening: afmigoo.provision.base
+# (apt cache and packages) and afmigoo.provision.harden (DNS, IPv6 off, devsec OS and SSH hardening, ufw with only
+# ssh open; the first run reboots). Then podman with afmigoo.provision.podman. dufs listens on 127.0.0.1 only and
+# needs no ufw rule. Set dufs_host_mounts and dufs_users in the inventory (see the README's dufs section):
+# ansible-playbook afmigoo.selfhosted.dufs_from_scratch
+# Hardening is on by default; pass -e harden_enable=false to skip it
+- name: Base setup, hardening and podman for dufs
+  hosts: "{{ selfhosted_hosts | default('all') }}"
+  gather_facts: false
+  become: true
+  vars:
+    base_enable: true
+    harden_enable: true
+    # rootless podman needs unprivileged user namespaces
+    harden_os_allow_userns: true
+    podman_enable: true
+  roles:
+    - role: afmigoo.provision.base
+    - role: afmigoo.provision.harden
+    - role: afmigoo.provision.podman
+
+- name: Dufs file server
+  ansible.builtin.import_playbook: afmigoo.selfhosted.dufs

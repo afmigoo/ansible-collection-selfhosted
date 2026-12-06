@@ -1,0 +1,22 @@
+---
+- name: Verify
+  hosts: all
+  gather_facts: false
+  become: true
+  tasks:
+    - name: Check the service is active, healthy and refuses anonymous access
+      ansible.builtin.import_role:
+        name: afmigoo.selfhosted.dufs
+        tasks_from: verification
+        vars_from: test
+
+    # The password behind the hash in roles/dufs/vars/test.yml (the guest account of test-full.yml too)
+    - name: Download the file in the host mount
+      ansible.builtin.uri:
+        url: http://127.0.0.1:8080/hello.txt
+        url_username: guest
+        url_password: molecule-dufs-Guest-2093
+        force_basic_auth: true
+        return_content: true
+      register: __dufs_hello
+      failed_when: __dufs_hello.content != 'served by dufs'

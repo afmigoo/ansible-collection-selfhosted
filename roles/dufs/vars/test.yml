@@ -1,0 +1,11 @@
+---
+# Vars of the dufs-defaults Molecule scenario (vars_from: test); the role itself never loads them. prepare.yml mounts
+# the tmpfs at /srv/molecule-dufs. Throwaway hash of the password in extensions/molecule/dufs-defaults/verify.yml
+dufs_enable: true
+dufs_host_mounts:
+  - host: /srv/molecule-dufs
+    path: /srv/data
+# Read-only
+dufs_users:
+  - name: guest
+    password_hash: $6$moleculedufs02$WEdPA3Dk3FxTR.x7sdnMo6/gnSA7qFwqjbPYUPnL4TPrSIA7k2ePcx8ixmjW1kwV0Aonjr1GT7pm4d05C4W8l/

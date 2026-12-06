@@ -1,0 +1,88 @@
+---
+# An auth rule is "name:hash@/path:rw,/other"; dufs splits it at "@/", ":" and ",", and rules at "|". dufs compares
+# against SHA-512 crypt hashes only; a plain password would be taken as one (and Digest auth with it). The shape is
+# crypt(3)'s: $6$, an optional rounds=N$ (1000 to 999999999, as glibc writes it), a salt of 1-16 characters, $ and
+# the 86-character hash, all in [./0-9A-Za-z]
+- name: Check the inputs
+  ansible.builtin.assert:
+    that:
+      - dufs_port | int >= 1 and dufs_port | int <= 65535
+      - dufs_serve_path is match('^/srv(/[^:,%$\\s]+)?$')
+      - dufs_serve_path is not search('(^|/)\.\.?(/|$)')
+      - dufs_users | length > 0
+      - dufs_hidden is sequence and dufs_hidden is not string
+      - dufs_log_format is none or dufs_log_format is string
+    fail_msg: >-
+      dufs_port must be a port number (got {{ dufs_port }}), dufs_serve_path /srv or a path below it without . or ..
+      parts, :, commas, %, $ or spaces (got {{ dufs_serve_path }}), dufs_hidden a list and dufs_log_format a string or
+      null. dufs_users must not be empty: without an account dufs lets everyone read and write.
+    quiet: true
+
+# The loop runs over indexes: a loop item is part of the task's result (shown with -v), and an entry holds its hash
+- name: Check the accounts
+  vars:
+    __dufs_account: "{{ dufs_users[__dufs_index] }}"
+    __dufs_hash_pattern: '^\$6\$(rounds=[1-9][0-9]{3,8}\$)?[./0-9A-Za-z]{1,16}\$[./0-9A-Za-z]{86}\Z'
+  ansible.builtin.assert:
+    that:
+      - __dufs_account.name | default('') is match('^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$')
+      - __dufs_account.password_hash | default('') is match(__dufs_hash_pattern)
+      - __dufs_account.paths | default(['/']) is sequence and __dufs_account.paths | default(['/']) is not string
+      - __dufs_account.paths | default(['/']) | length > 0
+      - __dufs_account.paths | default(['/']) | reject('match', '^/[^:,|@\\s]*$') | list | length == 0
+    fail_msg: >-
+      Each dufs_users entry needs a name (letters, digits, ., _ and -), a password_hash in SHA-512 crypt format
+      ("$6$salt$hash" or "$6$rounds=N$salt$hash", e.g. from openssl passwd -6 or mkpasswd -m sha-512), and paths a
+      non-empty list of absolute paths without :, commas, |, @ or spaces. Got name
+      '{{ __dufs_account.name | default('') }}', paths {{ __dufs_account.paths | default(['/']) }}.
+    quiet: true
+  loop: "{{ range(dufs_users | length) | list }}"
+  loop_control:
+    loop_var: __dufs_index
+    label: "{{ dufs_users[__dufs_index].name | default('') }}"
+
+- name: Check the account names are unique
+  ansible.builtin.assert:
+    that:
+      - dufs_users | map(attribute='name') | unique | length == dufs_users | length
+    fail_msg: "Two dufs_users entries share a name: {{ dufs_users | map(attribute='name') | list }}"
+    quiet: true
+
+- name: Check the host mounts
+  ansible.builtin.assert:
+    that:
+      - __dufs_mount.path | default('') is match('^/srv/[^:,%$\\s]+$')
+      - __dufs_mount.path | default('') is not search('(^|/)\.\.?(/|$)')
+    fail_msg: >-
+      Each dufs_host_mounts path must be below /srv, without . or .. parts, :, commas, %, $ or spaces (got
+      {{ __dufs_mount.path | default('none') }}).
+    quiet: true
+  loop: "{{ dufs_host_mounts }}"
+  loop_control:
+    loop_var: __dufs_mount
+    label: "{{ __dufs_mount.path | default('') }}"
+
+# dufs exits at once when its root doesn't exist, and the unit would restart it forever
+- name: Check dufs_serve_path is a host mount or above one
+  ansible.builtin.assert:
+    that:
+      - dufs_host_mounts | length > 0
+      - >-
+        dufs_host_mounts | map(attribute='path') | select('==', dufs_serve_path) | list | length > 0
+        or dufs_host_mounts | map(attribute='path') | select('match', (dufs_serve_path.rstrip('/') ~ '/') | regex_escape) | list
+        | length > 0
+    fail_msg: >-
+      dufs_host_mounts must not be empty, and dufs_serve_path ({{ dufs_serve_path }}) must be one of its paths or a
+      directory above one; otherwise dufs finds no root to serve. Got paths
+      {{ dufs_host_mounts | map(attribute='path') | list }}.
+    quiet: true
+
+- name: Set dufs' paths and auth rules
+  ansible.builtin.set_fact:
+    _dufs_home: /var/lib/selfhosted/{{ dufs_name }}
+    _dufs_auth: >-
+      {% set rules = [] %}{% for account in dufs_users %}{% set _ = rules.append(account.name ~ ':'
+      ~ account.password_hash ~ '@' ~ account.paths | default(['/'])
+      | map('regex_replace', '$', ':rw' if account.read_write | default(false) | bool else ':ro') | join(',')) %}{%
+      endfor %}{{ rules }}
+  no_log: true

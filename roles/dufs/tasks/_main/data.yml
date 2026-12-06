@@ -1,0 +1,45 @@
+---
+- name: Look up the service user
+  ansible.builtin.getent:
+    database: passwd
+    key: "{{ dufs_user }}"
+    fail_key: false
+
+# In check mode a new user doesn't exist yet to own the files
+- name: Write the config
+  when: (ansible_facts.getent_passwd | default({}))[dufs_user] | default(none) is not none
+  block:
+    - name: Create the config dir
+      ansible.builtin.file:
+        path: "{{ _dufs_home }}/config"
+        state: directory
+        owner: "{{ dufs_user }}"
+        group: "{{ dufs_user }}"
+        mode: "0700"
+
+    # Everything goes in here rather than on the command line, so the password hashes stay out of the unit and
+    # podman inspect. dufs listens on 5000 in the container; the published port is on dufs_listen_address only. The
+    # keys are dufs' long option names
+    - name: Write config.yaml
+      ansible.builtin.copy:
+        content: "{{ __dufs_config | to_nice_yaml(indent=2, sort_keys=false, width=1000) }}"
+        dest: "{{ _dufs_home }}/config/config.yaml"
+        owner: "{{ dufs_user }}"
+        group: "{{ dufs_user }}"
+        mode: "0600"
+      vars:
+        __dufs_config: >-
+          {{ {
+               'serve-path': dufs_serve_path,
+               'bind': '0.0.0.0',
+               'port': 5000,
+               'auth': _dufs_auth,
+               'allow-upload': dufs_allow_upload | bool,
+               'allow-delete': dufs_allow_delete | bool,
+               'allow-search': dufs_allow_search | bool,
+               'allow-archive': dufs_allow_archive | bool,
+               'allow-symlink': dufs_allow_symlink | bool,
+               'hidden': dufs_hidden,
+             } | combine({'log-format': dufs_log_format} if dufs_log_format is not none else {}) }}
+      register: __dufs_config_file
+      no_log: true

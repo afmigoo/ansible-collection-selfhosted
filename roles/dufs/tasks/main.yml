@@ -1,0 +1,27 @@
+---
+- name: Dufs file server
+  when: dufs_enable | bool
+  block:
+    - name: Preparation
+      ansible.builtin.import_tasks: preparation.yml
+      tags: [dufs, always]
+
+    # The user has to own the config dir before dufs first starts
+    - name: Create the service user
+      ansible.builtin.include_role:
+        name: afmigoo.selfhosted.container
+        tasks_from: user
+        apply:
+          tags: [dufs, dufs_data]
+      vars:
+        container_name: "{{ dufs_name }}"
+        container_user: "{{ dufs_user }}"
+      tags: [dufs, dufs_data]
+
+    - name: Data
+      ansible.builtin.import_tasks: _main/data.yml
+      tags: [dufs, dufs_data]
+
+    - name: Container
+      ansible.builtin.import_tasks: _main/container.yml
+      tags: [dufs, dufs_container]

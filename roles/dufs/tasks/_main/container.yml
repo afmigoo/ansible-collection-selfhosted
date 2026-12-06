@@ -1,0 +1,22 @@
+---
+# The image (FROM scratch) has no USER, so dufs runs as the container's root, which is dufs_user on the host: it can
+# read its config and keeps dufs_user's groups (e.g. selfhosted-s3) for the host mounts. No User= override needed.
+# The image's entrypoint is dufs itself, so Exec= holds only its arguments
+- name: Run the dufs container
+  ansible.builtin.include_role:
+    name: afmigoo.selfhosted.container
+    apply:
+      tags: [dufs, dufs_container]
+  vars:
+    container_enable: true
+    container_name: "{{ dufs_name }}"
+    container_user: "{{ dufs_user }}"
+    container_image: "{{ dufs_image }}"
+    container_ports: ["{{ dufs_listen_address }}:{{ dufs_port }}:5000/tcp"]
+    container_volumes:
+      - "{{ _dufs_home }}/config:/config:ro"
+    container_host_mounts: "{{ dufs_host_mounts }}"
+    container_extra:
+      - Exec=--config /config/config.yaml
+    container_restart: "{{ __dufs_config_file is changed }}"
+  tags: [dufs, dufs_container]

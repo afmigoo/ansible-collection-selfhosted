@@ -1,0 +1,38 @@
+---
+# Vars of the dufs-full Molecule scenario (vars_from: test-full): every option at once, on the dufs-defaults scenario's
+# prepare.yml (the tmpfs at /srv/molecule-dufs, writable by group molecule-dufs). Throwaway hashes of the passwords in
+# extensions/molecule/dufs-full/verify.yml
+dufs_enable: true
+dufs_name: molecule-files
+dufs_user: molecule-files
+dufs_image: docker.io/sigoden/dufs:v0.47.0
+dufs_listen_address: 0.0.0.0
+dufs_port: 8081
+# A directory above the host mount
+dufs_serve_path: /srv
+dufs_host_mounts:
+  - host: /srv/molecule-dufs
+    path: /srv/data
+    read_only: false
+    group: molecule-dufs
+dufs_users:
+  - name: admin
+    password_hash: $6$moleculedufs01$2eSLned3zAh21KzpbdCcZcX8Cth6ntLIey7lOMPjwQVFVXo90eSLr9NA.bsb9GXq8y2hh4abWOSKowEujNkFZ0
+    read_write: true
+  # Read-only, on two paths
+  - name: guest
+    password_hash: $6$moleculedufs02$WEdPA3Dk3FxTR.x7sdnMo6/gnSA7qFwqjbPYUPnL4TPrSIA7k2ePcx8ixmjW1kwV0Aonjr1GT7pm4d05C4W8l/
+    paths: [/data, /other]
+  # Read-only, with a rounds=N field (openssl passwd -6 can't set rounds; perl's crypt() can:
+  # perl -e 'print crypt("<password>", q($6$rounds=10000$<salt>$))')
+  - name: rounds
+    password_hash: $6$rounds=10000$moleculedufs03$2vz9zE0hY86/EeuuAwUDdUAEQq6ZYxQyRBo4wGATdj8U.1rlKZvNg9IPaTArJrtoKE..4KfQvJv8M5EyNtT2a0
+    paths: [/]
+    read_write: false
+dufs_allow_upload: true
+dufs_allow_delete: true
+dufs_allow_search: true
+dufs_allow_archive: true
+dufs_allow_symlink: true
+dufs_hidden: [.cache, "*.tmp"]
+dufs_log_format: ""
