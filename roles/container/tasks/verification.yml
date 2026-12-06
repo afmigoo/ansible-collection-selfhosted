@@ -76,3 +76,157 @@
       loop_control:
         loop_var: __container_mount_unit
         label: "{{ __container_mount_unit.__container_mount_unit }}"
+
+# The resources as systemd applied them: the container's unit in the user's systemd (container_resources) and the
+# user's user-<uid>.slice (container_user_resources), read as raw numbers over D-Bus (what systemctl show prints)
+- name: Probe the resources
+  tags: [container, container_verify]
+  vars:
+    __container_uid: "{{ ansible_facts.getent_passwd[container_user][1] }}"
+    __container_props: [MemoryLow, MemoryHigh, MemoryMax, CPUWeight, CPUQuotaPerSecUSec, TasksMax]
+  block:
+    - name: Check the container's unit as its user
+      become: true
+      become_user: "{{ container_user }}"
+      environment:
+        XDG_RUNTIME_DIR: /run/user/{{ __container_uid }}
+      when: container_resources | length > 0
+      block:
+        - name: Read the container unit's resource properties
+          ansible.builtin.command:
+            argv: >-
+              {{ ['busctl', '--user', 'get-property', 'org.freedesktop.systemd1',
+                  '/org/freedesktop/systemd1/unit/' ~ (container_name ~ '.service') | replace('_', '_5f')
+                  | replace('-', '_2d') | replace('.', '_2e'), 'org.freedesktop.systemd1.Service'] + __container_props }}
+          register: __container_unit_props
+          changed_when: false
+          check_mode: false
+
+        - name: Read the container unit's cgroup and the container's main process
+          ansible.builtin.command:
+            cmd: >-
+              sh -c 'systemctl --user show -p ControlGroup --value {{ container_name }}.service &&
+              podman container inspect --format {{ '{{' }}.State.Pid{{ '}}' }} {{ container_name }}'
+          register: __container_cgroup_pid
+          changed_when: false
+          check_mode: false
+
+    # Quadlet runs podman with --cgroups=split: conmon stays in the unit's cgroup and the container gets a cgroup
+    # below it, so the unit's limits bind the container
+    - name: Read the container process's cgroup
+      ansible.builtin.slurp:
+        src: /proc/{{ __container_cgroup_pid.stdout_lines[1] }}/cgroup
+      register: __container_proc_cgroup
+      when: container_resources | length > 0
+
+    - name: Assert the container runs inside its unit's cgroup
+      ansible.builtin.assert:
+        that:
+          - (__container_proc_cgroup.content | b64decode | trim).split('::') | last is
+            match('^' ~ (__container_cgroup_pid.stdout_lines[0] | regex_escape) ~ '(/|$)')
+        fail_msg: >-
+          {{ container_name }}'s process {{ __container_cgroup_pid.stdout_lines[1] }} is in cgroup
+          '{{ __container_proc_cgroup.content | b64decode | trim }}', outside its unit's
+          {{ __container_cgroup_pid.stdout_lines[0] }}, so container_resources don't bind it.
+        quiet: true
+      when: container_resources | length > 0
+
+    - name: Read the user slice's resource properties
+      ansible.builtin.command:
+        argv: >-
+          {{ ['busctl', 'get-property', 'org.freedesktop.systemd1',
+              '/org/freedesktop/systemd1/unit/user_2d' ~ __container_uid ~ '_2eslice', 'org.freedesktop.systemd1.Slice']
+             + __container_props }}
+      register: __container_slice_props
+      changed_when: false
+      check_mode: false
+      when: container_user_resources | length > 0
+
+    # Percentages of RAM are resolved by systemd against MemTotal
+    - name: Read the memory size
+      ansible.builtin.slurp:
+        src: /proc/meminfo
+      register: __container_meminfo
+      when: (container_resources | length > 0) or (container_user_resources | length > 0)
+
+    - name: Assert the configured resources are applied
+      ansible.builtin.assert:
+        that:
+          - __container_mismatch | length == 0
+        fail_msg: "{{ __container_level.unit }} ({{ __container_level.name }}): {{ __container_mismatch }}"
+        quiet: true
+      vars:
+        __container_res: "{{ __container_level.resources }}"
+        __container_actual: >-
+          {{ dict(__container_props | zip(__container_level.result.stdout_lines | map('regex_replace', '^t ', '')
+          | map('int'))) }}
+        __container_memtotal: >-
+          {{ ((__container_meminfo.content | b64decode | regex_findall('MemTotal: *[0-9]+') | first).split()[1] | int) * 1024 }}
+        __container_mismatch: >-
+          {%- set bad = [] -%}
+          {%- for key, value in __container_res | dictsort -%}
+            {%- set prop = _container_resource_directives[key].property -%}
+            {%- set actual = __container_actual[prop] | int -%}
+            {%- set v = value | string -%}
+            {%- if v == 'infinity' -%}
+              {%- set ok = actual == 18446744073709551615 -%}
+            {%- elif v.endswith('%') and key.startswith('memory_') -%}
+              {%- set ok = (actual - __container_memtotal | int * (v[:-1] | float) / 100) | abs <= 1048576 -%}
+            {%- elif v.endswith('%') and key == 'cpu_quota' -%}
+              {%- set ok = actual == ((v[:-1] | float) * 10000) | round | int -%}
+            {%- elif v.endswith('%') -%}
+              {# TasksMax=N% is resolved against the kernel's task limit, so only check that it is set #}
+              {%- set ok = actual < 18446744073709551615 -%}
+            {%- elif key.startswith('memory_') -%}
+              {%- set ok = actual == v | human_to_bytes -%}
+            {%- else -%}
+              {%- set ok = actual == v | int -%}
+            {%- endif -%}
+            {%- if not ok -%}
+              {%- set _ = bad.append(key ~ ' is ' ~ v ~ ' but systemd has ' ~ prop ~ '=' ~ actual) -%}
+            {%- endif -%}
+          {%- endfor -%}
+          {{ bad | join('; ') }}
+      loop: >-
+        {{ ([{'name': 'container_resources', 'unit': container_name ~ '.service', 'resources': container_resources,
+              'result': __container_unit_props}] if container_resources | length > 0 else [])
+           + ([{'name': 'container_user_resources', 'unit': 'user-' ~ __container_uid ~ '.slice',
+                'resources': container_user_resources, 'result': __container_slice_props}]
+              if container_user_resources | length > 0 else []) }}
+      loop_control:
+        loop_var: __container_level
+        label: "{{ __container_level.unit }}"
+
+    - name: Look for a stale user slice drop-in
+      ansible.builtin.stat:
+        path: /etc/systemd/system/user-{{ __container_uid }}.slice.d/50-selfhosted-resources.conf
+      register: __container_slice_dropin
+      when: container_user_resources | length == 0
+
+    - name: Assert the user slice has no drop-in without container_user_resources
+      ansible.builtin.assert:
+        that:
+          - not __container_slice_dropin.stat.exists
+        fail_msg: >-
+          /etc/systemd/system/user-{{ __container_uid }}.slice.d/50-selfhosted-resources.conf exists although
+          container_user_resources is empty. Pass the user's container_user_resources to verification too.
+        quiet: true
+      when: container_user_resources | length == 0
+
+    # systemd delegates these controllers to user managers by default; without them the limits do nothing below it
+    - name: Read the controllers of the user's systemd
+      ansible.builtin.slurp:
+        src: /sys/fs/cgroup/user.slice/user-{{ __container_uid }}.slice/user@{{ __container_uid }}.service/cgroup.controllers
+      register: __container_controllers
+      when: container_resources | length > 0
+
+    - name: Assert the user's systemd can limit memory, CPU and tasks
+      ansible.builtin.assert:
+        that:
+          - (__container_controllers.content | b64decode).split() is superset(['memory', 'cpu', 'pids'])
+        fail_msg: >-
+          user@{{ __container_uid }}.service has only the cgroup controllers
+          '{{ __container_controllers.content | b64decode | trim }}', so container_resources can't take effect. systemd
+          delegates memory, cpu and pids by default (Delegate= of user@.service).
+        quiet: true
+      when: container_resources | length > 0

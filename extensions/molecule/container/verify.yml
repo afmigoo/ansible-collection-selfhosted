@@ -10,6 +10,74 @@
         tasks_from: verification
         vars_from: test
 
+    # The verification above compared the resources with systemd's view and found the container inside its unit's
+    # cgroup; here the kernel's view: the cgroup files, and the memory limit actually killing an allocation above it
+    - name: Read the cgroups' resource files
+      ansible.builtin.shell:
+        cmd: |
+          set -eu
+          unit=/sys/fs/cgroup$(systemctl --user show -p ControlGroup --value busybox-web.service)
+          slice=/sys/fs/cgroup/user.slice/user-$(id -u).slice
+          for f in memory.low memory.high memory.max cpu.weight cpu.max pids.max; do echo "unit $f $(cat $unit/$f)"; done
+          for f in memory.high memory.max cpu.weight pids.max; do echo "slice $f $(cat $slice/$f)"; done
+      become: true
+      become_user: selfhosted-busybox-web
+      environment:
+        XDG_RUNTIME_DIR: /run/user/{{ ansible_facts.getent_passwd['selfhosted-busybox-web'][1] }}
+      register: __res_files
+      changed_when: false
+
+    - name: Check the cgroup files have the test vars' values
+      ansible.builtin.assert:
+        that:
+          - __res_files.stdout_lines == __res_expected
+        fail_msg: "Expected {{ __res_expected }}, got {{ __res_files.stdout_lines }}"
+        quiet: true
+      vars:
+        __res_expected:
+          - unit memory.low 16777216
+          - unit memory.high 100663296
+          - unit memory.max 134217728
+          - unit cpu.weight 50
+          - unit cpu.max 50000 100000
+          - unit pids.max 32
+          - slice memory.high 402653184
+          - slice memory.max 536870912
+          - slice cpu.weight 200
+          - slice pids.max 256
+
+    # dd reads into a buffer of bs bytes: 32M fits under memory_max (128M), 192M doesn't, and without swap
+    # (MemorySwapMax=0) the kernel OOM-kills it inside the container's cgroup
+    - name: Allocate below and above memory_max in the container
+      ansible.builtin.command: podman exec busybox-web dd if=/dev/zero of=/dev/null bs={{ __res_size }} count=1
+      become: true
+      become_user: selfhosted-busybox-web
+      environment:
+        XDG_RUNTIME_DIR: /run/user/{{ ansible_facts.getent_passwd['selfhosted-busybox-web'][1] }}
+      register: __res_alloc
+      changed_when: false
+      failed_when: false
+      loop: [32M, 192M]
+      loop_control:
+        loop_var: __res_size
+
+    - name: Check only the allocation above memory_max was killed
+      ansible.builtin.assert:
+        that:
+          - __res_alloc.results[0].rc == 0
+          - __res_alloc.results[1].rc == 137
+        fail_msg: >-
+          dd of 32M: rc {{ __res_alloc.results[0].rc }} {{ __res_alloc.results[0].stderr }}; dd of 192M: rc
+          {{ __res_alloc.results[1].rc }} {{ __res_alloc.results[1].stderr }} (expected 137, SIGKILL).
+        quiet: true
+
+    # Only dd is killed (OOMPolicy=continue), but if the kernel picked httpd, Restart=always brings it back
+    - name: Wait for the container after the OOM kill
+      ansible.builtin.import_role:
+        name: afmigoo.selfhosted.container
+        tasks_from: verification
+        vars_from: test
+
     # roles/container/vars/test.yml mounts prepare.yml's tmpfs /srv/molecule-share at /share, read-only, with group
     # molecule-share, the only group that may read it
     - name: Check the host mount as the service user
@@ -283,6 +351,8 @@
         container_secret_env: {}
         container_unit_extra: []
         container_service_extra: [TimeoutStartSec=120]
+        container_resources: {}
+        container_user_resources: &pair_user_resources {memory_max: 256M, tasks_max: 128}
         container_extra: ["Exec=sh -c 'echo paired > /tmp/index.html && httpd -f -p 8080 -h /tmp'"]
 
     - name: Run pair-client after it
@@ -409,4 +479,82 @@
           - not __share_dropin.stat.exists
           - "'busybox-web' not in __share_unit.status.DropInPaths | default('')"
         fail_msg: "Drop-in exists: {{ __share_dropin.stat.exists }}; loaded drop-ins: '{{ __share_unit.status.DropInPaths | default('') }}'."
+        quiet: true
+
+    # All containers of one user share its slice: a call that passes other container_user_resources than an earlier
+    # call for the same user in the run must fail before it touches anything
+    - name: Check the user resources conflict assertion
+      block:
+        - name: Run pair-client with other user resources
+          ansible.builtin.include_role:
+            name: afmigoo.selfhosted.container
+          vars:
+            <<: *pair
+            container_name: pair-client
+            container_unit_extra: [Requires=pair-web.service, After=pair-web.service]
+            container_env: {CHANGED: "1"}
+            container_extra: [Exec=sleep infinity]
+            container_user_resources: {memory_max: 1G}
+
+        - name: Fail because the assertion did not stop the role
+          ansible.builtin.fail:
+            msg: The role accepted other container_user_resources for selfhosted-pair.
+      rescue:
+        - name: Check the role failed with the assertion's message
+          ansible.builtin.assert:
+            that:
+              - "'differs from an earlier call for selfhosted-pair' in ansible_failed_result.msg"
+            fail_msg: "Unexpected failure, not the assertion: {{ ansible_failed_result.msg | default(ansible_failed_result) }}"
+            quiet: true
+
+    - name: Read the pair's slice drop-in as systemd applied it
+      ansible.builtin.import_role:
+        name: afmigoo.selfhosted.container
+        tasks_from: verification
+      vars:
+        container_name: pair-client
+        container_user: selfhosted-pair
+        container_host_mounts: []
+        container_resources: {}
+        container_user_resources: *pair_user_resources
+
+    # Empty container_user_resources removes the drop-in, and systemd lifts the limit without a restart. A later run
+    # may change them; within one run the role refuses, so forget what this run has seen (a private fact)
+    - name: Start over as if in a new run
+      ansible.builtin.set_fact:
+        _container_user_resources_seen: {}
+
+    - name: Run pair-web without user resources
+      ansible.builtin.include_role:
+        name: afmigoo.selfhosted.container
+      vars:
+        <<: *pair
+        container_user_resources: {}
+
+    - name: Read the pair's slice limit
+      ansible.builtin.command: >-
+        cat /sys/fs/cgroup/user.slice/user-{{ ansible_facts.getent_passwd['selfhosted-pair'][1] }}.slice/memory.max
+      register: __pair_slice_max
+      changed_when: false
+      # systemd realizes cgroup changes from its event loop, just after the reload returns
+      until: __pair_slice_max.stdout == 'max'
+      retries: 5
+      delay: 1
+
+    - name: Check the pair's slice has no drop-in and no limit
+      ansible.builtin.import_role:
+        name: afmigoo.selfhosted.container
+        tasks_from: verification
+      vars:
+        container_name: pair-web
+        container_user: selfhosted-pair
+        container_host_mounts: []
+        container_resources: {}
+        container_user_resources: {}
+
+    - name: Check the limit is lifted
+      ansible.builtin.assert:
+        that:
+          - __pair_slice_max.stdout == 'max'
+        fail_msg: "user-<uid>.slice of selfhosted-pair still has memory.max {{ __pair_slice_max.stdout }}"
         quiet: true

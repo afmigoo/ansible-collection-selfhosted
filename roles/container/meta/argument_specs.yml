@@ -182,6 +182,49 @@ argument_specs:
         type: int
         default: 65536
         description: Size of the service user's subordinate id range.
+      container_resources:
+        type: dict
+        default: {}
+        description:
+          - Resource limits of this container, written into its unit's [Service] section (MemoryLow=, MemoryHigh=,
+            MemoryMax=, CPUWeight=, CPUQuota=, TasksMax=). systemd applies them to the unit's cgroup in the service
+            user's systemd, which holds conmon and, one level below, the container. A change restarts the container.
+          - These are systemd cgroup limits, not podman's --memory/--cpus; don't add those in container_extra too.
+          - memory_low only protects as much as every cgroup above it does (container_user_resources and user.slice,
+            see afmigoo.provision.podman). IO limits aren't offered, the io controller isn't delegated to user
+            managers.
+          - Empty sets none.
+        options: &resource_options
+          memory_low:
+            type: raw
+            description: MemoryLow=, memory kept under pressure. Bytes with K/M/G/T, 0-100% of RAM or infinity.
+          memory_high:
+            type: raw
+            description: MemoryHigh=, above this the processes are throttled and reclaimed. Same format as memory_low.
+          memory_max:
+            type: raw
+            description: MemoryMax=, hard limit; the kernel OOM-kills inside the cgroup above it. Same format as memory_low.
+          cpu_weight:
+            type: int
+            description: CPUWeight=, 1-10000 (systemd default 100); only matters when CPUs are contended.
+          cpu_quota:
+            type: str
+            description: CPUQuota=, e.g. 200% for two CPUs' worth; caps even on an idle host.
+          tasks_max:
+            type: raw
+            description: TasksMax=, a number, 0-100% of the kernel limit or infinity.
+      container_user_resources:
+        type: dict
+        default: {}
+        description:
+          - Resource limits of all containers of container_user together (e.g. all of one app's containers), written as
+            the root-owned drop-in /etc/systemd/system/user-<uid>.slice.d/50-selfhosted-resources.conf on the user's
+            slice. A daemon-reload and a no-op unit started in the slice apply them without a restart (a reload alone
+            doesn't update an active slice's cgroup files).
+          - Every call for one container_user must pass the same value; the role fails when a call in the same run
+            passes another one. App roles pass their <app>_user_resources to each of their containers.
+          - Empty writes no drop-in and removes the role's earlier one.
+        options: *resource_options
   user:
     short_description: Create a container's service user
     description:
@@ -226,8 +269,8 @@ argument_specs:
   verification:
     short_description: Verify a container
     description:
-      - Checks that the container's user service is active and its container is running, and that the system units
-        that provide its host mounts have loaded its drop-in.
+      - Checks that the container's user service is active and its container is running, that the system units
+        that provide its host mounts have loaded its drop-in, and that its resources are applied.
     author: afmigoo
     options:
       container_name:
@@ -245,3 +288,17 @@ argument_specs:
         description:
           - The container's host mounts, as main takes them; checks that the unit of each (see main) has loaded the
             container's drop-in.
+      container_resources:
+        type: dict
+        default: {}
+        description:
+          - The container's resources, as main takes them; checks systemd applied them to the container's unit and that
+            the container runs inside that unit's cgroup. Empty checks nothing.
+        options: *resource_options
+      container_user_resources:
+        type: dict
+        default: {}
+        description:
+          - The user's slice resources, as main takes them; checks systemd applied them to user-<uid>.slice. Empty
+            checks that the role's drop-in is absent.
+        options: *resource_options

@@ -52,6 +52,12 @@ ExecStartPre=/usr/bin/mountpoint -q {{ mount.host }}
 {% endfor %}
 RestartSec=10
 {% endif %}
+{% if container_resources | length > 0 %}
+# container_resources: systemd applies them to this unit's cgroup, which holds conmon and the container
+{% for key, value in container_resources | dictsort %}
+{{ _container_resource_directives[key].directive }}={{ value }}
+{% endfor %}
+{% endif %}
 {% for line in container_service_extra %}
 {{ line }}
 {% endfor %}

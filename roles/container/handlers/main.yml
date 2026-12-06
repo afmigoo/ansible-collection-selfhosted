@@ -26,3 +26,14 @@
 - name: Reload the system's systemd for the mount drop-ins
   ansible.builtin.systemd_service:
     daemon_reload: true
+
+# A reload updates the slice's properties but not its cgroup files while it is active (systemd 257): systemd writes
+# those when a unit in the slice starts, and a lingering user's slice sees no new system units. So start a no-op one
+# in it, which applies them without restarting anything
+- name: Reload the system's systemd for the user slice
+  ansible.builtin.systemd_service:
+    daemon_reload: true
+
+- name: Apply the user slice's resources
+  ansible.builtin.command: systemd-run --quiet --wait --collect --slice=user-{{ _container_uid }}.slice /bin/true
+  changed_when: true

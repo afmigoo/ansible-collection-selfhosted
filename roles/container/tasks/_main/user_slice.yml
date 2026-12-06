@@ -1,0 +1,39 @@
+---
+# container_user_resources: limits for all containers of container_user together, on the user-<uid>.slice that holds
+# its user@<uid>.service (its systemd and every container in it). Root-owned, so the service user can't lift them.
+# Every call for the user writes the same file (preparation checks they pass the same values). The handlers apply a
+# changed drop-in to the running slice without restarting anything
+- name: Name the user slice's drop-in
+  ansible.builtin.set_fact:
+    _container_user_slice_dropin: /etc/systemd/system/user-{{ _container_uid }}.slice.d/50-selfhosted-resources.conf
+
+- name: Create the user slice's drop-in directory
+  ansible.builtin.file:
+    path: "{{ _container_user_slice_dropin | dirname }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  when: container_user_resources | length > 0
+
+- name: Write the user slice's resource drop-in
+  ansible.builtin.template:
+    src: etc/systemd/system/user-slice-resources.conf.j2
+    dest: "{{ _container_user_slice_dropin }}"
+    owner: root
+    group: root
+    mode: "0644"
+  when: container_user_resources | length > 0
+  notify:
+    - Reload the system's systemd for the user slice
+    - Apply the user slice's resources
+
+# Only the role's own drop-in; the directory may hold others
+- name: Remove the user slice's resource drop-in
+  ansible.builtin.file:
+    path: "{{ _container_user_slice_dropin }}"
+    state: absent
+  when: container_user_resources | length == 0
+  notify:
+    - Reload the system's systemd for the user slice
+    - Apply the user slice's resources

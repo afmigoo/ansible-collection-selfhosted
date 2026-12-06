@@ -60,9 +60,30 @@ container_network: ""
 # network once; later changes need it removed first (podman network rm, with its containers stopped)
 container_network_extra: []
 
+# Resource limits of this container, written into its unit's [Service] section, so systemd applies them to the unit's
+# cgroup in the service user's systemd, which holds conmon and the container. Keys: memory_low, memory_high,
+# memory_max (bytes with K/M/G/T, a percentage of RAM or infinity), cpu_weight (1-10000), cpu_quota (e.g. 200%),
+# tasks_max (a number, a percentage or infinity). Empty: none
+container_resources: {}
+# The same keys for all containers of container_user together, written as a root-owned drop-in on its
+# user-<uid>.slice (/etc/systemd/system/user-<uid>.slice.d/50-selfhosted-resources.conf). Every call for one
+# container_user must pass the same value (the role fails when calls in one run differ). Empty: no drop-in, and a
+# stale one is removed
+container_user_resources: {}
+
 # Subordinate id ranges are handed out from here when the service user has none
 container_subid_start: 100000
 container_subid_count: 65536
 
 # Restart even if nothing here changed; app roles set it when their own config files changed
 container_restart: false
+
+# Private, not meant to be overridden: resource key -> systemd directive, and the D-Bus property verification reads it
+# back from
+_container_resource_directives:
+  memory_low: {directive: MemoryLow, property: MemoryLow}
+  memory_high: {directive: MemoryHigh, property: MemoryHigh}
+  memory_max: {directive: MemoryMax, property: MemoryMax}
+  cpu_weight: {directive: CPUWeight, property: CPUWeight}
+  cpu_quota: {directive: CPUQuota, property: CPUQuotaPerSecUSec}
+  tasks_max: {directive: TasksMax, property: TasksMax}

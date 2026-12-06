@@ -1,0 +1,8 @@
+#jinja2: lstrip_blocks: True
+# {{ ansible_managed }}
+# container_user_resources of {{ container_user }} (afmigoo.selfhosted.container): limits for all its containers
+# together, rendered for /etc/systemd/system/user-{{ _container_uid }}.slice.d/
+[Slice]
+{% for key, value in container_user_resources | dictsort %}
+{{ _container_resource_directives[key].directive }}={{ value }}
+{% endfor %}

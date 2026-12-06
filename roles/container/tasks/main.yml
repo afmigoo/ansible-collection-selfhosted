@@ -18,6 +18,10 @@
     - name: Image, unit and service
       when: _container_uid | length > 0
       block:
+        - name: Resources of the user's slice
+          ansible.builtin.import_tasks: _main/user_slice.yml
+          tags: [container, container_resources]
+
         - name: Host mounts
           ansible.builtin.import_tasks: _main/host_mounts.yml
           tags: [container, container_host_mounts]

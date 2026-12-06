@@ -483,6 +483,90 @@ anything unless:
   range rules count), e.g. `harden_ufw_allowed_ports: [{port: 80}, {port: 443}]`.
   HTTP/3 also wants the HTTPS port over UDP, which the role doesn't check.
 
+### Resource limits
+
+Limits are systemd cgroup settings at three levels, each a cgroup further up
+the tree. A busy app can use the whole host while the others idle, and when
+several are busy at once, the levels decide who gets what:
+
+| Level | systemd unit | Variables |
+|-------|--------------|-----------|
+| One container | the container's unit in its user's systemd | `container_resources`, per app e.g. `immich_server_resources` |
+| One app (all containers of its service user) | drop-in on `user-<uid>.slice` | `container_user_resources`, per app `<app>_user_resources` |
+| The S3 mounts (system units) | drop-in on `selfhosted.slice` | `s3_mount_slice_resources` |
+| Host-wide | drop-ins on `system.slice` and `user.slice` | `podman_system_slice_resources` and `podman_user_slice_resources` in `afmigoo.provision.podman` |
+
+All of them take the same keys, also in `afmigoo.provision.podman`, and all
+are empty by default (no limits):
+
+```yaml
+immich_server_resources:
+  memory_low: 256M      # MemoryLow=: bytes with K/M/G/T, 0-100% of RAM or infinity
+  memory_high: 1536M    # MemoryHigh=: throttled and reclaimed above this
+  memory_max: 2G        # MemoryMax=: OOM-killed inside the cgroup above it
+  cpu_weight: 100       # CPUWeight=: 1-10000, systemd's default is 100
+  # cpu_quota: 200%     # CPUQuota=: a cap even on an idle host (100% is one CPU)
+  # tasks_max: 4096     # TasksMax=: a number, 0-100% or infinity
+```
+
+| App | Containers | Its user's slice |
+|-----|-----------|------------------|
+| `immich` | `immich_server_resources`, `immich_ml_resources`, `immich_postgres_resources`, `immich_redis_resources` | `immich_user_resources` |
+| `caddy` | `caddy_resources` | `caddy_user_resources` |
+| `minecraft` | `minecraft_resources` (`memory_high` and `memory_max` above `minecraft_memory`, the JVM needs more than its heap) | `minecraft_user_resources` |
+
+- The container level goes into the unit's `[Service]` section. Quadlet runs
+  podman with `--cgroups=split`: conmon stays in the unit's cgroup and the
+  container gets one below it, so the unit's limits bind the container. A
+  change restarts the container. These are not podman's `--memory`/`--cpus`;
+  don't add those through `container_extra` as well.
+- The app level is a root-owned drop-in,
+  `/etc/systemd/system/user-<uid>.slice.d/50-selfhosted-resources.conf`, so
+  the service user can't lift it. It covers the user's systemd and everything
+  in it. A change applies without a restart; empty removes it. A
+  `daemon-reload` alone only updates systemd's view of an active slice, not
+  its cgroup (systemd 257): systemd writes the files when a unit starts in the
+  slice, so the role starts a no-op `systemd-run` unit there. All containers
+  of one user share the slice, so every `container` call for that user must
+  pass the same `container_user_resources`: the role fails when a call in the
+  same run passes other values. The app roles pass their
+  `<app>_user_resources` to each of their containers.
+- `s3_mount`'s rclone units are system units and run in `selfhosted.slice`, a
+  sibling of `system.slice` and `user.slice`, so they neither eat into
+  `system.slice`'s protection nor share `user.slice`'s cap.
+- The container and app levels need the `memory`, `cpu` and `pids`
+  controllers in the user's systemd. systemd delegates them to
+  `user@<uid>.service` by default, and the verification checks it. The io
+  controller isn't delegated, so there are no IO limits.
+- The `verification` entry points compare the values with what systemd
+  applied (the numbers behind `systemctl show`) and check that each
+  container runs inside its unit's cgroup. Pass them the same variables.
+
+Suggested values (not defaults) for a server that idles most of the time and
+runs one busy app at a time, where system services must not be throttled and
+nothing outside the containers may be OOM-killed:
+
+- No `cpu_quota` anywhere: a quota caps even an idle host, while weights only
+  act when CPUs are contended, so a busy app still gets every core.
+  `cpu_weight` on an app's slice (or a container) sets its share when
+  several apps are busy.
+- Per app, `memory_high` a little below `memory_max` (e.g. 1.5G and 2G): the
+  app is throttled and reclaimed before anything is killed, which matters most
+  without swap. Above `memory_max` the kernel OOM-kills a process inside that
+  app, not elsewhere. The unit keeps running (Quadlet units have
+  `OOMPolicy=continue`); if the container's main process was the one killed,
+  `Restart=always` restarts the container.
+- `memory_low` only protects as much as every cgroup above it does: cgroup v2
+  caps a child's protection at its parent's. An app's `memory_low` does
+  nothing unless `user.slice` has a `memory_low` at least as large as the sum
+  of the apps' own (`podman_user_slice_resources`), and a container's
+  `memory_low` only shares out its app's.
+- The host-wide level comes from `afmigoo.provision.podman`: `memory_low`
+  and `cpu_weight` for `system.slice`, a `memory_max`/`memory_high` cap for
+  `user.slice` (RAM minus about 1 to 1.5G) so an OOM stays among the
+  containers. Leave room in that cap for `selfhosted.slice` (`rclone` needs
+  little memory: its cache is on disk).
+
 ### Container (for app roles)
 
 `container` does nothing alone. An app role includes it once per container,
@@ -521,6 +605,8 @@ with its inputs as `vars:` and `apply: tags:` so the app's tags reach it:
     # container_service_extra: []               # raw [Service] lines, after (and overriding) the role's
     # container_network: ""                     # private Quadlet network shared by the user's containers
     # container_network_extra: []               # raw [Network] lines, e.g. [Subnet=10.89.0.0/24]
+    # container_resources: {}                  # this container's limits (see Resource limits)
+    # container_user_resources: {}             # all of container_user's containers; same in every call
     container_restart: "{{ __myapp_config is changed }}"           # restart for the app's own config files
   tags: [myapp]
 ```
@@ -682,6 +768,11 @@ the role's `verification` entry point on all of them at once, and destroys them.
   the container, and the drop-in goes when the mount no longer names the unit.
   Two more busybox containers share one account and a private network: one
   fetches from the other by name, and its unit is ordered after it.
+  The test vars set small `container_resources` and `container_user_resources`:
+  `verify.yml` reads them from the cgroup files, has an allocation above
+  `memory_max` OOM-killed in the container, checks that a call passing other
+  user resources for the same account fails, and that empty ones remove the
+  slice's drop-in and its limit.
 - `systemd_service` runs a shell loop as a system unit (shared platforms, as
   `container`). Before converge it runs converge in check mode on the fresh
   hosts. `verify.yml` also checks that the service gets its secrets literally,

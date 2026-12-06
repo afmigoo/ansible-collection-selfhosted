@@ -76,3 +76,86 @@
       | map(attribute='__container_mount.host') | join(', ') }} is not an active mountpoint. Mount it first (e.g. with
       afmigoo.selfhosted.s3_mount), or set require_mountpoint: false for a plain directory.
     quiet: true
+
+# Sizes are bytes with an optional K/M/G/T suffix (base 1024, as systemd reads them); percentages may have up to two
+# decimals. The same checks as afmigoo.provision.podman's slice resources; argument_specs already rejects unknown keys
+- name: Check container_resources and container_user_resources
+  ansible.builtin.assert:
+    that:
+      - __container_bad | length == 0
+    fail_msg: "{{ __container_level.name }}: {{ __container_bad }}"
+    quiet: true
+  vars:
+    __container_res: "{{ __container_level.resources }}"
+    __container_pct_re: '^[0-9]+(\.[0-9]{1,2})?%$'
+    __container_size_re: '^[0-9]+[KMGT]?$'
+    __container_bad: >-
+      {%- set bad = [] -%}
+      {%- for key in ['memory_low', 'memory_high', 'memory_max'] if key in __container_res -%}
+        {%- set v = __container_res[key] | string -%}
+        {%- if not (v == 'infinity' or v is match(__container_size_re) or (v is match(__container_pct_re) and v[:-1] | float <= 100)) -%}
+          {%- set _ = bad.append(key ~ ' must be bytes with an optional K/M/G/T suffix, 0-100% or infinity, not ' ~ v) -%}
+        {%- endif -%}
+      {%- endfor -%}
+      {%- if 'cpu_weight' in __container_res -%}
+        {%- set v = __container_res.cpu_weight | string -%}
+        {%- if not (v is match('^[0-9]+$') and 1 <= v | int <= 10000) -%}
+          {%- set _ = bad.append('cpu_weight must be 1-10000, not ' ~ v) -%}
+        {%- endif -%}
+      {%- endif -%}
+      {%- if 'cpu_quota' in __container_res -%}
+        {%- set v = __container_res.cpu_quota | string -%}
+        {%- if not (v is match(__container_pct_re) and v[:-1] | float > 0) -%}
+          {%- set _ = bad.append('cpu_quota must be a percentage above 0 (100% is one CPU), not ' ~ v) -%}
+        {%- endif -%}
+      {%- endif -%}
+      {%- if 'tasks_max' in __container_res -%}
+        {%- set v = __container_res.tasks_max | string -%}
+        {%- if not (v == 'infinity' or (v is match('^[0-9]+$') and v | int >= 1) or (v is match(__container_pct_re) and v[:-1] | float <= 100)) -%}
+          {%- set _ = bad.append('tasks_max must be a number, 0-100% or infinity, not ' ~ v) -%}
+        {%- endif -%}
+      {%- endif -%}
+      {%- set high = __container_res.memory_high | default('') | string -%}
+      {%- set max = __container_res.memory_max | default('') | string -%}
+      {%- if high is match(__container_size_re) and max is match(__container_size_re) and high | human_to_bytes > max | human_to_bytes -%}
+        {%- set _ = bad.append('memory_high (' ~ high ~ ') is above memory_max (' ~ max ~ '), so it never throttles') -%}
+      {%- endif -%}
+      {{ bad | join('; ') }}
+  loop:
+    - {name: container_resources, resources: "{{ container_resources }}"}
+    - {name: container_user_resources, resources: "{{ container_user_resources }}"}
+  loop_control:
+    loop_var: __container_level
+    label: "{{ __container_level.name }}"
+
+# All containers of one user share its user-<uid>.slice, so each call writes the same drop-in: a call that passed
+# other values would silently replace an earlier one's
+- name: Check container_user_resources matches the earlier calls for this user
+  ansible.builtin.assert:
+    that:
+      - container_user not in (_container_user_resources_seen | default({}))
+        or _container_user_resources_seen[container_user] == container_user_resources
+    fail_msg: >-
+      container_user_resources of {{ container_name }} ({{ container_user_resources }}) differs from an earlier call for
+      {{ container_user }} in this run ({{ (_container_user_resources_seen | default({}))[container_user] | default({}) }}).
+      All containers of one user share its user slice; pass the same container_user_resources to each of them.
+    quiet: true
+
+- name: Remember container_user_resources for this user
+  ansible.builtin.set_fact:
+    _container_user_resources_seen: "{{ _container_user_resources_seen | default({}) | combine({container_user: container_user_resources}) }}"
+
+# MemoryMax= and friends need the unified cgroup hierarchy (cgroup v2)
+- name: Look for the unified cgroup hierarchy
+  ansible.builtin.stat:
+    path: /sys/fs/cgroup/cgroup.controllers
+  register: __container_cgroup2
+  when: (container_resources | length > 0) or (container_user_resources | length > 0)
+
+- name: Check that the host uses cgroup v2
+  ansible.builtin.assert:
+    that:
+      - __container_cgroup2.stat.exists
+    fail_msg: container_resources and container_user_resources need cgroup v2 (the unified hierarchy).
+    quiet: true
+  when: (container_resources | length > 0) or (container_user_resources | length > 0)

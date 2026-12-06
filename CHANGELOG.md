@@ -60,6 +60,18 @@
   environment. The `verification` entry point pings machine learning from the server. The `immich` scenario now runs
   machine learning (smart search, faces and OCR off) on hosts rebooted with `ipv6.disable=1`, an external library and
   an environment override, and restarts the library mount, expecting the server to restart and read it again.
+- `container`: resource limits as systemd cgroup settings. `container_resources` (`memory_low`, `memory_high`,
+  `memory_max`, `cpu_weight`, `cpu_quota`, `tasks_max`, checked as in `afmigoo.provision.podman`) go into the
+  container's unit as `MemoryLow=` ... `TasksMax=`, so they bind conmon and the container (Quadlet's
+  `--cgroups=split`); a change restarts the container. `container_user_resources` (same keys) limits all containers of
+  `container_user` together as a root-owned drop-in `/etc/systemd/system/user-<uid>.slice.d/50-selfhosted-resources.conf`,
+  applied without a restart (a daemon-reload alone doesn't update an active slice's cgroup files, so the role starts a
+  no-op unit in the slice); empty removes it. Calls for one user must pass the same value (the
+  role fails when a call in the same run differs). Both need cgroup v2. The `verification` entry point takes both and
+  compares them with what systemd applied, checks the container runs inside its unit's cgroup and that the user's
+  systemd has the `memory`, `cpu` and `pids` controllers, and fails on a leftover slice drop-in. The `container`
+  scenario reads the cgroup files, has an allocation above `memory_max` OOM-killed, and checks the conflict check and
+  the removal.
 
 ## 0.2.0
 

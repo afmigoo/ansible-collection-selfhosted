@@ -2,7 +2,9 @@
 # Tests the container role alone: converge and verify run it with roles/container/vars/test.yml (vars_from: test),
 # a pulled busybox httpd, then idempotence and its verification entry point.
 # prepare.yml installs podman, which the role expects, and mounts the tmpfs for container_host_mounts; verify.yml
-# also checks the host mount's wiring (and its stand-in unit's drop-in), the foreign-account guard, and two containers
-# sharing a user and a network.
+# also checks the host mount's wiring (and its stand-in unit's drop-in), the foreign-account guard, two containers
+# sharing a user and a network, and that the resource limits reach the cgroup files and bind (an allocation above
+# memory_max is OOM-killed), that calls for one user can't pass different user resources, and that empty ones lift
+# the user slice's limit.
 provisioner:
   name: ansible

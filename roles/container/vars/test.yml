@@ -20,3 +20,18 @@ container_host_mounts:
     path: /share
     group: molecule-share
     unit: molecule-share.service
+# Small limits; verify.yml reads them back from the cgroup files and checks memory_max and tasks_max bind the container.
+# MemorySwapMax=0 makes the memory limit an OOM kill even on a host with swap
+container_resources:
+  memory_low: 16M
+  memory_high: 96M
+  memory_max: 128M
+  cpu_weight: 50
+  cpu_quota: 50%
+  tasks_max: 32
+container_user_resources:
+  memory_high: 384M
+  memory_max: 512M
+  cpu_weight: 200
+  tasks_max: 256
+container_service_extra: [MemorySwapMax=0]
