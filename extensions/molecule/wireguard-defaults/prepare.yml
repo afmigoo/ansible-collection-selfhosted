@@ -1,0 +1,73 @@
+---
+- name: Prepare
+  hosts: all
+  gather_facts: false
+  become: true
+  tasks:
+    # podman is what afmigoo.provision.podman installs (the container role installs acl itself); wireguard-tools
+    # for the clients
+    - name: Install podman and wireguard-tools
+      ansible.builtin.apt:
+        name: [podman, uidmap, wireguard-tools]
+        update_cache: true
+        cache_valid_time: 3600
+
+    - name: Create the folders the host serves on 127.0.0.1
+      ansible.builtin.file:
+        path: /srv/molecule-wg-{{ __wireguard_port }}
+        state: directory
+        mode: "0755"
+      loop: [8098, 8099]
+      loop_control:
+        loop_var: __wireguard_port
+
+    - name: Write the pages the host serves on 127.0.0.1
+      ansible.builtin.copy:
+        content: served on {{ __wireguard_port }}
+        dest: /srv/molecule-wg-{{ __wireguard_port }}/index.html
+        mode: "0644"
+      loop: [8098, 8099]
+      loop_control:
+        loop_var: __wireguard_port
+
+    # Stand-ins for app containers published on 127.0.0.1
+    - name: Serve them on 127.0.0.1
+      ansible.builtin.command:
+        argv: [systemd-run, --unit, "molecule-http-{{ __wireguard_port }}", python3, -m, http.server, --bind, 127.0.0.1,
+               --directory, "/srv/molecule-wg-{{ __wireguard_port }}", "{{ __wireguard_port }}"]
+      changed_when: true
+      loop: [8098, 8099]
+      loop_control:
+        loop_var: __wireguard_port
+
+    # Each client sits in a network namespace behind a veth pair and reaches the server on the host's 192.168.250.1,
+    # like a device on the LAN. wg0 is a client interface with no server peer yet: verify.yml adds it, since the
+    # server's key and port come from the scenario. Throwaway keys, the peers of roles/wireguard/vars/test*.yml
+    - name: Set up the WireGuard clients
+      ansible.builtin.shell:
+        cmd: |
+          set -eu
+          mkdir -p -m 0700 /etc/wireguard
+          ip netns add molecule-wg{{ __wireguard_client.n }}
+          ip link add mwg{{ __wireguard_client.n }} type veth peer name eth0 netns molecule-wg{{ __wireguard_client.n }}
+          ip address add 192.168.250.{{ __wireguard_client.n * 4 - 3 }}/30 dev mwg{{ __wireguard_client.n }}
+          ip link set mwg{{ __wireguard_client.n }} up
+          ip netns exec molecule-wg{{ __wireguard_client.n }} sh -eu -c '
+            ip link set lo up
+            ip address add 192.168.250.{{ __wireguard_client.n * 4 - 2 }}/30 dev eth0
+            ip link set eth0 up
+            ip link add wg0 type wireguard
+            umask 077  # Ubuntu 26.04 confines wg with AppArmor: it may read keys in /etc/wireguard, not /run
+            echo {{ __wireguard_client.key }} > /etc/wireguard/molecule-wg{{ __wireguard_client.n }}.key
+            wg set wg0 private-key /etc/wireguard/molecule-wg{{ __wireguard_client.n }}.key
+            ip address add {{ __wireguard_client.address }}/32 dev wg0
+            ip link set wg0 up
+            ip route add 10.13.13.0/24 dev wg0'
+        executable: /bin/bash
+      changed_when: true
+      loop:
+        - {n: 1, address: 10.13.13.130, key: +DIeUHBs4d5EAed67a5Smh9Vo5Pon+raGT3JkZQH3Fc=}
+        - {n: 2, address: 10.13.13.131, key: EOaySmZ/5dIrVYf5HcjnBemZtNJZ/KlYwWC3mXg76kc=}
+      loop_control:
+        loop_var: __wireguard_client
+        label: molecule-wg{{ __wireguard_client.n }}

@@ -1,0 +1,34 @@
+---
+- name: Verify
+  hosts: all
+  gather_facts: false
+  become: true
+  tasks:
+    - name: Check the service is active, wg0 up and its peers right
+      ansible.builtin.import_role:
+        name: afmigoo.selfhosted.wireguard
+        tasks_from: verification
+        vars_from: test
+
+    # Test fixture only: the client from prepare.yml learns the server's generated key and port (wg set replaces the
+    # peer's settings, so a second run changes nothing)
+    - name: Point the client at the server
+      ansible.builtin.command:
+        argv: [ip, netns, exec, molecule-wg1, wg, set, wg0, peer, "{{ _wireguard_public_key }}",
+               endpoint, "192.168.250.1:51820", allowed-ips, 10.13.13.0/24, persistent-keepalive, "5"]
+      changed_when: false
+
+    # The first request also waits for the handshake
+    - name: Fetch the host's 127.0.0.1 pages through the tunnel
+      ansible.builtin.command:
+        argv: [ip, netns, exec, molecule-wg1, python3, -c,
+               "import urllib.request; print(urllib.request.urlopen('http://10.13.13.1:{{ __wireguard_port }}/', timeout=5).read().decode())"]
+      register: __wireguard_page
+      changed_when: false
+      until: __wireguard_page.rc == 0
+      retries: 5
+      delay: 2
+      failed_when: __wireguard_page.stdout != 'served on ' ~ __wireguard_port
+      loop: [8098, 8099]
+      loop_control:
+        loop_var: __wireguard_port

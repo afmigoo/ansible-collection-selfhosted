@@ -16,6 +16,7 @@ container a Quadlet unit in that user's systemd.
 | `afmigoo.selfhosted.dufs` | dufs file server (web UI and WebDAV) on `127.0.0.1:8080` for a reverse proxy, run with `container`; one root per instance, such as an `s3_mount` bucket, accounts with SHA-512 crypt password hashes in a 0600 config file, upload on, delete, search and zip off by default |
 | `afmigoo.selfhosted.immich` | Immich photo server: server, machine learning, Postgres and Valkey as four containers of one account on a private network, server on `127.0.0.1:2283` for a reverse proxy; media in `/srv/<name>`, any folder movable elsewhere; system config rendered from variables |
 | `afmigoo.selfhosted.caddy` | Caddy as the host's only reverse proxy and TLS terminator (automatic HTTPS), rootless on the host network via `container`: HTTP on 80, HTTPS on `caddy_https_port`, one site per `caddy_sites` entry proxying to 127.0.0.1; checks, never sets, the unprivileged port sysctl and ufw |
+| `afmigoo.selfhosted.wireguard` | WireGuard VPN on UDP 51820, rootless via `container`: its peers reach the host's 127.0.0.1 ports (where the other roles publish their apps) on the server's VPN address, optionally only some ports; peers route only the VPN subnet, the server key is generated or given, and the role prints each peer's client config |
 | `afmigoo.selfhosted.minecraft` | Paper or Fabric Minecraft server. Builds its image on the host (mcrcon from source, Eclipse Temurin 25 JRE; the Paper jar or the Fabric installer checked against its sha256), downloads Fabric mods, manages `eula.txt` and chosen `server.properties` keys, runs it with `container` |
 
 Every role is opt-in: it does nothing unless `<role>_enable: true`. Options are
@@ -44,6 +45,7 @@ you (e.g. `harden_ufw_allowed_ports` in `afmigoo.provision.harden`); the
 | `afmigoo.selfhosted.immich` | `immich` |
 | `afmigoo.selfhosted.immich_from_scratch` | `afmigoo.provision.base`, `harden` and `podman`, then `immich` |
 | `afmigoo.selfhosted.caddy` | `caddy` |
+| `afmigoo.selfhosted.wireguard` | `wireguard` |
 | `afmigoo.selfhosted.verify` | the `verification` entry point of every app role whose `<role>_enable` is true |
 
 Each app has two playbooks: `<app>` applies only its role and expects podman
@@ -690,6 +692,60 @@ anything unless:
   range rules count), e.g. `harden_ufw_allowed_ports: [{port: 80}, {port: 443}]`.
   HTTP/3 also wants the HTTPS port over UDP, which the role doesn't check.
 
+### WireGuard
+
+```yaml
+- name: WireGuard
+  hosts: storage
+  gather_facts: false
+  become: true
+  vars:
+    wireguard_enable: true
+    # wireguard_listen_address: 0.0.0.0     # default: peers come from outside
+    # wireguard_port: 51820                 # default, UDP; open it in the firewall
+    # wireguard_address: 10.13.13.1/24      # default: the server's VPN address and the VPN subnet
+    wireguard_endpoint: vpn.example.org     # only for the client configs the role prints
+    # wireguard_private_key: "{{ vault_wireguard_key }}"   # default: generated once, kept on the host
+    wireguard_peers:
+      - name: phone
+        public_key: "..."                   # wg pubkey on the device
+        address: 10.13.13.2                 # in the VPN subnet
+      - name: laptop
+        public_key: "..."
+        address: 10.13.13.3
+    # wireguard_host_ports: [8080, 2283]    # default []: every 127.0.0.1 port
+  roles:
+    - role: afmigoo.selfhosted.wireguard
+```
+
+The VPN gives its peers the host's `127.0.0.1`, where the other roles publish
+their apps by default: with the settings above, a peer reaches dufs on
+`http://10.13.13.1:8080` and Immich on `http://10.13.13.1:2283`, and nobody
+outside the VPN reaches either. None of those roles changes; keep their
+`<role>_listen_address` at `127.0.0.1`. `wireguard_host_ports` limits peers to
+some ports; empty lets them reach every port on the host's `127.0.0.1`,
+including services that aren't containers. Peers can't reach each other or the
+internet through the server, and each one routes only the VPN subnet through
+the tunnel (split tunnel). IPv4 only.
+
+WireGuard runs rootless, as `selfhosted-wireguard`, in a container built on the
+host from Alpine. `wg0` and its nftables rules live in the container's own
+network namespace; it forwards the peers' traffic to its default gateway, which
+podman's network helper maps to the host's `127.0.0.1` (pasta with `--map-gw`
+on podman 5, slirp4netns with `allow_host_loopback` on podman 4). Services see
+those connections coming from `127.0.0.1`. The role loads the `wireguard`
+kernel module on the host (`/etc/modules-load.d/selfhosted-wireguard.conf`),
+which a rootless container can't.
+
+Without `wireguard_private_key` the server generates its key on the first run
+and keeps it in `/var/lib/selfhosted/wireguard/config/private.key`; back it up,
+since a new key means new client configs. Each run prints a client config per
+peer with the server's public key; fill in the device's own private key
+(`wg genkey` on the device, `wg pubkey` for the `public_key` above). The
+config sets `PersistentKeepalive = 25`, which keeps podman's UDP port
+forwarding open. Open `wireguard_port` over UDP in the firewall, e.g.
+`harden_ufw_allowed_ports: [{port: 51820, proto: udp}]`.
+
 ### Container (for app roles)
 
 `container` does nothing alone. An app role includes it once per container,
@@ -872,15 +928,16 @@ make build      # collection tarball
 ### Molecule tests
 
 `extensions/molecule/` has two scenarios per role (`container`, `systemd_service`, `s3_mount`, `caddy`,
-`minecraft`, `dufs`, `immich`): `<role>-defaults` runs it with only the variables it requires, from `roles/<role>/vars/test.yml`
+`minecraft`, `dufs`, `immich`, `wireguard`): `<role>-defaults` runs it with only the variables it requires, from `roles/<role>/vars/test.yml`
 (`import_role` with `vars_from: test`), and `<role>-full` with every feature at once, from
 `roles/<role>/vars/test-full.yml` (the role never loads these files itself). Each boots its VMs with
 vagrant-libvirt (Debian 13, Ubuntu 24.04 and 26.04 unless noted), runs prepare, converge, idempotence and verify
-on all of them at once, and destroys them. The `caddy`, `s3_mount`, `systemd_service` and `dufs` scenarios and `immich-defaults` also run
+on all of them at once, and destroys them. The `caddy`, `s3_mount`, `systemd_service`, `dufs` and `wireguard` scenarios and `immich-defaults` also run
 converge in check mode on the fresh hosts first.
 
 Keep the tests small. `prepare.yml` only provides what the role needs on a fresh host (podman, the Garage S3
-server for `s3_mount`, a tmpfs with a file for `dufs`, a backend and the lowered `net.ipv4.ip_unprivileged_port_start` for `caddy`), and a
+server for `s3_mount`, a tmpfs with a file for `dufs`, a backend and the lowered `net.ipv4.ip_unprivileged_port_start` for `caddy`, `wireguard-tools`, HTTP servers on
+`127.0.0.1` and WireGuard clients in network namespaces for `wireguard`), and a
 `-full` scenario reuses its `<role>-defaults` scenario's `prepare.yml`. `verify.yml` is a read-only smoke test from the
 outside: the role's `verification` entry point (unit active, container running, bucket mounted, port open), plus
 an HTTP request or a file the role writes where that's quick. It never restarts, reconfigures or re-runs the role.

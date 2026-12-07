@@ -1,0 +1,35 @@
+---
+- name: WireGuard VPN
+  when: wireguard_enable | bool
+  block:
+    - name: Preparation
+      ansible.builtin.import_tasks: preparation.yml
+      tags: [wireguard, always]
+
+    - name: Kernel module
+      ansible.builtin.import_tasks: _main/kernel.yml
+      tags: [wireguard, wireguard_kernel]
+
+    # The user has to own the config dir before the container first starts
+    - name: Create the service user
+      ansible.builtin.include_role:
+        name: afmigoo.selfhosted.container
+        tasks_from: user
+        apply:
+          tags: [wireguard, wireguard_config]
+      vars:
+        container_name: "{{ wireguard_name }}"
+        container_user: "{{ wireguard_user }}"
+      tags: [wireguard, wireguard_config]
+
+    - name: Config
+      ansible.builtin.import_tasks: _main/config.yml
+      tags: [wireguard, wireguard_config]
+
+    - name: Container
+      ansible.builtin.import_tasks: _main/container.yml
+      tags: [wireguard, wireguard_container]
+
+    - name: Peers' client configs
+      ansible.builtin.import_tasks: _main/peers.yml
+      tags: [wireguard, wireguard_peers]

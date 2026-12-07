@@ -1,0 +1,60 @@
+---
+- name: Verify
+  hosts: all
+  gather_facts: false
+  become: true
+  tasks:
+    - name: Check the service is active, wg0 up and its peers right
+      ansible.builtin.import_role:
+        name: afmigoo.selfhosted.wireguard
+        tasks_from: verification
+        vars_from: test-full
+
+    - name: Check the server uses the given key
+      ansible.builtin.assert:
+        that:
+          - _wireguard_public_key == 'fhASJCsRsl6tqs/HAPrrSqSuIUji3GrfubETDuACKEw='
+        fail_msg: "wg0's public key is {{ _wireguard_public_key }}, not the one of wireguard_private_key"
+
+    # Test fixture only: the clients from prepare.yml learn the server's port, each through its own veth pair (wg set
+    # replaces the peer's settings, so a second run changes nothing)
+    - name: Point the clients at the server
+      ansible.builtin.command:
+        argv: [ip, netns, exec, "molecule-wg{{ __wireguard_client }}", wg, set, wg0, peer, "{{ _wireguard_public_key }}",
+               endpoint, "192.168.250.{{ __wireguard_client * 4 - 3 }}:51821", allowed-ips, 10.13.13.128/25,
+               persistent-keepalive, "5"]
+      changed_when: false
+      loop: [1, 2]
+      loop_control:
+        loop_var: __wireguard_client
+
+    - name: Fetch the allowed port's page through each client's tunnel
+      ansible.builtin.command:
+        argv: [ip, netns, exec, "molecule-wg{{ __wireguard_client }}", python3, -c,
+               "import urllib.request; print(urllib.request.urlopen('http://10.13.13.129:8099/', timeout=5).read().decode())"]
+      register: __wireguard_page
+      changed_when: false
+      until: __wireguard_page.rc == 0
+      retries: 5
+      delay: 2
+      failed_when: __wireguard_page.stdout != 'served on 8099'
+      loop: [1, 2]
+      loop_control:
+        loop_var: __wireguard_client
+
+    # wireguard_host_ports leaves 8098 out: the server's own address has nothing on it, so the connection is refused
+    - name: Try the port left out
+      ansible.builtin.command:
+        argv: [ip, netns, exec, molecule-wg1, python3, -c,
+               "import urllib.request; urllib.request.urlopen('http://10.13.13.129:8098/', timeout=5)"]
+      register: __wireguard_blocked
+      changed_when: false
+      failed_when: __wireguard_blocked.rc == 0
+
+    # The server forwards nothing between peers
+    - name: Try to reach the other peer
+      ansible.builtin.command:
+        argv: [ip, netns, exec, molecule-wg1, ping, -c, "1", -W, "2", 10.13.13.131]
+      register: __wireguard_peer_ping
+      changed_when: false
+      failed_when: __wireguard_peer_ping.rc == 0

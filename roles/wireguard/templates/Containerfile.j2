@@ -1,0 +1,6 @@
+# {{ ansible_managed }}
+FROM {{ wireguard_base_image }}
+RUN apk add --no-cache iproute2 nftables wireguard-tools-wg
+COPY entrypoint.sh /usr/local/bin/entrypoint.sh
+RUN chmod 0755 /usr/local/bin/entrypoint.sh
+ENTRYPOINT ["/usr/local/bin/entrypoint.sh"]

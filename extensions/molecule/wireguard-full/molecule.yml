@@ -1,0 +1,20 @@
+---
+# The wireguard role with every option (roles/wireguard/vars/test-full.yml), on the wireguard-defaults scenario's
+# prepare.yml: two peers, a given server key, a /25 subnet and only port 8099 reachable. check runs converge in check
+# mode on the fresh hosts first.
+provisioner:
+  name: ansible
+  playbooks:
+    prepare: ../wireguard-defaults/prepare.yml
+scenario:
+  test_sequence:
+    - dependency
+    - destroy
+    - syntax
+    - create
+    - prepare
+    - check
+    - converge
+    - idempotence
+    - verify
+    - destroy

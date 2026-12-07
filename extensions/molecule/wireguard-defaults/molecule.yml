@@ -1,0 +1,20 @@
+---
+# The wireguard role with only what it needs (roles/wireguard/vars/test.yml): one peer, a generated server key.
+# prepare.yml installs podman and wireguard-tools, starts HTTP servers on the host's 127.0.0.1:8098 and 8099, and sets
+# up two WireGuard clients, each in a network namespace of its own behind a veth pair (host side 192.168.250.1). That
+# loads the wireguard module, so the role's modprobe isn't exercised here. verify.yml points the clients at the server
+# and fetches the host's pages through the tunnel. check runs converge in check mode on the fresh hosts first.
+provisioner:
+  name: ansible
+scenario:
+  test_sequence:
+    - dependency
+    - destroy
+    - syntax
+    - create
+    - prepare
+    - check
+    - converge
+    - idempotence
+    - verify
+    - destroy

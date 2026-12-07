@@ -1,0 +1,35 @@
+---
+# Master gate, the role does nothing unless enabled
+wireguard_enable: false
+
+# Container and unit name; the config lives in /var/lib/selfhosted/<name>/config, owned by wireguard_user
+wireguard_name: wireguard
+
+# System account that owns the container, passed to the container role as container_user
+wireguard_user: selfhosted-{{ wireguard_name }}
+
+# Base of the image the role builds on the host (adds wireguard-tools, iproute2 and nftables); pinned, bump it yourself
+wireguard_base_image: docker.io/library/alpine:3.22
+
+# Host address and UDP port peers connect to. Unlike the other app roles this is public by default: a VPN nobody can
+# reach is no use. Open the port in the firewall yourself
+wireguard_listen_address: 0.0.0.0
+wireguard_port: 51820
+
+# The server's address in the VPN, with the VPN subnet's prefix. Peers reach the host's 127.0.0.1 ports on this address
+# (e.g. dufs on 10.13.13.1:8080), and get addresses from the rest of the subnet
+wireguard_address: 10.13.13.1/24
+
+# Host name or address peers dial; only shown in the client configs the role prints. Empty: a placeholder
+wireguard_endpoint: ""
+
+# Server private key (base64, e.g. from `wg genkey`), best from a vault. Empty: the role generates one on the first run
+# and keeps it in /var/lib/selfhosted/<name>/config/private.key; back that file up, peers need its public key
+wireguard_private_key: ""
+
+# Peers: name (letters, digits, ., _ and -), public_key (base64, from `wg pubkey` on the device) and address (an IPv4
+# address in the subnet of wireguard_address, without prefix). Each peer routes only the VPN subnet through the tunnel
+wireguard_peers: []
+
+# Host 127.0.0.1 ports (TCP and UDP) peers may reach on the server's address. Empty: every port
+wireguard_host_ports: []

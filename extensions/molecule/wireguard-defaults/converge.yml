@@ -1,0 +1,10 @@
+---
+- name: Converge
+  hosts: all
+  gather_facts: false
+  become: true
+  tasks:
+    - name: Run the wireguard role with its test vars
+      ansible.builtin.import_role:
+        name: afmigoo.selfhosted.wireguard
+        vars_from: test

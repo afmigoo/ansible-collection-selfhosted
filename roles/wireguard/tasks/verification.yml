@@ -1,0 +1,40 @@
+---
+- name: Check the service and its container
+  ansible.builtin.include_role:
+    name: afmigoo.selfhosted.container
+    tasks_from: verification
+    apply:
+      tags: [wireguard, wireguard_verify]
+  vars:
+    container_name: "{{ wireguard_name }}"
+    container_user: "{{ wireguard_user }}"
+  tags: [wireguard, wireguard_verify]
+
+- name: Probe wg0
+  tags: [wireguard, wireguard_verify]
+  block:
+    - name: Read the server's public key
+      ansible.builtin.include_tasks:
+        file: _shared/public_key.yml
+        apply:
+          tags: [wireguard, wireguard_verify]
+
+    - name: Read wg0's peers
+      ansible.builtin.command:
+        argv: [podman, exec, "{{ wireguard_name }}", wg, show, wg0, peers]
+      become: true
+      become_user: "{{ wireguard_user }}"
+      environment:
+        XDG_RUNTIME_DIR: /run/user/{{ ansible_facts.getent_passwd[wireguard_user][1] }}
+      register: __wireguard_live_peers
+      changed_when: false
+      check_mode: false
+
+    - name: Assert wg0 has exactly the configured peers
+      ansible.builtin.assert:
+        that:
+          - __wireguard_live_peers.stdout_lines | sort == wireguard_peers | map(attribute='public_key') | sort
+        fail_msg: >-
+          wg0's peers {{ __wireguard_live_peers.stdout_lines | sort }} are not wireguard_peers'
+          {{ wireguard_peers | map(attribute='public_key') | sort }}. Run the role again.
+        quiet: true

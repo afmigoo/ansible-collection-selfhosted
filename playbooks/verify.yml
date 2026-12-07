@@ -40,3 +40,10 @@
         tasks_from: verification
       when: caddy_enable | default(false) | bool
       tags: [verify]
+
+    - name: Verify wireguard
+      ansible.builtin.include_role:
+        name: afmigoo.selfhosted.wireguard
+        tasks_from: verification
+      when: wireguard_enable | default(false) | bool
+      tags: [verify]

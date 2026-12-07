@@ -1,0 +1,70 @@
+---
+- name: Look up the service user
+  ansible.builtin.getent:
+    database: passwd
+    key: "{{ wireguard_user }}"
+    fail_key: false
+
+# In check mode a new user doesn't exist yet to own the files
+- name: Write the config
+  when: (ansible_facts.getent_passwd | default({}))[wireguard_user] | default(none) is not none
+  block:
+    - name: Create the config dir
+      ansible.builtin.file:
+        path: "{{ _wireguard_home }}/config"
+        state: directory
+        owner: "{{ wireguard_user }}"
+        group: "{{ wireguard_user }}"
+        mode: "0700"
+
+    - name: Write the given private key
+      ansible.builtin.copy:
+        content: "{{ wireguard_private_key }}\n"
+        dest: "{{ _wireguard_home }}/config/private.key"
+        owner: "{{ wireguard_user }}"
+        group: "{{ wireguard_user }}"
+        mode: "0600"
+      when: wireguard_private_key | length > 0
+      register: __wireguard_key_given
+      no_log: true
+
+    # 32 random bytes are a valid private key: WireGuard clamps it itself, as wg genkey does. Written once, never replaced
+    - name: Generate a private key
+      ansible.builtin.shell:
+        cmd: set -o pipefail && umask 077 && head -c 32 /dev/urandom | base64 > private.key.new && mv private.key.new private.key
+        executable: /bin/bash
+        chdir: "{{ _wireguard_home }}/config"
+        creates: private.key
+      when: wireguard_private_key | length == 0
+      register: __wireguard_key_generated
+
+    - name: Give the generated key to the service user
+      ansible.builtin.file:
+        path: "{{ _wireguard_home }}/config/private.key"
+        owner: "{{ wireguard_user }}"
+        group: "{{ wireguard_user }}"
+        mode: "0600"
+      when:
+        - wireguard_private_key | length == 0
+        - not (ansible_check_mode and __wireguard_key_generated is changed)
+
+    # wg setconf's format, without the private key (the container sets it from private.key)
+    - name: Write wg0.conf
+      ansible.builtin.template:
+        src: config/wg0.conf.j2
+        dest: "{{ _wireguard_home }}/config/wg0.conf"
+        owner: "{{ wireguard_user }}"
+        group: "{{ wireguard_user }}"
+        mode: "0600"
+        lstrip_blocks: true
+      register: __wireguard_wg_conf
+
+    - name: Write the nftables rules
+      ansible.builtin.template:
+        src: config/nftables.nft.j2
+        dest: "{{ _wireguard_home }}/config/nftables.nft"
+        owner: "{{ wireguard_user }}"
+        group: "{{ wireguard_user }}"
+        mode: "0600"
+        lstrip_blocks: true
+      register: __wireguard_nft

@@ -1,0 +1,10 @@
+# {{ ansible_managed }}
+[Interface]
+ListenPort = 51820
+{% for peer in wireguard_peers %}
+
+[Peer]
+# {{ peer.name }}
+PublicKey = {{ peer.public_key }}
+AllowedIPs = {{ peer.address }}/32
+{% endfor %}

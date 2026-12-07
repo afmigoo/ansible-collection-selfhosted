@@ -1,0 +1,108 @@
+---
+argument_specs:
+  main:
+    short_description: Run a WireGuard VPN in rootless podman that gives its peers the host's 127.0.0.1 ports
+    description:
+      - Runs WireGuard in a container built on the host from wireguard_base_image, with afmigoo.selfhosted.container as
+        the system account wireguard_user, listening for peers on wireguard_listen_address:wireguard_port (UDP, all
+        interfaces by default).
+      - Peers reach the host's 127.0.0.1 ports on the server's VPN address (wireguard_address, e.g. 10.13.13.1:8080 for
+        dufs), so services the other roles publish on 127.0.0.1 become reachable through the VPN and from nowhere else,
+        with none of those roles changed. wireguard_host_ports narrows that to some ports. Peers can't reach each other
+        or the internet through the server.
+      - wg0 and its nftables rules live in the container's own network namespace; the container DNATs the peers'
+        traffic to its gateway, which slirp4netns (podman 4) or pasta (podman 5) maps to the host's 127.0.0.1. The
+        role loads the wireguard kernel module on the host, which a rootless container can't.
+      - Each peer routes only the VPN subnet through the tunnel. The role prints a client config per peer, with the
+        server's public key, for the device's own private key.
+      - Needs podman >= 4.4 on the host (e.g. from afmigoo.provision.podman). IPv4 only.
+    author: afmigoo
+    options:
+      wireguard_enable:
+        type: bool
+        default: false
+        description: Master gate; the role does nothing unless true.
+      wireguard_name:
+        type: str
+        default: wireguard
+        description: Container and unit name; the config lives in /var/lib/selfhosted/<name>/config.
+      wireguard_user:
+        type: str
+        default: selfhosted-{{ wireguard_name }}
+        description: System account that owns the container, passed to the container role as container_user.
+      wireguard_base_image:
+        type: str
+        default: docker.io/library/alpine:3.22
+        description: Alpine image the role builds on, adding wireguard-tools, iproute2 and nftables. Pinned.
+      wireguard_listen_address:
+        type: str
+        default: 0.0.0.0
+        description: Host address the UDP port is published on; all interfaces by default, since peers come from outside.
+      wireguard_port:
+        type: int
+        default: 51820
+        description: Host UDP port peers connect to. Open it in the firewall yourself.
+      wireguard_address:
+        type: str
+        default: 10.13.13.1/24
+        description:
+          - The server's IPv4 address in the VPN, with the VPN subnet's prefix (/8 to /30). Peers reach the host's
+            127.0.0.1 ports on this address, and their addresses come from the same subnet.
+      wireguard_endpoint:
+        type: str
+        default: ""
+        description: Host name or address peers dial, only for the client configs the role prints; empty shows a placeholder.
+      wireguard_private_key:
+        type: str
+        default: ""
+        no_log: true
+        description:
+          - The server's private key in base64 (from C(wg genkey)), best from a vault.
+          - Empty generates one on the first run, kept in /var/lib/selfhosted/<name>/config/private.key and never
+            replaced; back it up, or the peers need the new public key after a rebuild.
+      wireguard_peers:
+        type: list
+        elements: dict
+        default: []
+        description:
+          - The devices allowed in. Each gets its address as its only AllowedIPs on the server.
+        options:
+          name:
+            type: str
+            required: true
+            description: Name, for the config's comments and the role's output (letters, digits, ., _ and -).
+          public_key:
+            type: str
+            required: true
+            description: The device's public key in base64 (from C(wg pubkey)); its private key never leaves it.
+          address:
+            type: str
+            required: true
+            description: The device's IPv4 address in wireguard_address's subnet, without a prefix, e.g. 10.13.13.2.
+      wireguard_host_ports:
+        type: list
+        elements: int
+        default: []
+        description:
+          - The host's 127.0.0.1 ports (TCP and UDP) peers may reach on the server's address. Empty allows every port,
+            including those of services that are not containers.
+  verification:
+    short_description: Verify WireGuard
+    description:
+      - Checks that the service is active and its container running, that wg0 is up with a public key, and that its
+        peers are exactly wireguard_peers.
+    author: afmigoo
+    options:
+      wireguard_name:
+        type: str
+        default: wireguard
+        description: Container and unit name.
+      wireguard_user:
+        type: str
+        default: selfhosted-{{ wireguard_name }}
+        description: System account that owns the container.
+      wireguard_peers:
+        type: list
+        elements: dict
+        default: []
+        description: The peers wg0 should have; only their public_key is compared.

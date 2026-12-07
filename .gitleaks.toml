@@ -7,5 +7,5 @@ description = "Role test vars: throwaway passwords for Molecule VMs that protect
 paths = ['''^roles/[^/]+/vars/test(-full)?\.yml$''']
 
 [[allowlists]]
-description = "Molecule verify playbooks: the same throwaway passwords, used to log in to the test VMs"
-paths = ['''^extensions/molecule/[^/]+/verify\.yml$''']
+description = "Molecule prepare and verify playbooks: the same throwaway passwords and keys, used on the test VMs"
+paths = ['''^extensions/molecule/[^/]+/(prepare|verify)\.yml$''']

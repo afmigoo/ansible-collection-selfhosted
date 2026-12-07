@@ -1,0 +1,12 @@
+---
+# WireGuard on UDP 51820, giving its peers the host's 127.0.0.1 ports on 10.13.13.1. Needs podman >= 4.4 on the host
+# already (e.g. from afmigoo.provision.podman), wireguard_peers in the inventory, and the UDP port open in the firewall:
+# ansible-playbook afmigoo.selfhosted.wireguard
+- name: WireGuard VPN
+  hosts: "{{ selfhosted_hosts | default('all') }}"
+  gather_facts: false
+  become: true
+  vars:
+    wireguard_enable: true
+  roles:
+    - role: afmigoo.selfhosted.wireguard

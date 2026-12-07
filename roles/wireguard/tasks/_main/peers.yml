@@ -1,0 +1,27 @@
+---
+# The server's public key, from the running interface; in check mode the container may not exist yet
+- name: Read the server's public key
+  ansible.builtin.include_tasks:
+    file: _shared/public_key.yml
+    apply:
+      tags: [wireguard, wireguard_peers]
+  when: not ansible_check_mode
+
+# Each device keeps its own private key; the role never sees it
+- name: Show each peer's client config
+  ansible.builtin.debug:
+    msg: |-
+      [Interface]
+      PrivateKey = <{{ __wireguard_peer.name }}'s private key>
+      Address = {{ __wireguard_peer.address }}/32
+
+      [Peer]
+      PublicKey = {{ _wireguard_public_key }}
+      Endpoint = {{ wireguard_endpoint if wireguard_endpoint | length > 0 else '<this host>' }}:{{ wireguard_port }}
+      AllowedIPs = {{ _wireguard_subnet }}
+      PersistentKeepalive = 25
+  loop: "{{ wireguard_peers }}"
+  loop_control:
+    loop_var: __wireguard_peer
+    label: "{{ __wireguard_peer.name }}"
+  when: not ansible_check_mode
