@@ -15,8 +15,9 @@ argument_specs:
         API listens on a unix socket in config, so only caddy_user can reach it.
       - Checks, and never changes, two host settings, failing before it touches anything.
         net.ipv4.ip_unprivileged_port_start must be at or below the lowest port Caddy binds (rootless Caddy can't
-        bind below it; afmigoo.provision.harden sets it with harden_os_sysctl_overwrite), and when ufw is active it
-        must allow every one of those ports over TCP (afmigoo.provision.harden's harden_ufw_allowed_ports).
+        bind below it; afmigoo.provision.harden sets it with harden_os_sysctl_overwrite), and when ufw is active and
+        Caddy binds a public address it must allow every one of those ports over TCP (afmigoo.provision.harden's
+        harden_ufw_allowed_ports).
       - Needs podman >= 4.4 on the host (e.g. from afmigoo.provision.podman).
     author: afmigoo
     options:
@@ -70,13 +71,42 @@ argument_specs:
             elements: str
             default: []
             description: Raw directives added to the site block after reverse_proxy, one item each (may span lines).
+      caddy_bind_addresses:
+        type: list
+        elements: str
+        default: []
+        description:
+          - IPv4 addresses Caddy binds all its ports on, rendered as Caddy's default_bind global option, e.g.
+            10.13.13.1 to serve only the peers of a WireGuard interface. Empty binds every address.
+          - When none of them is public (all in 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 100.64.0.0/10 or
+            127.0.0.0/8), the role skips its ufw check.
+          - Caddy can't bind an address before it is on an interface, e.g. a VPN address at boot; see
+            caddy_service_wait_for.
+      caddy_service_wait_for:
+        type: list
+        elements: dict
+        default: []
+        description:
+          - Opt-in; host addresses the service waits for before it starts, passed through to the container role's
+            container_wait_for. The run fails while one isn't on an interface; at boot the service retries every
+            10 s until it is.
+        options:
+          address:
+            type: str
+            required: true
+            description: An IPv4 or IPv6 address, e.g. 10.13.13.1.
+          unit:
+            type: str
+            description:
+              - The system unit that brings the address up, e.g. wg-quick@wg0.service. A root-owned drop-in on it
+                stops Caddy when it stops and starts Caddy once it's up again. Not set or "" for none.
       caddy_global_extra:
         type: list
         elements: str
         default: []
         description:
           - Raw lines for the Caddyfile's global options block, e.g. local_certs. email and admin are set by
-            the role.
+            the role, and default_bind with caddy_bind_addresses.
       caddy_acme_dns:
         type: dict
         default: {}
@@ -135,8 +165,9 @@ argument_specs:
   verification:
     short_description: Verify Caddy
     description:
-      - Checks that the service is active and its container running, that Caddy listens on 80 and
-        caddy_https_port, that the running Caddy has a module from every Go module the role builds in (caddy_modules,
+      - Checks that the service is active and its container running, that the units bringing up the addresses it
+        waits for have loaded the container's drop-in, that Caddy listens on 80 and caddy_https_port (on the first bind address,
+        or 127.0.0.1), that the running Caddy has a module from every Go module the role builds in (caddy_modules,
         caddy_acme_dns's module) and with caddy_acme_dns the DNS provider's module.
     author: afmigoo
     options:
@@ -152,6 +183,16 @@ argument_specs:
         type: int
         default: 443
         description: HTTPS port to check.
+      caddy_bind_addresses:
+        type: list
+        elements: str
+        default: []
+        description: Caddy's bind addresses; its ports are checked on the first one other than 0.0.0.0.
+      caddy_service_wait_for:
+        type: list
+        elements: dict
+        default: []
+        description: The addresses the service waits for, as main takes them; their units are checked for the drop-in.
       caddy_acme_dns:
         type: dict
         default: {}

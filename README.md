@@ -573,6 +573,10 @@ very first run.
         upstream: 127.0.0.1:8080            # TCP on 127.0.0.1 only
         # extra: ["encode zstd gzip"]       # raw directives in the site block
     # caddy_global_extra: []                # raw lines in the global options block
+    # caddy_bind_addresses: [10.13.13.1]    # default []: every address
+    # caddy_service_wait_for:               # default []: wait for nothing
+    #   - address: 10.13.13.1
+    #     unit: wg-quick@wg0.service        # optional: Caddy stops and starts with it
     # DNS-01 instead of HTTP-01/TLS-ALPN-01, e.g. for names pointing into a VPN:
     # caddy_acme_dns:
     #   module: github.com/caddy-dns/cloudflare
@@ -601,6 +605,15 @@ same image) before it replaces the old one, so a bad change never reaches the
 running Caddy, and a changed one is applied with `caddy reload`, without a
 restart. The admin API listens on a unix socket in `config` instead of
 `localhost:2019`, so only the service account can reach it.
+
+Caddy binds every address unless `caddy_bind_addresses` lists some (IPv4,
+rendered as Caddy's `default_bind`), e.g. a WireGuard address so that only
+the VPN's peers reach it (see WireGuard). An address that an interface brings
+up later, such as a VPN's, isn't there at boot or while the VPN restarts, and
+Caddy can't bind it then. `caddy_service_wait_for` makes the service wait for
+it (the container role's `container_wait_for`): each entry is an `address` and
+optionally the system `unit` that brings it up, which Caddy then stops and
+starts with. It is opt-in and independent of `caddy_bind_addresses`.
 
 By default Caddy gets certificates with HTTP-01 and TLS-ALPN-01 challenges, so
 the CA must reach the site's name on ports 80 or 443. For names it can't reach,
@@ -690,7 +703,10 @@ anything unless:
   `harden_os_sysctl_overwrite: {net.ipv4.ip_unprivileged_port_start: 80}`.
 - ufw, when active, allows each of those ports over TCP (one-port, list and
   range rules count), e.g. `harden_ufw_allowed_ports: [{port: 80}, {port: 443}]`.
-  HTTP/3 also wants the HTTPS port over UDP, which the role doesn't check.
+  HTTP/3 also wants the HTTPS port over UDP, which the role doesn't check. This
+  check is skipped when every address in `caddy_bind_addresses` is private
+  (RFC 1918, CGNAT `100.64.0.0/10` or loopback), and it runs under the
+  `caddy_firewall` tag, so runs limited to other roles' tags skip it.
 
 ### WireGuard
 

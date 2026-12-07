@@ -8,12 +8,14 @@
   vars:
     container_name: "{{ caddy_name }}"
     container_user: "{{ caddy_user }}"
+    container_wait_for: "{{ caddy_service_wait_for }}"
   tags: [caddy, caddy_verify]
 
-# Caddy is on the host network, so its ports are the host's
+# Caddy is on the host network, so its ports are the host's: on its first bind address that isn't 0.0.0.0, else on
+# 127.0.0.1
 - name: Check Caddy listens on its ports
   ansible.builtin.wait_for:
-    host: 127.0.0.1
+    host: "{{ caddy_bind_addresses | map('string') | reject('equalto', '0.0.0.0') | first | default('127.0.0.1') }}"
     port: "{{ __caddy_port }}"
     timeout: 30
   loop: [80, "{{ caddy_https_port }}"]

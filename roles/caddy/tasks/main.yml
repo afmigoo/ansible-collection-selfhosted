@@ -6,6 +6,13 @@
       ansible.builtin.import_tasks: preparation.yml
       tags: [caddy, always]
 
+    # Not part of the always-tagged preparation, so runs filtered to other roles' tags (e.g. --tags wireguard) skip it.
+    # Only Caddy on a public address needs its ports open to the world
+    - name: Firewall check
+      ansible.builtin.import_tasks: _main/firewall.yml
+      when: _caddy_bind_public | bool
+      tags: [caddy, caddy_firewall]
+
     # The user has to own the Caddyfile and state dirs before Caddy first starts
     - name: Create the service user
       ansible.builtin.include_role:

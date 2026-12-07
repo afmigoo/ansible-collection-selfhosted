@@ -13,6 +13,10 @@
   it starts, e.g. a VPN address a published port binds. The run fails while one is missing; the unit gets an
   `ExecStartPre` that fails until the address is up and retries every 10 s, and `unit` (e.g. `wg-quick@wg0.service`)
   gets the same start/stop drop-in as a host mount's unit. `container-full` waits for a dummy interface's address.
+- `caddy`: `caddy_bind_addresses` (IPv4, default `[]`: every address), rendered as Caddy's `default_bind`, and
+  `caddy_service_wait_for`, passed through to `container_wait_for`. The ufw check is skipped when every bind address is
+  private (RFC 1918, CGNAT or loopback), and moved out of the always-tagged preparation to the `caddy_firewall` tag, so
+  runs limited to other roles' tags no longer fail on it. `caddy-full` binds loopback and a dummy address.
 - `container`: `container_resources`, a dict of systemd resource-control directives (e.g. `{MemoryMax: 2G, CPUQuota:
   200%}`) written as `<key>=<value>` lines into the unit's `[Service]` section, before `container_service_extra`. No
   mapping to anything else; see `man systemd.resource-control` for directive names. `container-full` sets
