@@ -1,7 +1,9 @@
 ---
-# Read-only, so it also runs in check mode. Fails quietly where ufw isn't installed
+# Read-only, so it also runs in check mode. Fails quietly where ufw isn't installed. In English, which the parser reads
 - name: Read the ufw status
   ansible.builtin.command: ufw status
+  environment:
+    LC_ALL: C
   register: __caddy_ufw
   changed_when: false
   failed_when: false

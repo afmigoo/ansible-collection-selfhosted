@@ -115,5 +115,5 @@
     fail_msg: >-
       container_wait_for: {{ __container_addresses.results | rejectattr('stdout', 'search', '\\S')
       | map(attribute='__container_address.address') | join(', ') }} is on no interface of the host. Bring it up
-      first (e.g. a VPN address with afmigoo.selfhosted.wireguard).
+      first (e.g. start the VPN whose address it is).
     quiet: true
