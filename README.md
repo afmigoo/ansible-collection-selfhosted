@@ -728,16 +728,15 @@ including services that aren't containers. Those connections arrive from
 `127.0.0.1`, so a host service that trusts loopback (say, Postgres with `trust`
 for `127.0.0.1`) trusts every peer: list the ports when the host runs one.
 Keep the VPN subnet clear of the host's LAN and of slirp4netns' `10.0.2.0/24`
-(podman 4). Peers can't reach each other or the
-internet through the server, and each one routes only the VPN subnet through
-the tunnel (split tunnel). IPv4 only.
+(podman 4). Peers can't reach each other or the internet through the server,
+and each one routes only the VPN subnet through the tunnel (split tunnel).
+IPv4 only.
 
 WireGuard runs rootless, as `selfhosted-wireguard`, in a container built on the
 host from Alpine. `wg0` and its nftables rules live in the container's own
 network namespace; it forwards the peers' traffic to its default gateway, which
 podman's network helper maps to the host's `127.0.0.1` (pasta with `--map-gw`
-on podman 5, slirp4netns with `allow_host_loopback` on podman 4). Services see
-those connections coming from `127.0.0.1`. The role loads the `wireguard`
+on podman 5, slirp4netns with `allow_host_loopback` on podman 4). The role loads the `wireguard`
 kernel module on the host (`/etc/modules-load.d/selfhosted-wireguard.conf`),
 which a rootless container can't.
 
