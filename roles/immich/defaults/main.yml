@@ -70,6 +70,13 @@ immich_ml_env: {}
 immich_postgres_env: {}
 immich_redis_env: {}
 
+# Systemd resource-control directives for each container's unit, passed through to its container_resources (e.g.
+# {MemoryMax: 2G}); immich_db_resources is the Postgres container's
+immich_server_resources: {}
+immich_ml_resources: {}
+immich_db_resources: {}
+immich_redis_resources: {}
+
 # Immich's system config, deep-merged (combine recursive; lists are replaced) over the role's defaults below and
 # rendered to the file IMMICH_CONFIG_FILE points at. That makes the settings read-only in the web UI. Keys as in
 # Immich's config file docs, e.g. {newVersionCheck: {enabled: false}, ffmpeg: {transcode: all}}

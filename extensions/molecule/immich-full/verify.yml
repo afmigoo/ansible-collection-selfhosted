@@ -28,6 +28,24 @@
         database: passwd
         key: selfhosted-molecule-photos
 
+    # immich_server_resources (test-full.yml) set MemoryMax=2G
+    - name: Read the server's unit
+      become: true
+      become_user: selfhosted-molecule-photos
+      environment:
+        XDG_RUNTIME_DIR: /run/user/{{ ansible_facts.getent_passwd['selfhosted-molecule-photos'][1] }}
+      ansible.builtin.systemd_service:
+        name: molecule-photos-server.service
+        scope: user
+      register: __immich_server_unit
+
+    - name: Check the resource limit took effect
+      ansible.builtin.assert:
+        that:
+          - __immich_server_unit.status.MemoryMax == (2 * 1024 * 1024 * 1024) | string
+        fail_msg: "MemoryMax: {{ __immich_server_unit.status.MemoryMax | default('unknown') }}."
+        quiet: true
+
     # The moved folder and the external library, as the server sees them
     - name: List the server's mounts and read the external library's file in it
       ansible.builtin.command: "{{ __immich_command }}"

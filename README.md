@@ -110,6 +110,7 @@ Install podman with `afmigoo.provision`, then run the server:
       difficulty: normal
     minecraft_enable_rcon: true
     minecraft_rcon_password: "{{ vault_minecraft_rcon_password }}"
+    minecraft_resources: {MemoryMax: 4G}   # passed through to the container's container_resources
   roles:
     - role: afmigoo.provision.podman
     - role: afmigoo.selfhosted.minecraft
@@ -405,6 +406,7 @@ unaffected.
     # immich_external_libraries:            # read-only, added as External Libraries by hand
     #   - {host: /mnt/archive, path: /external/archive}
     # immich_server_env: {TZ: Europe/Berlin}   # also immich_ml_env, immich_postgres_env, immich_redis_env
+    # immich_server_resources: {MemoryMax: 2G}   # also immich_ml_resources, immich_db_resources, immich_redis_resources
   roles:
     - role: afmigoo.selfhosted.immich
 ```
@@ -453,6 +455,11 @@ Each container's environment is the role's with `immich_server_env`,
 `IMMICH_HOST=0.0.0.0`: Immich's default `[::]` makes it crash-loop ("Address
 family not supported") on a kernel without IPv6, as `afmigoo.provision.harden`
 leaves it, and the private network has only IPv4 anyway.
+
+`immich_server_resources`, `immich_ml_resources`, `immich_db_resources` (the
+Postgres container) and `immich_redis_resources` each pass systemd
+resource-control directives through to that container's `container_resources`,
+e.g. `{MemoryMax: 2G}`.
 
 `immich_external_libraries` mounts host directories read-only into the server,
 each `{host, path}` with `path` outside `/data`, `/config` and `/usr/src`
@@ -522,6 +529,7 @@ after remounting.
     # caddy_secret_env:
     #   CLOUDFLARE_API_TOKEN: "{{ vault_cloudflare_token }}"
     # caddy_modules: [github.com/caddyserver/replace-response]  # built in with xcaddy
+    # caddy_resources: {MemoryMax: 1G}      # passed through to the container's container_resources
   roles:
     - role: afmigoo.selfhosted.caddy
 ```
@@ -667,6 +675,7 @@ with its inputs as `vars:` and `apply: tags:` so the app's tags reach it:
     container_secret_env: {API_TOKEN: "{{ vault_myapp_token }}"}   # 0600 EnvironmentFile
     container_extra: ["PodmanArgs=--stop-timeout=30"]              # raw [Container] lines
     # container_unit_extra: []                  # raw [Unit] lines, e.g. ordering (see below)
+    # container_resources: {}                   # systemd resource limits, e.g. {MemoryMax: 2G, CPUQuota: 200%}
     # container_service_extra: []               # raw [Service] lines, after (and overriding) the role's
     # container_network: ""                     # private Quadlet network shared by the user's containers
     # container_network_extra: []               # raw [Network] lines, e.g. [Subnet=10.89.0.0/24]
@@ -695,7 +704,10 @@ podman, its networks and its systemd: pass the same `container_user` and
 and the containers reach each other by `container_name`. `container_unit_extra`
 orders them (`Requires=` and `After=` on another container's `<name>.service`),
 and `container_service_extra` adds or overrides `[Service]` settings such as
-`TimeoutStartSec=`. This needs no pods, so it works on podman 4.4+ (Ubuntu
+`TimeoutStartSec=`. `container_resources` writes systemd resource-control
+directives into `[Service]` as given, e.g. `{MemoryMax: 2G, CPUQuota: 200%}`;
+the role carries no mapping from these to anything else, so check `man
+systemd.resource-control` for the directive names. This needs no pods, so it works on podman 4.4+ (Ubuntu
 24.04 has 4.9). Every container on a network must pass the same
 `container_network_extra`; podman creates the network once, so a change needs
 `podman network rm` with its containers stopped. With a network the role

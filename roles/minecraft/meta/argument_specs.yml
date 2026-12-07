@@ -85,6 +85,10 @@ argument_specs:
         default: ""
         no_log: true
         description: RCON password, required with minecraft_enable_rcon.
+      minecraft_resources:
+        type: dict
+        default: {}
+        description: Systemd resource-control directives for the container's unit, passed through to container_resources.
   verification:
     short_description: Verify the Minecraft server
     description:
