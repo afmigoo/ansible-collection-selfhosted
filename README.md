@@ -542,8 +542,8 @@ since `group` alone doesn't let Immich set modification times (see S3 mounts
 above); `s3_mount` neither adds an account to a group nor changes a mount's
 owner itself.
 
-`owner` must be an existing account, or `s3_mount` fails before writing that
-mount's unit. On a host with nothing on it yet, this can't be done in one
+`owner` must be an existing account, or `s3_mount` fails before it changes anything.
+On a host with nothing on it yet, this can't be done in one
 first run, since `immich-library`'s mount needs `selfhosted-immich` to exist
 before `s3_mount` runs, and `selfhosted-immich` doesn't exist until the
 `immich` role has run once: run `immich` (it creates the account; the first
