@@ -1,0 +1,33 @@
+# {{ ansible_managed }}
+# Loaded by wg-quick before {{ wireguard_interface }} comes up (PreUp), deleted once it's down (PostDown). Peers reach
+# the server's address on wireguard_allowed_ports and nothing else: not the host's other addresses (its LAN or public
+# ones, 127.0.0.1), not each other, nothing beyond the host. An accept here doesn't override another table's drop
+# (e.g. ufw's). The first two lines make loading it again replace the table instead of failing
+table inet wireguard_{{ wireguard_interface }}
+delete table inet wireguard_{{ wireguard_interface }}
+
+table inet wireguard_{{ wireguard_interface }} {
+	chain input {
+		type filter hook input priority filter; policy accept;
+		iifname "{{ wireguard_interface }}" jump from_peers
+	}
+
+	# IPv4 to the server's address on the allowed ports, and replies; IPv6 and everything else is dropped
+	chain from_peers {
+		ct state established,related accept
+{% for proto in ['tcp', 'udp'] %}
+{% set ports = wireguard_allowed_ports | selectattr('proto', 'defined') | selectattr('proto', 'equalto', proto) | map(attribute='port') | list
+   + (wireguard_allowed_ports | rejectattr('proto', 'defined') | map(attribute='port') | list if proto == 'tcp' else []) %}
+{% if ports | length > 0 %}
+		ip daddr {{ _wireguard_ip }} {{ proto }} dport { {{ ports | map('int') | unique | sort | join(', ') }} } accept
+{% endif %}
+{% endfor %}
+		drop
+	}
+
+	chain forward {
+		type filter hook forward priority filter; policy accept;
+		iifname "{{ wireguard_interface }}" drop
+		oifname "{{ wireguard_interface }}" drop
+	}
+}

@@ -16,7 +16,7 @@ container a Quadlet unit in that user's systemd.
 | `afmigoo.selfhosted.dufs` | dufs file server (web UI and WebDAV) on `127.0.0.1:8080` for a reverse proxy, run with `container`; one root per instance, such as an `s3_mount` bucket, accounts with SHA-512 crypt password hashes in a 0600 config file, upload on, delete, search and zip off by default |
 | `afmigoo.selfhosted.immich` | Immich photo server: server, machine learning, Postgres and Valkey as four containers of one account on a private network, server on `127.0.0.1:2283` for a reverse proxy; media in `/srv/<name>`, any folder movable elsewhere; system config rendered from variables |
 | `afmigoo.selfhosted.caddy` | Caddy as the host's only reverse proxy and TLS terminator (automatic HTTPS), rootless on the host network via `container`: HTTP on 80, HTTPS on `caddy_https_port`, one site per `caddy_sites` entry proxying to 127.0.0.1; checks, never sets, the unprivileged port sysctl and ufw |
-| `afmigoo.selfhosted.wireguard` | WireGuard VPN on UDP 51820, rootless via `container`: its peers reach the host's 127.0.0.1 ports (where the other roles publish their apps) on the server's VPN address, optionally only some ports; peers route only the VPN subnet, the server key is generated or given, and the role prints each peer's client config |
+| `afmigoo.selfhosted.wireguard` | WireGuard VPN on the host (`wg-quick@wg0`, UDP 51820): its peers reach only the listed ports of the server's VPN address, where Caddy (or another service) binds, enforced by the role's own nftables table; checks, never sets, ufw; the server key is generated or given, and the role prints each peer's client config |
 | `afmigoo.selfhosted.minecraft` | Paper or Fabric Minecraft server. Builds its image on the host (mcrcon from source, Eclipse Temurin 25 JRE; the Paper jar or the Fabric installer checked against its sha256), downloads Fabric mods, manages `eula.txt` and chosen `server.properties` keys, runs it with `container` |
 
 Every role is opt-in: it does nothing unless `<role>_enable: true`. Options are
@@ -723,8 +723,8 @@ anything unless:
   become: true
   vars:
     wireguard_enable: true
-    # wireguard_listen_address: 0.0.0.0     # default: peers come from outside
-    # wireguard_port: 51820                 # default, UDP; open it in the firewall
+    # wireguard_interface: wg0              # default: wg-quick@wg0, files in /etc/wireguard
+    # wireguard_port: 51820                 # default, UDP on every address; open it in the firewall
     # wireguard_address: 10.13.13.1/24      # default: the server's VPN address and the VPN subnet
     wireguard_endpoint: vpn.example.org     # only for the client configs the role prints
     # wireguard_private_key: "{{ vault_wireguard_key }}"   # default: generated once, kept on the host
@@ -732,45 +732,85 @@ anything unless:
       - name: phone
         public_key: "..."                   # wg pubkey on the device
         address: 10.13.13.2                 # in the VPN subnet
+        # preshared_key: "{{ vault_phone_psk }}"   # optional, wg genpsk
       - name: laptop
         public_key: "..."
         address: 10.13.13.3
-    # wireguard_host_ports: [8080, 2283]    # default []: every 127.0.0.1 port
+    wireguard_allowed_ports:                # default []: peers reach nothing
+      - port: 443                           # proto: tcp by default
+      - {port: 443, proto: udp}             # HTTP/3
+    # Caddy serves the peers only, on the VPN address
+    caddy_enable: true
+    caddy_acme_email: admin@example.com
+    caddy_bind_addresses: [10.13.13.1]
+    caddy_service_wait_for:
+      - address: 10.13.13.1
+        unit: wg-quick@wg0.service
+    # caddy_acme_dns: ...                   # DNS-01: the CA can't reach Caddy on the VPN address (see Caddy)
+    caddy_sites:
+      - address: photos.example.com         # a DNS record pointing at 10.13.13.1
+        upstream: 127.0.0.1:2283
   roles:
-    - role: afmigoo.selfhosted.wireguard
+    - role: afmigoo.selfhosted.wireguard    # first: Caddy needs the address to be up
+    - role: afmigoo.selfhosted.caddy
 ```
 
-The VPN gives its peers the host's `127.0.0.1`, where the other roles publish
-their apps by default: with the settings above, a peer reaches dufs on
-`http://10.13.13.1:8080` and Immich on `http://10.13.13.1:2283`, and nobody
-outside the VPN reaches either. None of those roles changes; keep their
-`<role>_listen_address` at `127.0.0.1`. `wireguard_host_ports` limits peers to
-some ports; empty lets them reach every port on the host's `127.0.0.1`,
-including services that aren't containers. Those connections arrive from
-`127.0.0.1`, so a host service that trusts loopback (say, Postgres with `trust`
-for `127.0.0.1`) trusts every peer: list the ports when the host runs one.
-Keep the VPN subnet clear of the host's LAN and of slirp4netns' `10.0.2.0/24`
-(podman 4). Peers can't reach each other or the internet through the server,
-and each one routes only the VPN subnet through the tunnel (split tunnel).
-IPv4 only.
+WireGuard runs on the host: the role installs `wireguard-tools` and
+`nftables`, loads the `wireguard` kernel module
+(`/etc/modules-load.d/selfhosted-wireguard.conf`), writes
+`/etc/wireguard/wg0.conf`, `wg0.key` and `wg0.nft` (root-only) and enables
+`wg-quick@wg0`, which a change to any of them restarts. Peers reach the
+server's address, `10.13.13.1`, on `wireguard_allowed_ports` and nothing else.
+wg-quick loads the role's nftables table `inet wireguard_wg0` before `wg0`
+comes up and deletes it once `wg0` is down. It drops everything that comes in
+on `wg0` but replies and the allowed ports on `10.13.13.1`. That includes the
+host's other addresses, which the kernel would otherwise answer on any
+interface (its LAN and public addresses, and `127.0.0.1`, which the kernel
+drops anyway while `route_localnet` is off). It also forwards nothing to or from
+`wg0`, so peers can't reach each other or anything beyond the host. IPv4 only;
+IPv6 from peers is dropped. With the default `wireguard_allowed_ports: []` the
+tunnel comes up and peers reach nothing.
 
-WireGuard runs rootless, as `selfhosted-wireguard`, in a container built on the
-host from Alpine. `wg0` and its nftables rules live in the container's own
-network namespace; it forwards the peers' traffic to its default gateway, which
-podman's network helper maps to the host's `127.0.0.1` (pasta with `--map-gw`
-on podman 5, slirp4netns with `allow_host_loopback` on podman 4). The role loads the `wireguard`
-kernel module on the host (`/etc/modules-load.d/selfhosted-wireguard.conf`),
-which a rootless container can't.
+The apps stay on `127.0.0.1` (their roles' default `<role>_listen_address`).
+Whatever peers should reach binds the VPN address: Caddy with
+`caddy_bind_addresses: [10.13.13.1]`, a Minecraft server with
+`minecraft_listen_address: 10.13.13.1` (and `wireguard_allowed_ports: [{port:
+25565}]`). A peer then has to break into Caddy before it can reach any app
+behind it. A port listed here that nothing binds on `10.13.13.1` (or on
+`0.0.0.0`) is refused.
+
+A rootless container can't bind `10.13.13.1` before `wg0` is up, and its user
+unit can't order itself after `wg-quick@wg0`, a system unit. So bind the
+address and wait for it together: `caddy_service_wait_for` (or
+`minecraft_service_wait_for`) with `address: 10.13.13.1` and `unit:
+wg-quick@wg0.service`. The service then retries every 10 seconds until the
+address is up (also at boot), stops when `wg-quick@wg0` stops and starts
+again once it's back, so `systemctl restart wg-quick@wg0` leaves Caddy
+serving the tunnel (see `container_wait_for` under Container). Run the
+wireguard role before those roles: they fail while the address is missing.
+
+The role never changes ufw, but an accept in its own table doesn't override a
+ufw drop. When ufw is active the role checks that it allows `wireguard_port`
+over UDP and each allowed port on `wg0`, and fails otherwise with the commands
+to run, e.g.:
+
+```sh
+ufw allow 51820/udp
+ufw allow in on wg0 to 10.13.13.1 port 443 proto tcp
+```
+
+Caddy then needs no public 80 and 443: its own ufw check is skipped when every
+bind address is private.
 
 Without `wireguard_private_key` the server generates its key on the first run
-and keeps it in `/var/lib/selfhosted/wireguard/config/private.key`; back it up,
-since a new key means new client configs. Setting `wireguard_private_key` later
-replaces a generated key (a dated backup stays next to it). Each run prints a client config per
-peer with the server's public key; fill in the device's own private key
-(`wg genkey` on the device, `wg pubkey` for the `public_key` above). The
-config sets `PersistentKeepalive = 25`, which keeps podman's UDP port
-forwarding open. Open `wireguard_port` over UDP in the firewall, e.g.
-`harden_ufw_allowed_ports: [{port: 51820, proto: udp}]`.
+and keeps it in `/etc/wireguard/wg0.key`; back it up, since a new key means
+new client configs. Setting `wireguard_private_key` later replaces a generated
+key (a dated backup stays next to it). Each run prints a client config per peer
+with the server's public key and `AllowedIPs = 10.13.13.1/32` (peers route only
+the server's address through the tunnel); fill in the device's own private key
+(`wg genkey` on the device, `wg pubkey` for the `public_key` above) and its
+preshared key if it has one, which the output leaves out. Keep the VPN subnet
+clear of the host's LAN.
 
 ### Container (for app roles)
 
@@ -976,8 +1016,9 @@ on all of them at once, and destroys them. The `caddy`, `s3_mount`, `systemd_ser
 converge in check mode on the fresh hosts first.
 
 Keep the tests small. `prepare.yml` only provides what the role needs on a fresh host (podman, the Garage S3
-server for `s3_mount`, a tmpfs with a file for `dufs`, a backend and the lowered `net.ipv4.ip_unprivileged_port_start` for `caddy`, `wireguard-tools`, HTTP servers on
-`127.0.0.1` and WireGuard clients in network namespaces for `wireguard`), and a
+server for `s3_mount`, a tmpfs with a file for `dufs`, a backend, the lowered `net.ipv4.ip_unprivileged_port_start` and a dummy interface's address for `caddy`, the same
+address for `container`, `wireguard-tools`, HTTP servers on every address and WireGuard clients in network namespaces
+for `wireguard`), and a
 `-full` scenario reuses its `<role>-defaults` scenario's `prepare.yml`. `verify.yml` is a read-only smoke test from the
 outside: the role's `verification` entry point (unit active, container running, bucket mounted, port open), plus
 an HTTP request or a file the role writes where that's quick. It never restarts, reconfigures or re-runs the role.

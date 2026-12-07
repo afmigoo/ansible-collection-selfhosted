@@ -10,13 +10,17 @@
         vars_from: test-full
 
     # Test fixture, not the role's state: the clients from prepare.yml learn the server's key and port, each through
-    # its own veth pair (wg set replaces the peer's settings, so idempotence's second run changes nothing). Check mode
-    # has no key yet
+    # its own veth pair, client 1 with its preshared key (wg set replaces the peer's settings, so idempotence's second
+    # run changes nothing). Like hostile peers they send the whole subnet into the tunnel, client 1 also the host's
+    # 192.168.250.5. Check mode has no key yet
     - name: Point the clients at the server
       ansible.builtin.command:
-        argv: [ip, netns, exec, "molecule-wg{{ __wireguard_client }}", wg, set, wg0, peer, "{{ _wireguard_public_key }}",
-               endpoint, "192.168.250.{{ __wireguard_client * 4 - 3 }}:51821", allowed-ips, 10.13.13.128/25,
-               persistent-keepalive, "5"]
+        argv: >-
+          {{ ['ip', 'netns', 'exec', 'molecule-wg' ~ __wireguard_client, 'wg', 'set', 'wg0', 'peer', _wireguard_public_key,
+              'endpoint', '192.168.250.' ~ (__wireguard_client * 4 - 3) ~ ':51821', 'allowed-ips',
+              '10.13.13.128/25,192.168.250.5/32' if __wireguard_client == 1 else '10.13.13.128/25',
+              'persistent-keepalive', '5']
+             + (['preshared-key', '/etc/wireguard/molecule-wg1.psk'] if __wireguard_client == 1 else []) }}
       changed_when: false
       when: not ansible_check_mode
       loop: [1, 2]

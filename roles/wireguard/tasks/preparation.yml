@@ -5,19 +5,36 @@
     __wireguard_ip_pattern: '^((25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])\.){3}(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])'
   ansible.builtin.assert:
     that:
+      - wireguard_interface is match('^[A-Za-z][A-Za-z0-9_]{0,14}$')
       - wireguard_port | int >= 1 and wireguard_port | int <= 65535
       - wireguard_address is match(__wireguard_ip_pattern ~ '/([89]|[12][0-9]|30)$')
       - wireguard_endpoint is match('^[A-Za-z0-9.:\[\]-]*$')
       - wireguard_private_key | length == 0 or wireguard_private_key is match('^[A-Za-z0-9+/]{42}[AEIMQUYcgkosw048]=$')
       - wireguard_peers is sequence and wireguard_peers is not string and wireguard_peers is not mapping
-      - wireguard_host_ports is sequence and wireguard_host_ports is not string and wireguard_host_ports is not mapping
-      - wireguard_host_ports | map('int') | select('ge', 1) | select('le', 65535) | list | length == wireguard_host_ports | length
+      - wireguard_allowed_ports is sequence and wireguard_allowed_ports is not string and wireguard_allowed_ports is not mapping
     fail_msg: >-
-      wireguard_port must be a port number (got {{ wireguard_port }}), wireguard_address an IPv4 address with a prefix
-      from /8 to /30 (got {{ wireguard_address }}), wireguard_endpoint a host name or address (got
-      '{{ wireguard_endpoint }}'), wireguard_private_key empty or a base64 WireGuard key (from wg genkey),
-      wireguard_peers a list and wireguard_host_ports a list of port numbers (got {{ wireguard_host_ports }}).
+      wireguard_interface must be a letter, then letters, digits or _, up to 15 characters (got
+      {{ wireguard_interface }}), wireguard_port a port number (got {{ wireguard_port }}), wireguard_address an IPv4
+      address with a prefix from /8 to /30 (got {{ wireguard_address }}), wireguard_endpoint a host name or address
+      (got '{{ wireguard_endpoint }}'), wireguard_private_key empty or a base64 WireGuard key (from wg genkey), and
+      wireguard_peers and wireguard_allowed_ports lists.
     quiet: true
+
+# The ports go into the nftables rules
+- name: Check the allowed ports
+  ansible.builtin.assert:
+    that:
+      - __wireguard_allowed is mapping
+      - __wireguard_allowed.port | default('') | string is match('^[0-9]{1,5}$')
+      - __wireguard_allowed.port | default(0) | int >= 1 and __wireguard_allowed.port | default(0) | int <= 65535
+      - __wireguard_allowed.proto | default('tcp') in ['tcp', 'udp']
+    fail_msg: >-
+      Each wireguard_allowed_ports entry needs a port number and an optional proto, tcp (the default) or udp.
+      Got {{ __wireguard_allowed }}.
+    quiet: true
+  loop: "{{ wireguard_allowed_ports }}"
+  loop_control:
+    loop_var: __wireguard_allowed
 
 # The server's address and its subnet as integers, for the peers' checks and the AllowedIPs the peers get
 - name: Compute the VPN subnet
@@ -61,10 +78,14 @@
       - __wireguard_peer_int | int // _wireguard_block | int == _wireguard_ip_int | int // _wireguard_block | int
       - __wireguard_peer_int | int % _wireguard_block | int not in [0, _wireguard_block | int - 1]
       - __wireguard_peer_int | int != _wireguard_ip_int | int
+      - >-
+        __wireguard_peer.preshared_key | default('', true) | length == 0
+        or __wireguard_peer.preshared_key is match('^[A-Za-z0-9+/]{42}[AEIMQUYcgkosw048]=$')
     fail_msg: >-
-      Each wireguard_peers entry needs a name (letters, digits, ., _ and -), a public_key (base64, from wg pubkey) and an
-      address: an IPv4 host address in {{ _wireguard_subnet }} other than the server's {{ _wireguard_ip }}.
-      Got {{ __wireguard_peer }}.
+      Each wireguard_peers entry needs a name (letters, digits, ., _ and -), a public_key (base64, from wg pubkey), an
+      address: an IPv4 host address in {{ _wireguard_subnet }} other than the server's {{ _wireguard_ip }}, and an
+      optional preshared_key (base64, from wg genpsk). Got {{ __wireguard_peer | combine({'preshared_key': '(hidden)'}
+      if __wireguard_peer is mapping and __wireguard_peer.preshared_key is defined else {}) }}.
     quiet: true
   loop: "{{ wireguard_peers }}"
   loop_control:
@@ -80,19 +101,56 @@
     fail_msg: Two wireguard_peers entries share a name, a public_key or an address.
     quiet: true
 
-# A rootless container reaches the host's 127.0.0.1 through its network helper only when told to: slirp4netns (podman
-# 4's default) maps its gateway 10.0.2.2 to it with allow_host_loopback, pasta (podman 5's) maps the gateway with
-# --map-gw. The container DNATs the peers' traffic to its default gateway either way
-- name: Read the podman version
-  ansible.builtin.command: podman --version
-  register: __wireguard_podman_version
+# Read-only, so it also runs in check mode. Fails quietly where ufw isn't installed
+- name: Read the ufw status
+  ansible.builtin.command: ufw status
+  register: __wireguard_ufw
   changed_when: false
   failed_when: false
   check_mode: false
 
-- name: Set the container's paths and network
+# `ufw status` lists each rule as To, Action, From. To is [address] [ports[/proto]] [on <interface>], or Anywhere [on
+# <interface>]: ports are one port, a comma list or a range a:b, no /proto means both and no ports every port. ALLOW
+# alone (or ALLOW IN) is an incoming rule. IPv6 rules ("(v6)") and application profiles are left out. The From side
+# isn't checked: a rule for some sources only is a choice
+- name: Parse ufw's incoming allow rules
   ansible.builtin.set_fact:
-    _wireguard_home: /var/lib/selfhosted/{{ wireguard_name }}
-    _wireguard_network: >-
-      {{ 'pasta:--map-gw' if (('0 ' ~ __wireguard_podman_version.stdout | default('')).split() | last) is version('5', '>=')
-         else 'slirp4netns:allow_host_loopback=true' }}
+    _wireguard_ufw_rules: >-
+      {% set rules = [] %}{% for line in __wireguard_ufw.stdout_lines | default([]) %}{% set fields = line.split() %}{%
+      if 'ALLOW' in fields and '(v6)' not in fields and (fields[fields.index('ALLOW') + 1:] + [''])[0] not in ['OUT',
+      'FWD'] %}{% set to = fields[:fields.index('ALLOW')] %}{% set iface =
+      to[to.index('on') + 1] if 'on' in to and to.index('on') + 1 < to | length else '' %}{% set to = to[:to.index('on')]
+      if 'on' in to else to %}{% set ports = to | select('match', '^[0-9][0-9,:]*(/(tcp|udp))?$') | list %}{% set
+      addresses = to | reject('match', '^[0-9][0-9,:]*(/(tcp|udp))?$') | list %}{% if ports | length <= 1 and addresses
+      | length <= 1 and addresses | reject('match', '^(Anywhere|[0-9]+\.[0-9.]+(/[0-9]+)?)$') | list | length == 0 %}{%
+      set ranges = [] %}{% for part in (ports | first | default('')).split('/') | first | split(',') if part | length >
+      0 %}{% set bounds = part.split(':') %}{% if bounds | first is match('^[0-9]+$') and bounds | last is
+      match('^[0-9]+$') %}{% set _ = ranges.append([bounds | first | int, bounds | last | int]) %}{% endif %}{% endfor
+      %}{% set _ = rules.append({'to': addresses | first | default('Anywhere'), 'iface': iface, 'every_port': ports |
+      length == 0, 'ranges': ranges, 'proto': (ports | first).split('/')[1] if ports | length > 0 and '/' in ports |
+      first else 'any'}) %}{% endif %}{% endif %}{% endfor %}{{ rules }}
+
+# The listen port from anywhere to any address on any interface (peers come from outside); each allowed port on the
+# server's address (Anywhere, the address or the VPN subnet) on wg0 or on every interface
+- name: Find what ufw doesn't allow
+  ansible.builtin.set_fact:
+    _wireguard_ufw_missing: >-
+      {% set missing = [] %}{% for need in [{'port': wireguard_port | int, 'proto': 'udp', 'listen': true}] +
+      wireguard_allowed_ports | map('combine', {'listen': false}) | list %}{% set proto = need.proto | default('tcp') %}{%
+      set ns = namespace(allowed=false) %}{% for rule in _wireguard_ufw_rules %}{% if rule.proto in ['any', proto] and
+      (need.listen or (rule.iface in ['', wireguard_interface] and rule.to in ['Anywhere', _wireguard_ip,
+      _wireguard_subnet])) %}{% if rule.every_port %}{% set ns.allowed = true %}{% endif %}{% for range in rule.ranges
+      %}{% if range[0] <= need.port | int and need.port | int <= range[1] %}{% set ns.allowed = true %}{% endif %}{%
+      endfor %}{% endif %}{% endfor %}{% if not ns.allowed %}{% set _ = missing.append(('ufw allow ' ~ need.port ~
+      '/udp') if need.listen else ('ufw allow in on ' ~ wireguard_interface ~ ' to ' ~ _wireguard_ip ~ ' port ' ~
+      need.port ~ ' proto ' ~ proto)) %}{% endif %}{% endfor %}{{ missing }}
+
+- name: Check that ufw allows the WireGuard port and the allowed ports
+  ansible.builtin.assert:
+    that:
+      - "__wireguard_ufw.rc != 0 or 'Status: active' not in __wireguard_ufw.stdout or _wireguard_ufw_missing | length == 0"
+    fail_msg: >-
+      ufw is active and drops what the VPN needs: the WireGuard port from outside, or the wireguard_allowed_ports from
+      peers on {{ wireguard_interface }} (an accept in the role's own nftables table doesn't override ufw's drop). This
+      role never changes the firewall; run: {{ _wireguard_ufw_missing | join('; ') }}
+    quiet: true

@@ -1,0 +1,9 @@
+---
+# wg-quick and wg; nft for the rules wg-quick loads
+- name: Install wireguard-tools and nftables
+  ansible.builtin.apt:
+    name: [wireguard-tools, nftables]
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+  register: __wireguard_packages

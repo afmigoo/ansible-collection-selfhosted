@@ -2,13 +2,18 @@
 
 ## Unreleased
 
-- New role `wireguard`: WireGuard run rootless with `container` (UDP `0.0.0.0:51820` by default). Peers
-  (`wireguard_peers`: `name`, `public_key`, `address`) route only the VPN subnet and reach the host's `127.0.0.1` ports
-  on the server's address (`wireguard_address`, default `10.13.13.1/24`), optionally only `wireguard_host_ports`, so
-  apps other roles publish on `127.0.0.1` become reachable through the VPN without changing those roles. The server key
-  is given or generated once; each run prints the peers' client configs. Playbook `afmigoo.selfhosted.wireguard`,
-  checked by `afmigoo.selfhosted.verify`; Molecule scenarios `wireguard-defaults` and `wireguard-full` fetch pages
-  through real tunnels.
+- New role `wireguard`: WireGuard on the host with wg-quick (`wg-quick@<wireguard_interface>`, default `wg0`, UDP
+  `wireguard_port` 51820), files root-only in `/etc/wireguard`. Peers (`wireguard_peers`: `name`, `public_key`,
+  `address`, optional `preshared_key`) reach the server's address (`wireguard_address`, default `10.13.13.1/24`) on
+  `wireguard_allowed_ports` (`port`, `proto` tcp or udp; default none) and nothing else: wg-quick loads the role's
+  nftables table `inet wireguard_<interface>`, which drops everything else from peers (the host's other addresses,
+  `127.0.0.1` included) and forwards nothing to or from the interface. Apps stay on `127.0.0.1`; what peers should
+  reach binds the VPN address (`caddy_bind_addresses`, `minecraft_listen_address`). With ufw active the role checks,
+  read-only, that it allows the UDP port and the allowed ports on the interface, and fails with the `ufw allow`
+  commands otherwise. The server key is given or generated once; each run prints the peers' client configs
+  (`AllowedIPs` the server's address only). Playbook `afmigoo.selfhosted.wireguard`, checked by
+  `afmigoo.selfhosted.verify`; Molecule scenarios `wireguard-defaults` and `wireguard-full` test through real tunnels
+  that peers reach the allowed port and nothing else.
 - `container`: `container_wait_for`, opt-in host addresses (`address`, optional `unit`) the service waits for before
   it starts, e.g. a VPN address a published port binds. The run fails while one is missing; the unit gets an
   `ExecStartPre` that fails until the address is up and retries every 10 s, and `unit` (e.g. `wg-quick@wg0.service`)

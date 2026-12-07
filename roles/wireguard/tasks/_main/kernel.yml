@@ -1,5 +1,5 @@
 ---
-# A rootless container can create a WireGuard interface in its own network namespace, but can't load the module
+# wg-quick would load it on demand; loading it at boot and now makes a missing module fail here, with its own message
 - name: Load the wireguard module at boot
   ansible.builtin.copy:
     content: |

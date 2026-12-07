@@ -1,33 +1,21 @@
 ---
-# Sets _wireguard_public_key. A container that was just (re)started may not have wg0 yet
-- name: Look up the service user
-  ansible.builtin.getent:
-    database: passwd
-    key: "{{ wireguard_user }}"
-
-- name: Read the server's public key from wg0
+# Sets _wireguard_public_key, from the running interface
+- name: Read the server's public key from the interface
   ansible.builtin.command:
-    argv: [podman, exec, "{{ wireguard_name }}", wg, show, wg0, public-key]
-  become: true
-  become_user: "{{ wireguard_user }}"
-  environment:
-    XDG_RUNTIME_DIR: /run/user/{{ ansible_facts.getent_passwd[wireguard_user][1] }}
+    argv: [wg, show, "{{ wireguard_interface }}", public-key]
   register: __wireguard_public_key
   changed_when: false
   failed_when: false
   check_mode: false
-  until: __wireguard_public_key.rc == 0
-  retries: 15
-  delay: 2
 
-- name: Assert wg0 is up
+- name: Assert the interface is up
   ansible.builtin.assert:
     that:
       - __wireguard_public_key.rc == 0
       - __wireguard_public_key.stdout | trim is match('^[A-Za-z0-9+/]{43}=$')
     fail_msg: >-
-      wg0 is not up in {{ wireguard_name }}: {{ __wireguard_public_key.stderr | default('') }}. See journalctl --user -u
-      {{ wireguard_name }} as {{ wireguard_user }}.
+      {{ wireguard_interface }} is not up: {{ __wireguard_public_key.stderr | default('') }}. See journalctl -u
+      wg-quick@{{ wireguard_interface }}.
     quiet: true
 
 - name: Remember the server's public key

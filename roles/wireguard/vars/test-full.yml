@@ -1,12 +1,9 @@
 ---
 # Vars of the wireguard-full Molecule scenario (vars_from: test-full): every option at once, on the wireguard-defaults
-# scenario's prepare.yml (clients in network namespaces molecule-wg1 and molecule-wg2, HTTP servers on 127.0.0.1:8098
-# and 8099). Throwaway keys; the clients' private keys are in that prepare.yml
+# scenario's prepare.yml (clients in network namespaces molecule-wg1 and molecule-wg2, HTTP servers on every address on
+# 8098 and 8099). Throwaway keys; the clients' private keys are in that prepare.yml
 wireguard_enable: true
-wireguard_name: molecule-vpn
-wireguard_user: molecule-vpn
-wireguard_base_image: docker.io/library/alpine:3.22
-wireguard_listen_address: 0.0.0.0
+wireguard_interface: wgmolecule
 wireguard_port: 51821
 # A /25, so the subnet isn't simply the address with its last octet zeroed: 10.13.13.128/25
 wireguard_address: 10.13.13.129/25
@@ -17,8 +14,13 @@ wireguard_peers:
   - name: client1
     public_key: 8sMK+Gt3KyiQQgAZ5TXlNsfEoend8B9CyF5YJqjFESs=
     address: 10.13.13.130
+    # The same in prepare.yml's client
+    preshared_key: Z3dZQ1JmQ2tjZ0xxV2hTb0FpU1hlZ2tqRkZ2TUVxbUE=
   - name: client2
     public_key: 2Txmlyb98beGdHYIPJ2aOop4wM5W6K3iUHDOvnPC+Ag=
     address: 10.13.13.131
-# 8098 stays out of reach
-wireguard_host_ports: [8099]
+# 8099 over TCP; 8098 stays out of reach. The UDP entry has nothing behind it, but goes through the rules
+wireguard_allowed_ports:
+  - port: 8099
+  - port: 5353
+    proto: udp

@@ -11,5 +11,5 @@ description = "Molecule verify playbooks: the same throwaway passwords, used to 
 paths = ['''^extensions/molecule/[^/]+/verify\.yml$''']
 
 [[allowlists]]
-description = "The wireguard scenarios' throwaway client keys, used on the test VMs"
+description = "The wireguard scenarios' throwaway client keys and preshared key, used on the test VMs"
 paths = ['''^extensions/molecule/wireguard-defaults/prepare\.yml$''']

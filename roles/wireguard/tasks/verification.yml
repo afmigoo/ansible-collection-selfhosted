@@ -1,40 +1,59 @@
 ---
-- name: Check the service and its container
-  ansible.builtin.include_role:
-    name: afmigoo.selfhosted.container
-    tasks_from: verification
-    apply:
-      tags: [wireguard, wireguard_verify]
-  vars:
-    container_name: "{{ wireguard_name }}"
-    container_user: "{{ wireguard_user }}"
-  tags: [wireguard, wireguard_verify]
-
-- name: Probe wg0
+- name: Probe WireGuard
   tags: [wireguard, wireguard_verify]
   block:
+    - name: Read the wg-quick service
+      ansible.builtin.systemd_service:
+        name: wg-quick@{{ wireguard_interface }}.service
+      register: __wireguard_service
+
+    - name: Assert the service is active
+      ansible.builtin.assert:
+        that:
+          - __wireguard_service.status.ActiveState | default('') == 'active'
+        fail_msg: >-
+          wg-quick@{{ wireguard_interface }} is '{{ __wireguard_service.status.ActiveState | default('unknown') }}'.
+          See journalctl -u wg-quick@{{ wireguard_interface }}.
+        quiet: true
+
     - name: Read the server's public key
       ansible.builtin.include_tasks:
         file: _shared/public_key.yml
         apply:
           tags: [wireguard, wireguard_verify]
 
-    - name: Read wg0's peers
+    - name: Read the interface's peers
       ansible.builtin.command:
-        argv: [podman, exec, "{{ wireguard_name }}", wg, show, wg0, peers]
-      become: true
-      become_user: "{{ wireguard_user }}"
-      environment:
-        XDG_RUNTIME_DIR: /run/user/{{ ansible_facts.getent_passwd[wireguard_user][1] }}
+        argv: [wg, show, "{{ wireguard_interface }}", peers]
       register: __wireguard_live_peers
       changed_when: false
       check_mode: false
 
-    - name: Assert wg0 has exactly the configured peers
+    - name: Assert the interface has exactly the configured peers
       ansible.builtin.assert:
         that:
           - __wireguard_live_peers.stdout_lines | sort == wireguard_peers | map(attribute='public_key') | sort
         fail_msg: >-
-          wg0's peers {{ __wireguard_live_peers.stdout_lines | sort }} are not wireguard_peers'
+          {{ wireguard_interface }}'s peers {{ __wireguard_live_peers.stdout_lines | sort }} are not wireguard_peers'
           {{ wireguard_peers | map(attribute='public_key') | sort }}. Run the role again.
+        quiet: true
+
+    # Without it peers reach every address and port of the host
+    - name: Read the interface's nftables table
+      ansible.builtin.command:
+        argv: [nft, list, table, inet, "wireguard_{{ wireguard_interface }}"]
+      register: __wireguard_table
+      changed_when: false
+      failed_when: false
+      check_mode: false
+
+    - name: Assert the table is loaded
+      ansible.builtin.assert:
+        that:
+          - __wireguard_table.rc == 0
+          - ('iifname "' ~ wireguard_interface ~ '" jump from_peers') in __wireguard_table.stdout
+        fail_msg: >-
+          nftables has no table inet wireguard_{{ wireguard_interface }} with its rules ({{ __wireguard_table.stderr
+          | default('') | trim }}), so peers aren't limited to wireguard_allowed_ports. Restart
+          wg-quick@{{ wireguard_interface }}, which loads it.
         quiet: true

@@ -1,0 +1,7 @@
+---
+# Drops every peer's session for a moment; peers reconnect on their next packet (or keepalive)
+- name: Restart WireGuard
+  ansible.builtin.systemd_service:
+    name: wg-quick@{{ wireguard_interface }}.service
+    state: restarted
+  when: not (ansible_check_mode and __wireguard_packages | default({}) is changed)

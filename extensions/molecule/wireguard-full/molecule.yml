@@ -1,7 +1,8 @@
 ---
 # The wireguard role with every option (roles/wireguard/vars/test-full.yml), on the wireguard-defaults scenario's
-# prepare.yml: two peers, a given server key, a /25 subnet and only port 8099 reachable. check runs converge in check
-# mode on the fresh hosts first.
+# prepare.yml: two peers, one with a preshared key, a given server key, another interface name and port, a /25 subnet
+# and only port 8099 reachable. verify.yml fetches it through both tunnels and checks that peers reach no other port,
+# not the host's other address and not each other. check runs converge in check mode on the fresh hosts first.
 provisioner:
   name: ansible
   playbooks:

@@ -1,7 +1,7 @@
 ---
 # Vars of the wireguard-defaults Molecule scenario (vars_from: test); the role itself never loads them. The server
-# generates its own key. The peer is the client prepare.yml sets up in network namespace molecule-wg1, whose
-# throwaway private key is there
+# generates its own key, and peers reach nothing (wireguard_allowed_ports' default). The peer is the client prepare.yml
+# sets up in network namespace molecule-wg1, whose throwaway private key is there
 wireguard_enable: true
 wireguard_peers:
   - name: client1

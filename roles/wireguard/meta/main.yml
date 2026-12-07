@@ -1,7 +1,7 @@
 ---
 galaxy_info:
   author: afmigoo
-  description: WireGuard VPN as a rootless podman Quadlet unit that gives its peers the host's 127.0.0.1 ports
+  description: WireGuard VPN on the host (wg-quick) whose peers reach only chosen ports of the server's VPN address
   license: MIT
   min_ansible_version: "2.17"
   platforms:

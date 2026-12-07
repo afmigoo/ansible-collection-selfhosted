@@ -6,29 +6,21 @@
       ansible.builtin.import_tasks: preparation.yml
       tags: [wireguard, always]
 
+    - name: Packages
+      ansible.builtin.import_tasks: _main/packages.yml
+      tags: [wireguard, wireguard_packages]
+
     - name: Kernel module
       ansible.builtin.import_tasks: _main/kernel.yml
       tags: [wireguard, wireguard_kernel]
-
-    # The user has to own the config dir before the container first starts
-    - name: Create the service user
-      ansible.builtin.include_role:
-        name: afmigoo.selfhosted.container
-        tasks_from: user
-        apply:
-          tags: [wireguard, wireguard_config]
-      vars:
-        container_name: "{{ wireguard_name }}"
-        container_user: "{{ wireguard_user }}"
-      tags: [wireguard, wireguard_config]
 
     - name: Config
       ansible.builtin.import_tasks: _main/config.yml
       tags: [wireguard, wireguard_config]
 
-    - name: Container
-      ansible.builtin.import_tasks: _main/container.yml
-      tags: [wireguard, wireguard_container]
+    - name: Service
+      ansible.builtin.import_tasks: _main/service.yml
+      tags: [wireguard, wireguard_service]
 
     - name: Peers' client configs
       ansible.builtin.import_tasks: _main/peers.yml

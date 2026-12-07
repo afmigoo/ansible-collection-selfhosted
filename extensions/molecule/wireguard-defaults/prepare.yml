@@ -4,15 +4,14 @@
   gather_facts: false
   become: true
   tasks:
-    # podman is what afmigoo.provision.podman installs (the container role installs acl itself); wireguard-tools
-    # for the clients
-    - name: Install podman and wireguard-tools
+    # For the clients; the role installs it on the host itself, but only in converge
+    - name: Install wireguard-tools
       ansible.builtin.apt:
-        name: [podman, uidmap, wireguard-tools]
+        name: [wireguard-tools]
         update_cache: true
         cache_valid_time: 3600
 
-    - name: Create the folders the host serves on 127.0.0.1
+    - name: Create the folders the host serves
       ansible.builtin.file:
         path: /srv/molecule-wg-{{ __wireguard_port }}
         state: directory
@@ -21,7 +20,7 @@
       loop_control:
         loop_var: __wireguard_port
 
-    - name: Write the pages the host serves on 127.0.0.1
+    - name: Write the pages the host serves
       ansible.builtin.copy:
         content: served on {{ __wireguard_port }}
         dest: /srv/molecule-wg-{{ __wireguard_port }}/index.html
@@ -30,19 +29,21 @@
       loop_control:
         loop_var: __wireguard_port
 
-    # Stand-ins for app containers published on 127.0.0.1
-    - name: Serve them on 127.0.0.1
+    # Stand-ins for apps on every address, so only the role's rules keep peers from them
+    - name: Serve them on every address
       ansible.builtin.command:
-        argv: [systemd-run, --unit, "molecule-http-{{ __wireguard_port }}", python3, -m, http.server, --bind, 127.0.0.1,
+        argv: [systemd-run, --unit, "molecule-http-{{ __wireguard_port }}", python3, -m, http.server, --bind, 0.0.0.0,
                --directory, "/srv/molecule-wg-{{ __wireguard_port }}", "{{ __wireguard_port }}"]
       changed_when: true
       loop: [8098, 8099]
       loop_control:
         loop_var: __wireguard_port
 
-    # Each client sits in a network namespace behind a veth pair and reaches the server on the host's 192.168.250.1,
-    # like a device on the LAN. wg0 is a client interface with no server peer yet: converge.yml adds it, since the
-    # server's key and port come from the scenario. Throwaway keys, the peers of roles/wireguard/vars/test*.yml
+    # Each client sits in a network namespace behind a veth pair and reaches the server on the host's 192.168.250.1
+    # (client 2: .5), like a device on the LAN. wg0 is a client interface with no server peer yet: converge.yml adds
+    # it, since the server's key and port come from the scenario. Throwaway keys, the peers of
+    # roles/wireguard/vars/test*.yml; client 1's preshared key is test-full.yml's. Like a hostile peer, client 1 also
+    # routes the host's other address 192.168.250.5 through the tunnel
     - name: Set up the WireGuard clients
       ansible.builtin.shell:
         cmd: |
@@ -62,11 +63,16 @@
             wg set wg0 private-key /etc/wireguard/molecule-wg{{ __wireguard_client.n }}.key
             ip address add {{ __wireguard_client.address }}/32 dev wg0
             ip link set wg0 up
-            ip route add 10.13.13.0/24 dev wg0'
+            ip route add 10.13.13.0/24 dev wg0
+            {% if __wireguard_client.n == 1 %}
+            echo {{ __wireguard_client.psk }} > /etc/wireguard/molecule-wg1.psk
+            ip route add 192.168.250.5/32 dev wg0
+            {% endif %}'
         executable: /bin/bash
       changed_when: true
       loop:
-        - {n: 1, address: 10.13.13.130, key: +DIeUHBs4d5EAed67a5Smh9Vo5Pon+raGT3JkZQH3Fc=}
+        - {n: 1, address: 10.13.13.130, key: +DIeUHBs4d5EAed67a5Smh9Vo5Pon+raGT3JkZQH3Fc=,
+           psk: Z3dZQ1JmQ2tjZ0xxV2hTb0FpU1hlZ2tqRkZ2TUVxbUE=}
         - {n: 2, address: 10.13.13.131, key: EOaySmZ/5dIrVYf5HcjnBemZtNJZ/KlYwWC3mXg76kc=}
       loop_control:
         loop_var: __wireguard_client
