@@ -781,6 +781,9 @@ with its inputs as `vars:` and `apply: tags:` so the app's tags reach it:
         group: selfhosted-s3                    # optional: host group the container keeps
         # require_mountpoint: true              # default
         # unit: selfhosted-s3-photos.service    # default for /srv/s3/<name>: the system unit that provides it
+    # container_wait_for:                       # default []: host addresses to wait for before starting
+    #   - address: 10.13.13.1                   # e.g. a published port's address that a VPN brings up
+    #     unit: wg-quick@wg0.service            # optional: the system unit that brings it up
     container_env: {TZ: UTC}
     container_secret_env: {API_TOKEN: "{{ vault_myapp_token }}"}   # 0600 EnvironmentFile
     container_extra: ["PodmanArgs=--stop-timeout=30"]              # raw [Container] lines
@@ -883,6 +886,17 @@ run removes the container's drop-in from the old unit. `require_mountpoint`
 still keeps the container off the empty directory (at boot, too): the start
 from the drop-in only saves waiting for the next retry. The role can't tell
 when a container is gone for good, so remove its drop-ins yourself then.
+
+`container_wait_for` (opt-in, empty by default) does the same for host
+addresses that come up after boot, such as a VPN address a published port
+binds (`container_ports: ["10.13.13.1:8080:80/tcp"]`), which the container
+can't bind before the address exists. For each `address`, the run fails while
+no interface has it, and the unit gets
+`ExecStartPre=/bin/sh -c 'ip -o address show to <address> | grep -q .'`, so it
+retries every 10 seconds, without a start limit, until the address is up. The
+optional `unit`, the system unit that brings the address up (e.g.
+`wg-quick@wg0.service`), gets the same drop-in as a mount's unit, so the
+container stops with it and starts once it's up again.
 
 ### Systemd service (for host services)
 

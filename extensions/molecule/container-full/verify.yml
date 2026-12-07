@@ -58,6 +58,28 @@
         fail_msg: "Drop-in: {{ __share_dropin_lines }}"
         quiet: true
 
+    # The port published on the address the service waits for, from the same host mount
+    - name: Request the file on the awaited address
+      ansible.builtin.uri:
+        url: http://10.77.0.1:8081/hello.txt
+        return_content: true
+      register: __container_hello_vpn
+      failed_when: __container_hello_vpn.content != 'shared'
+
+    - name: Read the drop-in on the address's unit
+      ansible.builtin.slurp:
+        src: /etc/systemd/system/molecule-addr.service.d/50-selfhosted-busybox-web.busybox-web.conf
+      register: __addr_dropin
+
+    - name: Check the drop-in stops the container with the address's unit
+      ansible.builtin.assert:
+        that:
+          - >-
+            'ExecStopPost=-+/usr/bin/systemctl --user -M selfhosted-busybox-web@ stop busybox-web.service'
+            in (__addr_dropin.content | b64decode).splitlines()
+        fail_msg: "Drop-in: {{ (__addr_dropin.content | b64decode).splitlines() }}"
+        quiet: true
+
     # The pair from converge.yml: one account, one network, pair-client ordered after pair-web and reaching it by name
     - name: Look up the shared user
       ansible.builtin.getent:

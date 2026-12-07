@@ -9,6 +9,10 @@
   is given or generated once; each run prints the peers' client configs. Playbook `afmigoo.selfhosted.wireguard`,
   checked by `afmigoo.selfhosted.verify`; Molecule scenarios `wireguard-defaults` and `wireguard-full` fetch pages
   through real tunnels.
+- `container`: `container_wait_for`, opt-in host addresses (`address`, optional `unit`) the service waits for before
+  it starts, e.g. a VPN address a published port binds. The run fails while one is missing; the unit gets an
+  `ExecStartPre` that fails until the address is up and retries every 10 s, and `unit` (e.g. `wg-quick@wg0.service`)
+  gets the same start/stop drop-in as a host mount's unit. `container-full` waits for a dummy interface's address.
 - `container`: `container_resources`, a dict of systemd resource-control directives (e.g. `{MemoryMax: 2G, CPUQuota:
   200%}`) written as `<key>=<value>` lines into the unit's `[Service]` section, before `container_service_extra`. No
   mapping to anything else; see `man systemd.resource-control` for directive names. `container-full` sets

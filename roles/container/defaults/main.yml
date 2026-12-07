@@ -39,6 +39,13 @@ container_volumes: []
 #     never keeps a dead copy of the mount. Default: selfhosted-s3-<name>.service for host /srv/s3/<name>, else none;
 #     "" for none
 container_host_mounts: []
+# Opt-in: host addresses the service waits for before it starts, e.g. one a published port binds that a VPN brings up
+# (user units can't order themselves after the system's). Entries:
+#   address: an IP address; the run fails while no interface has it, and the unit's ExecStartPre keeps the service
+#     from starting (it retries every 10 s) until one does, also at boot
+#   unit: the system unit that brings the address up (e.g. wg-quick@wg0.service); the same drop-in as a host mount's
+#     stops the container when it stops and starts it once it's up again. Default none
+container_wait_for: []
 # Plain environment, written into the unit
 container_env: {}
 # Secret environment, written to a 0600 EnvironmentFile and never logged

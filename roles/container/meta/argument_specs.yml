@@ -125,6 +125,27 @@ argument_specs:
               - Not set, a host path /srv/s3/<name> (an afmigoo.selfhosted.s3_mount mountpoint) defaults to
                 selfhosted-s3-<name>.service and any other path to none. "" for none.
               - A drop-in of the container on a unit that no longer provides one of its mounts is removed.
+      container_wait_for:
+        type: list
+        elements: dict
+        default: []
+        description:
+          - Host addresses the service waits for before it starts, e.g. one a published port binds that a VPN
+            interface brings up. User units can't order themselves after the system's units, so this waits instead.
+            Nothing sets it automatically.
+          - The run fails while no interface has the address, and the unit gets an ExecStartPre that fails until one
+            does; the unit then retries every 10 s without a start limit (e.g. at boot, before the VPN is up).
+        options:
+          address:
+            type: str
+            required: true
+            description: An IPv4 or IPv6 address, without a prefix.
+          unit:
+            type: str
+            description:
+              - The system unit (C(<name>.service)) that brings the address up, e.g. wg-quick@wg0.service. It gets the
+                same drop-in as a host mount's unit, so the container stops when it stops and starts once it's up
+                again. Not set or "" for none.
       container_env:
         type: dict
         default: {}
@@ -233,7 +254,7 @@ argument_specs:
     short_description: Verify a container
     description:
       - Checks that the container's user service is active and its container is running, and that the system units
-        that provide its host mounts have loaded its drop-in.
+        that provide its host mounts and the addresses it waits for have loaded its drop-in.
     author: afmigoo
     options:
       container_name:
@@ -251,3 +272,10 @@ argument_specs:
         description:
           - The container's host mounts, as main takes them; checks that the unit of each (see main) has loaded the
             container's drop-in.
+      container_wait_for:
+        type: list
+        elements: dict
+        default: []
+        description:
+          - The addresses the service waits for, as main takes them; checks that the unit of each, if any, has loaded
+            the container's drop-in.

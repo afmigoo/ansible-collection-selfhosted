@@ -9,7 +9,8 @@ container_build:
     COPY motd /etc/motd
   files:
     motd: built by molecule
-container_ports: ["8080:8080/tcp"]
+# The second port binds the address prepare.yml's molecule-addr.service brings up
+container_ports: ["8080:8080/tcp", "10.77.0.1:8081:8080/tcp"]
 container_bind: 127.0.0.1
 container_volumes:
   - /var/lib/selfhosted/busybox-web:/data:ro
@@ -20,6 +21,11 @@ container_host_mounts:
     path: /share
     group: molecule-share
     unit: molecule-share.service
+# The second port's address: the service waits for it, and a drop-in on molecule-addr.service restarts it with the
+# address
+container_wait_for:
+  - address: 10.77.0.1
+    unit: molecule-addr.service
 # % and $ must reach the container literally, not as systemd specifiers or variables
 container_env:
   GREETING: 100% ${HOME} %h
