@@ -9,6 +9,11 @@ immich_name: immich
 # System account that owns all of Immich's containers (container_user of each)
 immich_user: selfhosted-{{ immich_name }}
 
+# Existing host groups immich_user also joins, kept inside the server container (PodmanArgs=--group-add
+# keep-groups), e.g. an afmigoo.selfhosted.s3_mount group shared read-only with other local accounts (group:
+# <name> on the mount). Each group must already exist
+immich_user_groups: []
+
 # Server and machine learning must be the same version; both pinned, bump them yourself (and the two images below
 # from that release's docker-compose.yml)
 immich_version: v3.4.2

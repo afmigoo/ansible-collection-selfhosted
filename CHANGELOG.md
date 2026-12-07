@@ -11,6 +11,10 @@
 - `immich`: `immich_server_resources`, `immich_ml_resources`, `immich_db_resources` and `immich_redis_resources`,
   each passed through to that container's `container_resources`. `immich-full` sets `MemoryMax` on the server
   container and checks it took effect.
+- `immich`: `immich_user_groups`, existing host groups `immich_user` also joins (e.g. an `s3_mount` group shared
+  read-only with other local accounts), kept inside the server container with `PodmanArgs=--group-add keep-groups`
+  (machine learning doesn't need them; it only reads previews through the server's API). Set once before any
+  container starts, so even the first one has them.
 - New role `dufs`: the dufs file server (web UI and WebDAV, `docker.io/sigoden/dufs:v0.47.0`, the first release with
   its security batch's fixes) run with `container` as `dufs_user` (default `selfhosted-dufs`), published on
   `dufs_listen_address:<dufs_port>` (default `127.0.0.1:8080`, `0.0.0.0` for all interfaces) only. One instance
@@ -76,6 +80,17 @@
   unit.
 - `s3_mount`: `ExecStopPost=` unmounts too, so a crashed rclone's dead mount is cleared at once, before the containers
   that use it are stopped, instead of on the next start. The changed unit restarts each mount once on the next run.
+- `s3_mount`: an entry's `group` (default `selfhosted-s3`, as before) sets rclone `--gid`; unlike `owner`, the role
+  creates a missing group itself (a system group, as it already does for `selfhosted-s3`). This is the normal way to
+  share a mount: a container joins it with `container_host_mounts`' own `group` key, or another service's account by
+  hand (e.g. `afmigoo.selfhosted.immich`'s new `immich_user_groups`). An entry's `owner` makes its files and
+  directories show as owned by that existing account (rclone `--uid`) instead of `selfhosted-s3`; `group` and modes
+  stay. For apps that must own their files, e.g. to set their modification times, which sharing a mount by `group`
+  doesn't allow (tested: a group member's `touch -d` gets "Operation not permitted", `touch` to now is fine), a
+  writable Immich folder on a mount takes `owner: selfhosted-immich` instead. Unlike `group`, the account must
+  already exist, or the run fails (check mode only reports it). An entry's `umask` (default `"002"`, as before) sets
+  rclone `--umask`; `"007"` keeps other local accounts out of the files. The docs now say `cache_max_size` is a soft
+  cap. The loops over the entries no longer show their secret keys with `-v`.
 
 ## 0.2.0
 

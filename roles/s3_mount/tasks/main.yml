@@ -34,6 +34,14 @@
       ansible.builtin.set_fact:
         _s3_mount_uid: "{{ (ansible_facts.getent_passwd | default({}))[_s3_mount_user][1] | default('', true) }}"
         _s3_mount_gid: "{{ (ansible_facts.getent_passwd | default({}))[_s3_mount_user][2] | default('', true) }}"
+        # Filled in by _main/groups.yml for the groups of present entries (every one has a group, selfhosted-s3 by
+        # default)
+        _s3_mount_group_gids: {}
+      tags: [s3_mount, s3_mount_user, s3_mount_units]
+
+    - name: Groups
+      ansible.builtin.import_tasks: _main/groups.yml
+      when: _s3_mount_buckets | selectattr('state', '==', 'present') | list | length > 0
       tags: [s3_mount, s3_mount_user, s3_mount_units]
 
     - name: Directories and units

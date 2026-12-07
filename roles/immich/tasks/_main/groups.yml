@@ -1,0 +1,30 @@
+---
+# immich_user_groups: existing host groups the service user joins too, so the server container (the one that touches
+# files directly; machine learning only reads previews through the server's API) can read or write them. This is the
+# same idea as afmigoo.selfhosted.container's own container_host_mounts group key (user added to the group,
+# --group-add keep-groups on the container), but that one only tracks a group attached to a specific mount; a plain
+# list of groups unrelated to any one mount (e.g. an s3_mount group shared read-only, with nothing of its own to
+# bind-mount here) gets its own copy of the same two steps, run once before any container starts so the very first
+# one already has the groups.
+- name: Add the service user to immich_user_groups
+  ansible.builtin.user:
+    name: "{{ immich_user }}"
+    groups: "{{ immich_user_groups }}"
+    append: true
+  register: __immich_groups
+  when: immich_user_groups | length > 0
+
+# The user's systemd keeps the groups it started with, and the server container inherits them from it (keep-groups)
+- name: Restart the service user's systemd to pick up the new groups
+  ansible.builtin.systemd_service:
+    name: user@{{ _container_uid }}.service
+    state: restarted
+  when: __immich_groups is changed  # noqa: no-handler
+
+- name: Wait for the service user's systemd again
+  ansible.builtin.wait_for:
+    path: "{{ _container_runtime_dir }}/bus"
+    timeout: 60
+  when:
+    - __immich_groups is changed
+    - not ansible_check_mode

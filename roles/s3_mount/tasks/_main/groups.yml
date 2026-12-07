@@ -1,0 +1,27 @@
+---
+# group: the files show as this group's (rclone --gid) instead of selfhosted-s3's; owner stays whatever it is.
+# Unlike owner, a missing group is created (selfhosted-s3 already is, as the mount user's own group)
+- name: Create the entries' groups
+  ansible.builtin.group:
+    name: "{{ __s3_mount_group }}"
+    system: true
+  loop: "{{ _s3_mount_buckets | selectattr('state', '==', 'present') | map(attribute='group') | unique }}"
+  loop_control:
+    loop_var: __s3_mount_group
+
+- name: Look up the groups
+  ansible.builtin.getent:
+    database: group
+    key: "{{ __s3_mount_group }}"
+    fail_key: false
+  loop: "{{ _s3_mount_buckets | selectattr('state', '==', 'present') | map(attribute='group') | unique }}"
+  loop_control:
+    loop_var: __s3_mount_group
+  register: __s3_mount_groups
+
+- name: Remember the groups' gids
+  ansible.builtin.set_fact:
+    _s3_mount_group_gids: >-
+      {% set gids = {} %}{% for result in __s3_mount_groups.results %}{% set _ = gids.update({result.__s3_mount_group:
+      (result.ansible_facts.getent_group[result.__s3_mount_group] | default(none, true) or [none, ''])[1]}) %}{%
+      endfor %}{{ gids }}

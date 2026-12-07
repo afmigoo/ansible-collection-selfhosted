@@ -11,15 +11,24 @@
         update_cache: true
         cache_valid_time: 3600
 
-    # immich-full's external library: a plain directory with one file
+    # immich-full's immich_user_groups: a group that exists before the role runs, since the role never creates one
+    - name: Create a group for immich_user_groups (immich-full only, harmless unused on immich-defaults)
+      ansible.builtin.group:
+        name: molecule-immich-extra
+        system: true
+
+    # immich-full's external library, readable only through that group, so the server can read it only if
+    # immich_user_groups reaches the container
     - name: Create the external library
       ansible.builtin.file:
         path: /srv/molecule-library
         state: directory
-        mode: "0755"
+        group: molecule-immich-extra
+        mode: "0750"
 
     - name: Put a file in it
       ansible.builtin.copy:
         content: external
         dest: /srv/molecule-library/hello.txt
-        mode: "0644"
+        group: molecule-immich-extra
+        mode: "0640"

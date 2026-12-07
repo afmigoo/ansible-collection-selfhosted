@@ -1,6 +1,8 @@
 ---
-# rclone_args is combined over the role's rclone defaults, so an entry can override or drop single options
+# rclone_args is combined over the role's rclone defaults, so an entry can override or drop single options. no_log:
+# the result holds the secret keys
 - name: Fill in the buckets' defaults
+  no_log: true
   ansible.builtin.set_fact:
     _s3_mount_buckets: >-
       {% set buckets = [] %}{% for bucket in s3_mount_buckets %}{% set _ = buckets.append(_s3_mount_bucket_defaults
@@ -8,12 +10,18 @@
       %}{% endfor %}{{ buckets }}
 
 # The name ends up in a unit name, a path and an env file name; the bucket, prefix and rclone_args keys in the unit's
-# ExecStart (rclone_args values are quoted there, so they may hold spaces, but no quotes, backslashes or newlines)
+# ExecStart (rclone_args values are quoted there, so they may hold spaces, but no quotes, backslashes or newlines).
+# The loop runs over indexes: a loop item is part of the task's result (shown with -v), and an entry holds its secret key
 - name: Check the buckets
+  vars:
+    __s3_mount_bucket: "{{ _s3_mount_buckets[__s3_mount_index] }}"
   ansible.builtin.assert:
     that:
       - __s3_mount_bucket.name | default('') is match('^[a-z0-9][a-z0-9_-]{0,31}$')
       - __s3_mount_bucket.state in ['present', 'absent']
+      - __s3_mount_bucket.owner is match('^([a-z_][a-z0-9_-]{0,31})?$')
+      - __s3_mount_bucket.group is match('^[a-z_][a-z0-9_-]{0,31}$')
+      - __s3_mount_bucket.umask is string and __s3_mount_bucket.umask is match('^0[0-7]{2}$')
       - >-
         __s3_mount_bucket.state == 'absent' or (
         __s3_mount_bucket.bucket | default('') is match('^[a-z0-9][a-z0-9._-]{1,62}$')
@@ -32,14 +40,16 @@
       Bucket '{{ __s3_mount_bucket.name | default('') }}': name must be lowercase letters, digits, _ and - (up to 32
       characters, starting with a letter or digit) and state present or absent. A present entry also needs a bucket
       name, endpoint, access_key_id, secret_access_key and cache_max_size (an rclone size such as 10G), and a prefix
-      without quotes, backslashes, %, $ or spaces. rclone_args must be a dict of option names (lowercase letters,
+      without quotes, backslashes, %, $ or spaces. owner, if set, must be a user name; group a group name
+      (default selfhosted-s3); umask a quoted octal string that keeps the owner's rights ('002' or '007').
+      rclone_args must be a dict of option names (lowercase letters,
       digits, _ and -, without the leading --) to strings, numbers, booleans or null; values without quotes,
       backslashes or newlines.
     quiet: true
-  loop: "{{ _s3_mount_buckets }}"
+  loop: "{{ range(_s3_mount_buckets | length) | list }}"
   loop_control:
-    loop_var: __s3_mount_bucket
-    label: "{{ __s3_mount_bucket.name | default('') }}"
+    loop_var: __s3_mount_index
+    label: "{{ _s3_mount_buckets[__s3_mount_index].name | default('') }}"
 
 - name: Check the bucket names are unique
   ansible.builtin.assert:
@@ -47,3 +57,53 @@
       - _s3_mount_buckets | map(attribute='name') | unique | length == _s3_mount_buckets | length
     fail_msg: "Two s3_mount_buckets entries share a name: {{ _s3_mount_buckets | map(attribute='name') | list }}"
     quiet: true
+
+# Filled in below for the owners of present entries; empty when no entry sets owner
+- name: Start with no owners
+  ansible.builtin.set_fact:
+    _s3_mount_owner_uids: {}
+
+# owner: the files show as this account's (rclone --uid) instead of selfhosted-s3's. Checked here, before the role
+# changes anything; the uids are used by _main/units.yml
+- name: Owners
+  when: _s3_mount_buckets | selectattr('state', '==', 'present') | map(attribute='owner') | select | list | length > 0
+  block:
+    - name: Look up the owners
+      ansible.builtin.getent:
+        database: passwd
+        key: "{{ __s3_mount_owner }}"
+        fail_key: false
+      loop: "{{ _s3_mount_buckets | selectattr('state', '==', 'present') | map(attribute='owner') | select | unique }}"
+      loop_control:
+        loop_var: __s3_mount_owner
+      register: __s3_mount_owners
+
+    - name: Remember the owners' uids
+      ansible.builtin.set_fact:
+        _s3_mount_owner_uids: >-
+          {% set uids = {} %}{% for result in __s3_mount_owners.results %}{% set _ = uids.update({result.__s3_mount_owner:
+          (result.ansible_facts.getent_passwd[result.__s3_mount_owner] | default(none, true) or [none, ''])[1]}) %}{%
+          endfor %}{{ uids }}
+
+    # In check mode an owner the same run would create (e.g. with the app role's user entry point) doesn't exist
+    # yet; its unit then shows with selfhosted-s3's uid
+    - name: Check the owners exist
+      when: not ansible_check_mode
+      ansible.builtin.assert:
+        that:
+          - _s3_mount_owner_uids | dict2items | rejectattr('value') | list | length == 0
+        fail_msg: >-
+          s3_mount_buckets owner {{ _s3_mount_owner_uids | dict2items | rejectattr('value') | map(attribute='key')
+          | join(', ') }} doesn't exist. owner must be an existing account; create it before this role runs (e.g.
+          the app role's user entry point), as the README's S3 mounts section describes.
+        quiet: true
+
+    - name: Note the owners that don't exist yet
+      ansible.builtin.debug:
+        msg: >-
+          Check mode: s3_mount_buckets owner {{ _s3_mount_owner_uids | dict2items | rejectattr('value')
+          | map(attribute='key') | join(', ') }} doesn't exist yet. A real run fails unless something creates it
+          first.
+      when:
+        - ansible_check_mode
+        - _s3_mount_owner_uids | dict2items | rejectattr('value') | list | length > 0

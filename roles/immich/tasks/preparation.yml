@@ -14,6 +14,8 @@
         [immich_server_env, immich_ml_env, immich_postgres_env, immich_redis_env] | reject('mapping') | list
         | length == 0
       - immich_external_libraries is sequence and immich_external_libraries is not string
+      - immich_user_groups is sequence and immich_user_groups is not string
+      - immich_user_groups | reject('match', '^[a-z_][a-z0-9_-]{0,31}$') | list | length == 0
       - immich_network_subnet is match('^[0-9.]+/[0-9]+$')
       - >-
         [immich_media_dir, immich_postgres_dir, immich_ml_cache_dir] | reject('match', '^/[^:,%\\s]*[^/:,%\\s]$')
@@ -23,7 +25,8 @@
       '{{ immich_name }}'), immich_user a user name of up to 32 characters (got '{{ immich_user }}'; the default
       selfhosted-<name> allows a name of up to 21), immich_db_password (required, keep it in vault) at least 16 letters
       and digits, immich_port a port number, immich_config and
-      immich_<container>_env dicts, immich_external_libraries a list, immich_network_subnet a CIDR, and
+      immich_<container>_env dicts, immich_external_libraries and immich_user_groups lists (each of the latter an
+      existing group name), immich_network_subnet a CIDR, and
       immich_media_dir, immich_postgres_dir and immich_ml_cache_dir absolute paths without a trailing /, :, commas, %
       or spaces.
     quiet: true

@@ -33,6 +33,15 @@ argument_specs:
         type: str
         default: selfhosted-{{ immich_name }}
         description: System account that owns all four containers (a user name of up to 32 characters).
+      immich_user_groups:
+        type: list
+        elements: str
+        default: []
+        description:
+          - Existing host groups immich_user also joins (e.g. an afmigoo.selfhosted.s3_mount group shared read-only
+            with other local accounts, group C(<name>) on the mount). Each one must already exist.
+          - The server container keeps them (C(PodmanArgs=--group-add keep-groups)); machine learning doesn't need
+            them, since it only reads previews through the server's API.
       immich_version:
         type: str
         default: v3.4.2
