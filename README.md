@@ -106,6 +106,9 @@ Install podman with `afmigoo.provision`, then run the server:
           sha256: e8acacc7836f39237c83c2a664b039647ee36f93822797acc40cda44666002ea   # optional
     minecraft_memory: 3G
     minecraft_port: 25565
+    # minecraft_listen_address: 0.0.0.0     # default: every address
+    # minecraft_service_wait_for:           # default []: e.g. a VPN address, see WireGuard
+    #   - {address: 10.13.13.1, unit: wg-quick@wg0.service}
     minecraft_properties:
       motd: My server
       max-players: 10
@@ -123,7 +126,10 @@ the `selfhosted-minecraft` system account (`minecraft_user`, namespaced by
 default so it can't collide with another account). Only the keys in
 `minecraft_properties` are managed (the server rewrites `server.properties` and
 keeps the rest); changing one restarts the server. `server-port` stays 25565
-inside the container, `minecraft_port` is the host side.
+inside the container, `minecraft_port` is the host side, published on
+`minecraft_listen_address` (every address by default). For an address an
+interface brings up later, such as a WireGuard address, set
+`minecraft_service_wait_for` as Caddy's `caddy_service_wait_for` (see Caddy).
 
 `minecraft_backend_spec` overrides single keys of the backend's defaults; a key
 the backend doesn't have fails the role. Paper takes `url` and `sha256` of the

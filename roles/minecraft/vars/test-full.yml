@@ -4,6 +4,8 @@
 minecraft_enable: true
 minecraft_eula: true
 minecraft_memory: 1G
+# Loopback only; verify.yml checks the port isn't on any other address
+minecraft_listen_address: 127.0.0.1
 minecraft_verify_timeout: 900
 minecraft_properties:
   # Escaped by the server when it rewrites the file; idempotence checks that the role writes it the same way

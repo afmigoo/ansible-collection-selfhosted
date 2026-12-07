@@ -17,6 +17,8 @@
   `caddy_service_wait_for`, passed through to `container_wait_for`. The ufw check is skipped when every bind address is
   private (RFC 1918, CGNAT or loopback), and moved out of the always-tagged preparation to the `caddy_firewall` tag, so
   runs limited to other roles' tags no longer fail on it. `caddy-full` binds loopback and a dummy address.
+- `minecraft`: `minecraft_listen_address` (default `0.0.0.0`, as before), passed to `container_bind`, and
+  `minecraft_service_wait_for`, passed through to `container_wait_for`. `minecraft-full` listens on `127.0.0.1`.
 - `container`: `container_resources`, a dict of systemd resource-control directives (e.g. `{MemoryMax: 2G, CPUQuota:
   200%}`) written as `<key>=<value>` lines into the unit's `[Service]` section, before `container_service_extra`. No
   mapping to anything else; see `man systemd.resource-control` for directive names. `container-full` sets

@@ -66,7 +66,33 @@ argument_specs:
       minecraft_port:
         type: int
         default: 25565
-        description: Host port published on all addresses; the server listens on 25565 inside the container.
+        description: Host port published on minecraft_listen_address; the server listens on 25565 inside the container.
+      minecraft_listen_address:
+        type: str
+        default: 0.0.0.0
+        description:
+          - Host IPv4 address the port is published on (the container role's container_bind); every address by
+            default. E.g. 10.13.13.1 for the peers of a WireGuard interface only.
+          - The server can't bind an address before it is on an interface, e.g. a VPN address at boot; see
+            minecraft_service_wait_for.
+      minecraft_service_wait_for:
+        type: list
+        elements: dict
+        default: []
+        description:
+          - Opt-in; host addresses the service waits for before it starts, passed through to the container role's
+            container_wait_for. The run fails while one isn't on an interface; at boot the service retries every
+            10 s until it is.
+        options:
+          address:
+            type: str
+            required: true
+            description: An IPv4 or IPv6 address, e.g. 10.13.13.1.
+          unit:
+            type: str
+            description:
+              - The system unit that brings the address up, e.g. wg-quick@wg0.service. A root-owned drop-in on it
+                stops the server when it stops and starts it once it's up again. Not set or "" for none.
       minecraft_properties:
         type: dict
         default: {}
@@ -108,6 +134,15 @@ argument_specs:
         type: int
         default: 25565
         description: Host port to check.
+      minecraft_listen_address:
+        type: str
+        default: 0.0.0.0
+        description: Host address the port is published on; checked there, or on 127.0.0.1 for 0.0.0.0.
+      minecraft_service_wait_for:
+        type: list
+        elements: dict
+        default: []
+        description: The addresses the service waits for, as main takes them; their units are checked for the drop-in.
       minecraft_enable_rcon:
         type: bool
         default: false

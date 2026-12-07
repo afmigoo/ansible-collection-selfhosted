@@ -38,6 +38,14 @@ minecraft_mcrcon_version: v0.7.2
 minecraft_memory: 2G
 # Host port; the server listens on 25565 inside the container
 minecraft_port: 25565
+# Host IPv4 address the port is published on; every address by default, so players reach it. E.g. 10.13.13.1 for a
+# VPN's peers only
+minecraft_listen_address: 0.0.0.0
+
+# Opt-in: host addresses the service waits for before it starts, passed through to the container role's
+# container_wait_for: address, and optionally the system unit that brings it up (the server then stops with that unit
+# and starts once it's up again), e.g. [{address: 10.13.13.1, unit: wg-quick@wg0.service}]
+minecraft_service_wait_for: []
 
 # server.properties keys to manage, one line each; the server keeps every other key as it wrote it
 minecraft_properties: {}
