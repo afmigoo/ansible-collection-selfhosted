@@ -5,9 +5,13 @@ updates:
   - package-ecosystem: pip
     directory: /
     schedule:
-      interval: weekly
+      interval: monthly
     cooldown:
       default-days: 7
+    # Patch releases aren't worth a PR each; they arrive with the next minor or major update
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-patch"]
     # One PR for all updates of this ecosystem, so CI tests the set that gets merged
     groups:
       pip:
@@ -15,9 +19,13 @@ updates:
   - package-ecosystem: github-actions
     directory: /
     schedule:
-      interval: weekly
+      interval: monthly
     cooldown:
       default-days: 7
+    # Patch releases aren't worth a PR each; they arrive with the next minor or major update
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-patch"]
     # One PR for all updates of this ecosystem, so CI tests the set that gets merged
     groups:
       github-actions:
