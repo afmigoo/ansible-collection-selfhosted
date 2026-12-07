@@ -769,7 +769,10 @@ interface (its LAN and public addresses, and `127.0.0.1`, which the kernel
 drops anyway while `route_localnet` is off). It also forwards nothing to or from
 `wg0`, so peers can't reach each other or anything beyond the host. IPv4 only;
 IPv6 from peers is dropped. With the default `wireguard_allowed_ports: []` the
-tunnel comes up and peers reach nothing.
+tunnel comes up and peers reach nothing. Anything that flushes the whole
+nftables ruleset (`nft flush ruleset`, or `nftables.service` starting with
+Debian's stock `/etc/nftables.conf`) removes the table until `wg-quick@wg0`
+restarts; the `verification` entry point checks that it is loaded.
 
 The apps stay on `127.0.0.1` (their roles' default `<role>_listen_address`).
 Whatever peers should reach binds the VPN address: Caddy with
@@ -791,8 +794,9 @@ wireguard role before those roles: they fail while the address is missing.
 
 The role never changes ufw, but an accept in its own table doesn't override a
 ufw drop. When ufw is active the role checks that it allows `wireguard_port`
-over UDP and each allowed port on `wg0`, and fails otherwise with the commands
-to run, e.g.:
+over UDP and each allowed port on `wg0` (under the `wireguard_firewall` tag),
+and fails otherwise with the commands to run (it reads `ufw status` without
+rule order, so a `deny` listed before a matching `allow` gets past it), e.g.:
 
 ```sh
 ufw allow 51820/udp

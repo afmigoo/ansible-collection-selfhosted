@@ -6,6 +6,12 @@
       ansible.builtin.import_tasks: preparation.yml
       tags: [wireguard, always]
 
+    # Not part of the always-tagged preparation, so runs filtered to other roles' tags skip it. Before anything
+    # changes, though it only reads
+    - name: Firewall check
+      ansible.builtin.import_tasks: _main/firewall.yml
+      tags: [wireguard, wireguard_firewall]
+
     - name: Packages
       ansible.builtin.import_tasks: _main/packages.yml
       tags: [wireguard, wireguard_packages]

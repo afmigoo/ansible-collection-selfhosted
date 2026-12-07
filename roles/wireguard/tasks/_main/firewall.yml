@@ -1,0 +1,59 @@
+---
+# Read-only, so it also runs in check mode. Fails quietly where ufw isn't installed. In English, which the parser reads
+- name: Read the ufw status
+  ansible.builtin.command: ufw status
+  environment:
+    LC_ALL: C
+  register: __wireguard_ufw
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+# `ufw status` lists each rule as To, Action, From. To is [address] [ports[/proto]] [on <interface>], or Anywhere [on
+# <interface>]: ports are one port, a comma list or a range a:b, no /proto means both and no ports every port. ALLOW or
+# LIMIT alone (or with IN) is an incoming rule. IPv6 rules ("(v6)") and application profiles are left out. The From
+# side isn't checked: a rule for some sources only is a choice. Neither is the order: a DENY listed before an ALLOW wins
+# in ufw, but not here
+- name: Parse ufw's incoming allow rules
+  ansible.builtin.set_fact:
+    _wireguard_ufw_rules: >-
+      {% set rules = [] %}{% for line in __wireguard_ufw.stdout_lines | default([]) %}{% set fields = line.split()
+      | map('regex_replace', '^LIMIT$', 'ALLOW') | list %}{% if 'ALLOW' in fields and '(v6)' not in fields and
+      (fields[fields.index('ALLOW') + 1:] + [''])[0] not in ['OUT', 'FWD'] %}{% set to =
+      fields[:fields.index('ALLOW')] %}{% set iface = to[to.index('on') + 1] if 'on' in to and to.index('on') + 1 <
+      to | length else '' %}{% set to = to[:to.index('on')] if 'on' in to else to %}{% set ports = to
+      | select('match', '^[0-9][0-9,:]*(/(tcp|udp))?$') | list %}{% set addresses = to
+      | reject('match', '^[0-9][0-9,:]*(/(tcp|udp))?$') | list %}{% if ports | length <= 1 and addresses | length <= 1
+      and addresses | reject('match', '^(Anywhere|[0-9]+\.[0-9.]+(/[0-9]+)?)$') | list | length == 0 %}{% set ranges =
+      [] %}{% for part in (ports | first | default('')).split('/') | first | split(',') if part | length > 0 %}{% set
+      bounds = part.split(':') %}{% if bounds | first is match('^[0-9]+$') and bounds | last is match('^[0-9]+$') %}{%
+      set _ = ranges.append([bounds | first | int, bounds | last | int]) %}{% endif %}{% endfor %}{% set _ =
+      rules.append({'to': addresses | first | default('Anywhere'), 'iface': iface, 'every_port': ports | length == 0,
+      'ranges': ranges, 'proto': (ports | first).split('/')[1] if ports | length > 0 and '/' in ports | first else
+      'any'}) %}{% endif %}{% endif %}{% endfor %}{{ rules }}
+
+# The listen port from outside: on any interface but the VPN's and to any address outside the VPN; each allowed port on
+# the server's address (Anywhere, the address or the VPN subnet) on the VPN's interface or on every interface
+- name: Find what ufw doesn't allow
+  ansible.builtin.set_fact:
+    _wireguard_ufw_missing: >-
+      {% set missing = [] %}{% for need in [{'port': wireguard_port | int, 'proto': 'udp', 'listen': true}]
+      + wireguard_allowed_ports | map('combine', {'listen': false}) | list %}{% set proto = need.proto
+      | default('tcp') %}{% set ns = namespace(allowed=false) %}{% for rule in _wireguard_ufw_rules %}{% if rule.proto
+      in ['any', proto] and (rule.iface != wireguard_interface and rule.to not in [_wireguard_ip, _wireguard_subnet]
+      if need.listen else rule.iface in ['', wireguard_interface] and rule.to in ['Anywhere', _wireguard_ip,
+      _wireguard_subnet]) %}{% if rule.every_port %}{% set ns.allowed = true %}{% endif %}{% for range in rule.ranges
+      %}{% if range[0] <= need.port | int and need.port | int <= range[1] %}{% set ns.allowed = true %}{% endif %}{%
+      endfor %}{% endif %}{% endfor %}{% if not ns.allowed %}{% set _ = missing.append(('ufw allow ' ~ need.port ~
+      '/udp') if need.listen else ('ufw allow in on ' ~ wireguard_interface ~ ' to ' ~ _wireguard_ip ~ ' port ' ~
+      need.port ~ ' proto ' ~ proto)) %}{% endif %}{% endfor %}{{ missing }}
+
+- name: Check that ufw allows the WireGuard port and the allowed ports
+  ansible.builtin.assert:
+    that:
+      - "__wireguard_ufw.rc != 0 or 'Status: active' not in __wireguard_ufw.stdout or _wireguard_ufw_missing | length == 0"
+    fail_msg: >-
+      ufw is active and drops what the VPN needs: the WireGuard port from outside, or the wireguard_allowed_ports from
+      peers on {{ wireguard_interface }} (an accept in the role's own nftables table doesn't override ufw's drop). This
+      role never changes the firewall; run: {{ _wireguard_ufw_missing | join('; ') }}
+    quiet: true

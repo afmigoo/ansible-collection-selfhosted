@@ -7,6 +7,7 @@
     owner: root
     group: root
     mode: "0700"
+  register: __wireguard_dir
 
 # backup: a key set after a generated one replaces it; the old one stays next to it, dated
 - name: Write the given private key
@@ -17,7 +18,9 @@
     owner: root
     group: root
     mode: "0600"
-  when: wireguard_private_key | length > 0
+  when:
+    - wireguard_private_key | length > 0
+    - not (ansible_check_mode and __wireguard_dir is changed)
   notify: Restart WireGuard
   no_log: true
 
@@ -35,7 +38,8 @@
   notify: Restart WireGuard
 
 # wg-quick's format. The private key stays in its own file, which PostUp hands to wg; preshared keys are in here, so
-# the task logs nothing when there are any
+# the task logs nothing when there are any. backup: a config written by hand before (with its own PrivateKey) stays
+# next to it, dated. In check mode on a fresh host /etc/wireguard doesn't exist yet to template into
 - name: Write the interface config
   ansible.builtin.template:
     src: etc/wireguard/interface.conf.j2
@@ -44,6 +48,8 @@
     group: root
     mode: "0600"
     lstrip_blocks: true
+    backup: true
+  when: not (ansible_check_mode and __wireguard_dir is changed)
   no_log: "{{ wireguard_peers | selectattr('preshared_key', 'defined') | selectattr('preshared_key') | list | length > 0 }}"
   notify: Restart WireGuard
 
@@ -55,4 +61,5 @@
     group: root
     mode: "0600"
     lstrip_blocks: true
+  when: not (ansible_check_mode and __wireguard_dir is changed)
   notify: Restart WireGuard

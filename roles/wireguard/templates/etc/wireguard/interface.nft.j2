@@ -1,8 +1,9 @@
 # {{ ansible_managed }}
-# Loaded by wg-quick before {{ wireguard_interface }} comes up (PreUp), deleted once it's down (PostDown). Peers reach
-# the server's address on wireguard_allowed_ports and nothing else: not the host's other addresses (its LAN or public
-# ones, 127.0.0.1), not each other, nothing beyond the host. An accept here doesn't override another table's drop
-# (e.g. ufw's). The first two lines make loading it again replace the table instead of failing
+# Loaded by wg-quick before {{ wireguard_interface }} gets its peers and address (PreUp), deleted once it's gone
+# (PostDown). Peers reach the server's address on wireguard_allowed_ports and nothing else: not the host's other
+# addresses (its LAN or public ones, 127.0.0.1), not each other, nothing beyond the host. An accept here doesn't
+# override another table's drop (e.g. ufw's). The first two lines make loading it again replace the table instead of
+# failing. A flush of the whole ruleset (e.g. nftables.service starting) removes it until wg-quick restarts
 table inet wireguard_{{ wireguard_interface }}
 delete table inet wireguard_{{ wireguard_interface }}
 

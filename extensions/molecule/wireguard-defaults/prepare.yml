@@ -11,6 +11,11 @@
         update_cache: true
         cache_valid_time: 3600
 
+    # A router, as a VPN host often is: only the role's forward rule keeps peers from each other then
+    - name: Turn IPv4 forwarding on
+      ansible.builtin.command: sysctl -w net.ipv4.ip_forward=1
+      changed_when: true
+
     - name: Create the folders the host serves
       ansible.builtin.file:
         path: /srv/molecule-wg-{{ __wireguard_port }}

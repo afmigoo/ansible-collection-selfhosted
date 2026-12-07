@@ -44,7 +44,7 @@
       loop_control:
         loop_var: __wireguard_url
 
-    # The server forwards nothing between peers
+    # The server forwards nothing between peers, though prepare.yml turned forwarding on
     - name: Try to reach the other peer
       ansible.builtin.command:
         argv: [ip, netns, exec, molecule-wg1, ping, -c, "1", -W, "2", 10.13.13.131]
