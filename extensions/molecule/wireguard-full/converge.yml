@@ -8,3 +8,17 @@
       ansible.builtin.import_role:
         name: afmigoo.selfhosted.wireguard
         vars_from: test-full
+
+    # Test fixture, not the role's state: the clients from prepare.yml learn the server's key and port, each through
+    # its own veth pair (wg set replaces the peer's settings, so idempotence's second run changes nothing). Check mode
+    # has no key yet
+    - name: Point the clients at the server
+      ansible.builtin.command:
+        argv: [ip, netns, exec, "molecule-wg{{ __wireguard_client }}", wg, set, wg0, peer, "{{ _wireguard_public_key }}",
+               endpoint, "192.168.250.{{ __wireguard_client * 4 - 3 }}:51821", allowed-ips, 10.13.13.128/25,
+               persistent-keepalive, "5"]
+      changed_when: false
+      when: not ansible_check_mode
+      loop: [1, 2]
+      loop_control:
+        loop_var: __wireguard_client

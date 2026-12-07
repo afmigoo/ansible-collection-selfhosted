@@ -10,14 +10,6 @@
         tasks_from: verification
         vars_from: test
 
-    # Test fixture only: the client from prepare.yml learns the server's generated key and port (wg set replaces the
-    # peer's settings, so a second run changes nothing)
-    - name: Point the client at the server
-      ansible.builtin.command:
-        argv: [ip, netns, exec, molecule-wg1, wg, set, wg0, peer, "{{ _wireguard_public_key }}",
-               endpoint, "192.168.250.1:51820", allowed-ips, 10.13.13.0/24, persistent-keepalive, "5"]
-      changed_when: false
-
     # The first request also waits for the handshake
     - name: Fetch the host's 127.0.0.1 pages through the tunnel
       ansible.builtin.command:

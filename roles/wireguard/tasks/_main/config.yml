@@ -17,8 +17,10 @@
         group: "{{ wireguard_user }}"
         mode: "0700"
 
+    # backup: a key set after a generated one replaces it; the old one stays next to it, dated
     - name: Write the given private key
       ansible.builtin.copy:
+        backup: true
         content: "{{ wireguard_private_key }}\n"
         dest: "{{ _wireguard_home }}/config/private.key"
         owner: "{{ wireguard_user }}"
@@ -31,10 +33,11 @@
     # 32 random bytes are a valid private key: WireGuard clamps it itself, as wg genkey does. Written once, never replaced
     - name: Generate a private key
       ansible.builtin.shell:
-        cmd: set -o pipefail && umask 077 && head -c 32 /dev/urandom | base64 > private.key.new && mv private.key.new private.key
+        cmd: >-
+          set -o pipefail && umask 077 && head -c 32 /dev/urandom | base64 > {{ (_wireguard_home ~ '/config/private.key.new') | quote }}
+          && mv {{ (_wireguard_home ~ '/config/private.key.new') | quote }} {{ (_wireguard_home ~ '/config/private.key') | quote }}
         executable: /bin/bash
-        chdir: "{{ _wireguard_home }}/config"
-        creates: private.key
+        creates: "{{ _wireguard_home }}/config/private.key"
       when: wireguard_private_key | length == 0
       register: __wireguard_key_generated
 

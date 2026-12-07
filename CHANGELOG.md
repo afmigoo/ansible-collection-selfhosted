@@ -2,18 +2,13 @@
 
 ## Unreleased
 
-- New role `wireguard`: a WireGuard VPN run rootless with `container` as `wireguard_user` (default
-  `selfhosted-wireguard`), in an image built on the host from `wireguard_base_image` (`alpine:3.22`), published on
-  `wireguard_listen_address:<wireguard_port>` (default `0.0.0.0:51820`, UDP). Peers (`wireguard_peers`: `name`,
-  `public_key`, `address`) reach the host's `127.0.0.1` ports on the server's address (`wireguard_address`, default
-  `10.13.13.1/24`), so the apps other roles publish on `127.0.0.1` are reachable through the VPN only, with no change to
-  those roles; `wireguard_host_ports` narrows that to some ports. `wg0` and nftables live in the container's own
-  network namespace and DNAT to its gateway, which pasta (`--map-gw`, podman 5) or slirp4netns
-  (`allow_host_loopback`, podman 4) maps to the host's loopback. Peers route only the VPN subnet and can't reach each
-  other. The server key comes from `wireguard_private_key` or is generated once and kept on the host; each run prints
-  the peers' client configs. The role loads the `wireguard` kernel module on the host. Playbook
-  `afmigoo.selfhosted.wireguard`, and `afmigoo.selfhosted.verify` checks it. Molecule scenarios `wireguard-defaults`
-  and `wireguard-full` fetch pages from the host's `127.0.0.1` through real tunnels from clients in network namespaces.
+- New role `wireguard`: WireGuard run rootless with `container` (UDP `0.0.0.0:51820` by default). Peers
+  (`wireguard_peers`: `name`, `public_key`, `address`) route only the VPN subnet and reach the host's `127.0.0.1` ports
+  on the server's address (`wireguard_address`, default `10.13.13.1/24`), optionally only `wireguard_host_ports`, so
+  apps other roles publish on `127.0.0.1` become reachable through the VPN without changing those roles. The server key
+  is given or generated once; each run prints the peers' client configs. Playbook `afmigoo.selfhosted.wireguard`,
+  checked by `afmigoo.selfhosted.verify`; Molecule scenarios `wireguard-defaults` and `wireguard-full` fetch pages
+  through real tunnels.
 - `container`: `container_resources`, a dict of systemd resource-control directives (e.g. `{MemoryMax: 2G, CPUQuota:
   200%}`) written as `<key>=<value>` lines into the unit's `[Service]` section, before `container_service_extra`. No
   mapping to anything else; see `man systemd.resource-control` for directive names. `container-full` sets

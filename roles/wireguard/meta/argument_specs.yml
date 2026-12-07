@@ -59,7 +59,8 @@ argument_specs:
         description:
           - The server's private key in base64 (from C(wg genkey)), best from a vault.
           - Empty generates one on the first run, kept in /var/lib/selfhosted/<name>/config/private.key and never
-            replaced; back it up, or the peers need the new public key after a rebuild.
+            replaced while this stays empty; back it up, or the peers need the new public key after a rebuild.
+          - Setting it after a generated key replaces that key (a dated backup stays next to it).
       wireguard_peers:
         type: list
         elements: dict

@@ -41,7 +41,7 @@
         loop_var: __wireguard_port
 
     # Each client sits in a network namespace behind a veth pair and reaches the server on the host's 192.168.250.1,
-    # like a device on the LAN. wg0 is a client interface with no server peer yet: verify.yml adds it, since the
+    # like a device on the LAN. wg0 is a client interface with no server peer yet: converge.yml adds it, since the
     # server's key and port come from the scenario. Throwaway keys, the peers of roles/wireguard/vars/test*.yml
     - name: Set up the WireGuard clients
       ansible.builtin.shell:

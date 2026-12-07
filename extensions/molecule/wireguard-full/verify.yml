@@ -16,18 +16,6 @@
           - _wireguard_public_key == 'fhASJCsRsl6tqs/HAPrrSqSuIUji3GrfubETDuACKEw='
         fail_msg: "wg0's public key is {{ _wireguard_public_key }}, not the one of wireguard_private_key"
 
-    # Test fixture only: the clients from prepare.yml learn the server's port, each through its own veth pair (wg set
-    # replaces the peer's settings, so a second run changes nothing)
-    - name: Point the clients at the server
-      ansible.builtin.command:
-        argv: [ip, netns, exec, "molecule-wg{{ __wireguard_client }}", wg, set, wg0, peer, "{{ _wireguard_public_key }}",
-               endpoint, "192.168.250.{{ __wireguard_client * 4 - 3 }}:51821", allowed-ips, 10.13.13.128/25,
-               persistent-keepalive, "5"]
-      changed_when: false
-      loop: [1, 2]
-      loop_control:
-        loop_var: __wireguard_client
-
     - name: Fetch the allowed port's page through each client's tunnel
       ansible.builtin.command:
         argv: [ip, netns, exec, "molecule-wg{{ __wireguard_client }}", python3, -c,

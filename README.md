@@ -724,7 +724,11 @@ their apps by default: with the settings above, a peer reaches dufs on
 outside the VPN reaches either. None of those roles changes; keep their
 `<role>_listen_address` at `127.0.0.1`. `wireguard_host_ports` limits peers to
 some ports; empty lets them reach every port on the host's `127.0.0.1`,
-including services that aren't containers. Peers can't reach each other or the
+including services that aren't containers. Those connections arrive from
+`127.0.0.1`, so a host service that trusts loopback (say, Postgres with `trust`
+for `127.0.0.1`) trusts every peer: list the ports when the host runs one.
+Keep the VPN subnet clear of the host's LAN and of slirp4netns' `10.0.2.0/24`
+(podman 4). Peers can't reach each other or the
 internet through the server, and each one routes only the VPN subnet through
 the tunnel (split tunnel). IPv4 only.
 
@@ -739,7 +743,8 @@ which a rootless container can't.
 
 Without `wireguard_private_key` the server generates its key on the first run
 and keeps it in `/var/lib/selfhosted/wireguard/config/private.key`; back it up,
-since a new key means new client configs. Each run prints a client config per
+since a new key means new client configs. Setting `wireguard_private_key` later
+replaces a generated key (a dated backup stays next to it). Each run prints a client config per
 peer with the server's public key; fill in the device's own private key
 (`wg genkey` on the device, `wg pubkey` for the `public_key` above). The
 config sets `PersistentKeepalive = 25`, which keeps podman's UDP port
