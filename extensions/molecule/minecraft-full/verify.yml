@@ -28,16 +28,3 @@
           - __minecraft_unit.status.MemoryMax == (1536 * 1024 * 1024) | string
         fail_msg: "MemoryMax: {{ __minecraft_unit.status.MemoryMax | default('unknown') }}."
         quiet: true
-
-    # minecraft_listen_address (test-full.yml): the published port is on loopback only
-    - name: List the addresses the server's port listens on
-      ansible.builtin.command: ss -Hltn sport = :25565
-      register: __minecraft_listeners
-      changed_when: false
-
-    - name: Check the port is on loopback only
-      ansible.builtin.assert:
-        that:
-          - __minecraft_listeners.stdout_lines | map('split') | map(attribute=3) | list == ['127.0.0.1:25565']
-        fail_msg: "Listening on :25565: {{ __minecraft_listeners.stdout_lines }}"
-        quiet: true

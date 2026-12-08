@@ -106,7 +106,6 @@ Install podman with `afmigoo.provision`, then run the server:
           sha256: e8acacc7836f39237c83c2a664b039647ee36f93822797acc40cda44666002ea   # optional
     minecraft_memory: 3G
     minecraft_port: 25565
-    # minecraft_listen_address: 0.0.0.0     # default: every address
     minecraft_properties:
       motd: My server
       max-players: 10
@@ -124,11 +123,7 @@ the `selfhosted-minecraft` system account (`minecraft_user`, namespaced by
 default so it can't collide with another account). Only the keys in
 `minecraft_properties` are managed (the server rewrites `server.properties` and
 keeps the rest); changing one restarts the server. `server-port` stays 25565
-inside the container, `minecraft_port` is the host side, published on
-`minecraft_listen_address` (every address by default). An address that an
-interface brings up later, such as a WireGuard address, works too: while it's
-missing the port can't be published, so the container fails to start, and the
-service retries every 10 seconds until it can (see Container).
+inside the container, `minecraft_port` is the host side.
 
 `minecraft_backend_spec` overrides single keys of the backend's defaults; a key
 the backend doesn't have fails the role. Paper takes `url` and `sha256` of the
@@ -763,20 +758,19 @@ Debian's stock `/etc/nftables.conf`) removes the table until `wg-quick@wg0`
 restarts; the `verification` entry point checks that it is loaded.
 
 The apps stay on `127.0.0.1` (their roles' default `<role>_listen_address`).
-Whatever peers should reach binds the VPN address: Caddy with
-`caddy_bind_addresses: [10.13.13.1]`, a Minecraft server with
-`minecraft_listen_address: 10.13.13.1` (and `wireguard_allowed_ports: [{port:
-25565}]`). A peer then has to break into Caddy before it can reach any app
+Whatever peers should reach binds the VPN address, e.g. Caddy with
+`caddy_bind_addresses: [10.13.13.1]` (and `wireguard_allowed_ports: [{port:
+443}]`). A peer then has to break into Caddy before it can reach any app
 behind it. A port listed here that nothing binds on `10.13.13.1` (or on
 `0.0.0.0`) is refused.
 
-Nothing orders Caddy or the server after `wg-quick@wg0` (a rootless
+Nothing orders Caddy after `wg-quick@wg0` (a rootless
 container's user unit can't order itself after a system unit). At boot, while
 `10.13.13.1` isn't up yet, the service can't bind it and exits, and it retries
 every 10 seconds until `wg0` is up. Once it listens, `systemctl restart
 wg-quick@wg0` needs no restart of the service: it serves the tunnel again as
-soon as the address is back. Run the wireguard role before those roles: their
-runs fail while the service can't start.
+soon as the address is back. Run the wireguard role before the caddy role: its
+run fails while Caddy can't start.
 
 The role doesn't touch or check the host's firewall, and an accept in its own
 table doesn't override another firewall's drop. So the firewall has to allow
