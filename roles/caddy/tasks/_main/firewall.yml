@@ -10,13 +10,15 @@
   check_mode: false
 
 # `ufw status` starts each rule with its port(s) and protocol ("80/tcp", "80,443/tcp", "8000:8100/tcp", or "80" for
-# any protocol), then the action; IPv6 rules have "(v6)" in between and are left out
+# any protocol), then the action: ALLOW or LIMIT, optionally IN (ALLOW OUT and ALLOW FWD aren't incoming); IPv6 rules
+# have "(v6)" in between and are left out
 - name: Find Caddy's ports ufw doesn't allow
   ansible.builtin.set_fact:
     _caddy_ufw_missing: >-
       {% set allowed = [] %}{% for line in __caddy_ufw.stdout_lines | default([]) %}{% set fields = line.split() %}{% if
-      fields | length > 1 and fields[1] == 'ALLOW' %}{% set spec = fields[0].split('/') %}{% if spec | length == 1 or
-      spec[1] == 'tcp' %}{% for part in spec[0].split(',') %}{% set bounds = part.split(':') %}{% if bounds | first is
+      fields | length > 1 and fields[1] in ['ALLOW', 'LIMIT'] and (fields[2:] + [''])[0] not in ['OUT', 'FWD'] %}{%
+      set spec = fields[0].split('/') %}{% if spec | length == 1 or spec[1] == 'tcp' %}{% for part in spec[0].split(',')
+      %}{% set bounds = part.split(':') %}{% if bounds | first is
       match('^[0-9]+$') and bounds | last is match('^[0-9]+$') %}{% for port in _caddy_ports %}{% if port >= bounds | first
       | int and port <= bounds | last | int %}{% set _ = allowed.append(port) %}{% endif %}{% endfor %}{% endif %}{% endfor
       %}{% endif %}{% endif %}{% endfor %}{{ _caddy_ports | difference(allowed) | sort }}
