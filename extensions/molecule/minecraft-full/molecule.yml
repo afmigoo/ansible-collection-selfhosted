@@ -2,9 +2,9 @@
 # The minecraft role with every option (roles/minecraft/vars/test-full.yml): the Fabric backend with two mods,
 # server properties and RCON, on the minecraft-defaults scenario's prepare.yml. Debian 13 only: minecraft-defaults
 # covers the three distros, and the backend only changes what runs inside the container. 2 vCPU and 3 GiB, as there.
-# The server listens on 127.0.0.1 only, which verify.yml checks. minecraft_systemd_needs stays empty: it is the same
-# pass-through to container_systemd_needs that caddy-full tests, and minecraft-defaults' prepare.yml has no address to
-# wait for.
+# The server listens on 127.0.0.1 only, which verify.yml checks. minecraft_systemd_requires stays empty: it is the same
+# pass-through to container_systemd_requires that caddy-full tests, and minecraft-defaults' prepare.yml has no unit to
+# require.
 platforms:
   - name: molecule-debian-13
     box: debian/trixie64

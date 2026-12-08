@@ -77,43 +77,38 @@
       afmigoo.selfhosted.s3_mount), or set require_mountpoint: false for a plain directory.
     quiet: true
 
-# The address goes into an ExecStartPre line, the unit into a drop-in's path
-- name: Check container_systemd_needs
+# The unit name goes into an ExecStartPre line and a drop-in's path
+- name: Check container_systemd_requires
   ansible.builtin.assert:
     that:
-      - __container_address is mapping
-      - >-
-        __container_address.address | default('') is
-        match('^((25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])\.){3}(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])$')
-        or __container_address.address | default('') is match('^[0-9A-Fa-f]{0,4}(:[0-9A-Fa-f]{0,4}){2,7}$')
-      - __container_address.unit | default('', true) is match('^([A-Za-z0-9:_.@\\\\-]+[.]service)?$')
+      - __container_required_unit is string
+      - __container_required_unit is match('^[A-Za-z0-9:_.@\\\\-]+[.]service$')
     fail_msg: >-
-      Each container_systemd_needs entry needs an address (IPv4 or IPv6, without a prefix) and an optional unit
-      that is a system service's unit name (<name>.service). Got {{ __container_address }}.
+      Each container_systemd_requires entry must be a system service's unit name (<name>.service, e.g.
+      wg-quick@wg0.service). Got {{ __container_required_unit }}.
     quiet: true
-  loop: "{{ container_systemd_needs }}"
+  loop: "{{ container_systemd_requires }}"
   loop_control:
-    loop_var: __container_address
+    loop_var: __container_required_unit
 
-# Read-only, so it also runs in check mode. ip prints a line per interface address that is exactly this one
-- name: Probe the addresses to wait for
+# Read-only, so it also runs in check mode
+- name: Probe the required system units
   ansible.builtin.command:
-    argv: [ip, -o, address, show, to, "{{ __container_address.address }}"]
-  register: __container_addresses
+    argv: [systemctl, --system, is-active, --quiet, --, "{{ __container_required_unit }}"]
+  register: __container_required_units
   changed_when: false
   failed_when: false
   check_mode: false
-  loop: "{{ container_systemd_needs }}"
+  loop: "{{ container_systemd_requires }}"
   loop_control:
-    loop_var: __container_address
-    label: "{{ __container_address.address }}"
+    loop_var: __container_required_unit
 
-- name: Check the addresses to wait for are up
+- name: Check the required system units are active
   ansible.builtin.assert:
     that:
-      - __container_addresses.results | rejectattr('stdout', 'search', '\\S') | list | length == 0
+      - __container_required_units.results | rejectattr('rc', '==', 0) | list | length == 0
     fail_msg: >-
-      container_systemd_needs: {{ __container_addresses.results | rejectattr('stdout', 'search', '\\S')
-      | map(attribute='__container_address.address') | join(', ') }} is on no interface of the host. Bring it up
-      first (e.g. start the VPN whose address it is).
+      container_systemd_requires: {{ __container_required_units.results | rejectattr('rc', '==', 0)
+      | map(attribute='__container_required_unit') | join(', ') }} is not active. Start it first, or run the role that
+      sets it up.
     quiet: true

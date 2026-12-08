@@ -8,7 +8,7 @@
   vars:
     container_name: "{{ caddy_name }}"
     container_user: "{{ caddy_user }}"
-    container_systemd_needs: "{{ caddy_systemd_needs }}"
+    container_systemd_requires: "{{ caddy_systemd_requires }}"
   tags: [caddy, caddy_verify]
 
 # Caddy is on the host network, so its ports are the host's: on its first bind address that isn't 0.0.0.0, else on

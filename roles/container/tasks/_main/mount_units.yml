@@ -1,20 +1,20 @@
 ---
 # A running container keeps its copy of a FUSE mount after the mount's unit restarts or crashes ("Transport endpoint is
-# not connected"), and its sockets on an address that went away. So the system unit that provides a host mount or an
-# address in container_systemd_needs (its unit) stops the container when it stops and starts it again once it's up,
-# through a root-owned drop-in named after this container's user and name (. appears in neither, so the name is unique
-# across users). + runs systemctl as root, - keeps a failure from failing the mount. The stop blocks: a queued one is
-# merged away by the start that follows it. The start only saves waiting for the container's next retry: its
-# ExecStartPre (require_mountpoint, or the address probe) is what keeps it off the empty directory or the missing
-# address, also at boot. The names need no escaping: they can't hold % or $
+# not connected"), and its sockets on an address that went away with a VPN. So the system unit that provides a host
+# mount, and each unit in container_systemd_requires, stops the container when it stops and starts it again once it's
+# up, through a root-owned drop-in named after this container's user and name (. appears in neither, so the name is
+# unique across users). + runs systemctl as root, - keeps a failure from failing the unit. The stop blocks: a queued
+# one is merged away by the start that follows it. The start brings the stopped container back. A required unit is
+# still activating while its ExecStartPost runs, so that start's systemctl is-active fails, and the retry 10 s later
+# succeeds. The ExecStartPre (require_mountpoint, or systemctl is-active) is what keeps the container off the empty
+# directory or the inactive unit, also at boot. The names need no escaping: they can't hold % or $
 - name: Name this container's drop-in
   ansible.builtin.set_fact:
     _container_mount_units: >-
-      {{ (_container_host_mounts | map(attribute='unit') | list + container_systemd_needs | map(attribute='unit',
-          default='') | list) | select | unique }}
+      {{ (_container_host_mounts | map(attribute='unit') | list + container_systemd_requires) | select | unique }}
     _container_dropin: 50-{{ container_user }}.{{ container_name }}.conf
 
-- name: Create the drop-in directories of the mounts' and addresses' units
+- name: Create the drop-in directories of the mounts' and required units
   ansible.builtin.file:
     path: /etc/systemd/system/{{ __container_mount_unit }}.d
     state: directory
@@ -25,7 +25,7 @@
   loop_control:
     loop_var: __container_mount_unit
 
-- name: Write the drop-ins that restart the container with the mounts' and addresses' units
+- name: Write the drop-ins that restart the container with the mounts' and required units
   ansible.builtin.template:
     src: etc/systemd/system/mount-dropin.conf.j2
     dest: /etc/systemd/system/{{ __container_mount_unit }}.d/{{ _container_dropin }}
@@ -37,7 +37,7 @@
     loop_var: __container_mount_unit
   notify: Reload the system's systemd for the mount drop-ins
 
-# Read-only, so it also runs in check mode. A mount or address dropped from the lists leaves a drop-in behind
+# Read-only, so it also runs in check mode. A mount or unit dropped from the lists leaves a drop-in behind
 - name: Find this container's drop-ins
   ansible.builtin.find:
     paths: /etc/systemd/system
@@ -46,7 +46,7 @@
     depth: 2
   register: __container_dropins
 
-- name: Remove the drop-ins from units that no longer provide a mount or address of the container
+- name: Remove the drop-ins from units that the container no longer mounts or requires
   ansible.builtin.file:
     path: "{{ __container_dropin_path }}"
     state: absent

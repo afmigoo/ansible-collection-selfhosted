@@ -22,11 +22,17 @@
         scope: user
       register: __container_unit
 
-    - name: Check the resource limit took effect
+    # The service is active, so its ExecStartPre found molecule-addr.service active from the user unit
+    - name: Check the resource limit took effect, and the unit starts only while molecule-addr.service is active
       ansible.builtin.assert:
         that:
           - __container_unit.status.MemoryMax == (2 * 1024 * 1024 * 1024) | string
-        fail_msg: "MemoryMax: {{ __container_unit.status.MemoryMax | default('unknown') }}."
+          - >-
+            'argv[]=/usr/bin/systemctl --system is-active --quiet -- molecule-addr.service ;'
+            in __container_unit.status.ExecStartPre
+        fail_msg: >-
+          MemoryMax: {{ __container_unit.status.MemoryMax | default('unknown') }}, ExecStartPre:
+          {{ __container_unit.status.ExecStartPre | default('unknown') }}.
         quiet: true
 
     # Through the published port on 127.0.0.1, from the host mount the container reads through the kept group
@@ -58,20 +64,20 @@
         fail_msg: "Drop-in: {{ __share_dropin_lines }}"
         quiet: true
 
-    # The port published on the address the service waits for, from the same host mount
-    - name: Request the file on the awaited address
+    # The port published on the address of the unit the service requires, from the same host mount
+    - name: Request the file on the required unit's address
       ansible.builtin.uri:
         url: http://10.77.0.1:8081/hello.txt
         return_content: true
       register: __container_hello_vpn
       failed_when: __container_hello_vpn.content != 'shared'
 
-    - name: Read the drop-in on the address's unit
+    - name: Read the drop-in on the required unit
       ansible.builtin.slurp:
         src: /etc/systemd/system/molecule-addr.service.d/50-selfhosted-busybox-web.busybox-web.conf
       register: __addr_dropin
 
-    - name: Check the drop-in stops the container with the address's unit
+    - name: Check the drop-in stops the container with the required unit
       ansible.builtin.assert:
         that:
           - >-

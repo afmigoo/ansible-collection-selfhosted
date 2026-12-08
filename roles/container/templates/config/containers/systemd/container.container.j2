@@ -6,8 +6,9 @@ Description={{ container_name }} container (afmigoo.selfhosted)
 {{ line }}
 {% endfor %}
 {% set required_mounts = _container_host_mounts | selectattr('require_mountpoint') | list %}
-{% if required_mounts | length > 0 or container_systemd_needs | length > 0 %}
-# Keep retrying while a host mount or address is missing (e.g. at boot, before the mount or the VPN is up)
+{% if required_mounts | length > 0 or container_systemd_requires | length > 0 %}
+# Keep retrying while a host mount or a required system unit is missing (e.g. at boot, before the mount or the VPN is
+# up)
 StartLimitIntervalSec=0
 {% endif %}
 
@@ -51,13 +52,15 @@ TimeoutStartSec=300
 ExecStartPre=/usr/bin/mountpoint -q {{ mount.host }}
 {% endfor %}
 {% endif %}
-{% if container_systemd_needs | length > 0 %}
-# Never start before the addresses are on an interface: binding them would fail
-{% for address in container_systemd_needs %}
-ExecStartPre=/bin/sh -c 'ip -o address show to {{ address.address }} | grep -q .'
+{% if container_systemd_requires | length > 0 %}
+# Never start while a system unit it needs is inactive (e.g. the VPN its port binds): a user unit can't Requires= or
+# After= a system unit, it doesn't see them
+{# systemd unescapes \ in Exec lines, and a unit name may hold escapes like \x2d #}
+{% for unit in container_systemd_requires %}
+ExecStartPre=/usr/bin/systemctl --system is-active --quiet -- {{ unit | replace('\\', '\\\\') }}
 {% endfor %}
 {% endif %}
-{% if required_mounts | length > 0 or container_systemd_needs | length > 0 %}
+{% if required_mounts | length > 0 or container_systemd_requires | length > 0 %}
 RestartSec=10
 {% endif %}
 {% for key, value in container_resources | dictsort %}

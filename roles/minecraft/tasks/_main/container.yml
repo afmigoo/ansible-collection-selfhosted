@@ -18,7 +18,7 @@
       containerfile: "{{ _minecraft_containerfile }}"
     container_ports: ["{{ minecraft_port }}:25565/tcp"]
     container_bind: "{{ minecraft_listen_address }}"
-    container_systemd_needs: "{{ minecraft_systemd_needs }}"
+    container_systemd_requires: "{{ minecraft_systemd_requires }}"
     container_volumes: ["{{ _minecraft_data_dir }}:/data"]
     container_env:
       JAVA_OPTS: -Xms{{ minecraft_memory }} -Xmx{{ minecraft_memory }}

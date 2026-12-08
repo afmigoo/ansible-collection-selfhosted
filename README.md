@@ -15,8 +15,8 @@ container a Quadlet unit in that user's systemd.
 | `afmigoo.selfhosted.s3_mount` | Mounts S3 buckets (any S3-compatible backend, e.g. Cloudflare R2) on the host at `/srv/s3/<name>` with the distro's rclone and a full VFS cache, one systemd unit per bucket via `systemd_service`, for containers to use through `container_host_mounts` |
 | `afmigoo.selfhosted.dufs` | dufs file server (web UI and WebDAV) on `127.0.0.1:8080` for a reverse proxy, run with `container`; one root per instance, such as an `s3_mount` bucket, accounts with SHA-512 crypt password hashes in a 0600 config file, upload on, delete, search and zip off by default |
 | `afmigoo.selfhosted.immich` | Immich photo server: server, machine learning, Postgres and Valkey as four containers of one account on a private network, server on `127.0.0.1:2283` for a reverse proxy; media in `/srv/<name>`, any folder movable elsewhere; system config rendered from variables |
-| `afmigoo.selfhosted.caddy` | Caddy as the host's only reverse proxy and TLS terminator (automatic HTTPS), rootless on the host network via `container`: HTTP on 80, HTTPS on `caddy_https_port`, one site per `caddy_sites` entry proxying to 127.0.0.1; checks, never sets, the unprivileged port sysctl and ufw |
-| `afmigoo.selfhosted.wireguard` | WireGuard VPN on the host (`wg-quick@wg0`, UDP 51820): its peers reach only the listed ports of the server's VPN address, where Caddy (or another service) binds, enforced by the role's own nftables table; checks, never sets, ufw; the server key is generated or given, and the role prints each peer's client config |
+| `afmigoo.selfhosted.caddy` | Caddy as the host's only reverse proxy and TLS terminator (automatic HTTPS), rootless on the host network via `container`: HTTP on 80, HTTPS on `caddy_https_port`, one site per `caddy_sites` entry proxying to 127.0.0.1; checks, never sets, the unprivileged port sysctl |
+| `afmigoo.selfhosted.wireguard` | WireGuard VPN on the host (`wg-quick@wg0`, UDP 51820): its peers reach only the listed ports of the server's VPN address, where Caddy (or another service) binds, enforced by the role's own nftables table; the server key is generated or given, and the role prints each peer's client config |
 | `afmigoo.selfhosted.minecraft` | Paper or Fabric Minecraft server. Builds its image on the host (mcrcon from source, Eclipse Temurin 25 JRE; the Paper jar or the Fabric installer checked against its sha256), downloads Fabric mods, manages `eula.txt` and chosen `server.properties` keys, runs it with `container` |
 
 Every role is opt-in: it does nothing unless `<role>_enable: true`. Options are
@@ -107,8 +107,7 @@ Install podman with `afmigoo.provision`, then run the server:
     minecraft_memory: 3G
     minecraft_port: 25565
     # minecraft_listen_address: 0.0.0.0     # default: every address
-    # minecraft_systemd_needs:              # default []: e.g. a VPN address, see WireGuard
-    #   - {address: 10.13.13.1, unit: wg-quick@wg0.service}
+    # minecraft_systemd_requires: []        # e.g. [wg-quick@wg0.service] for a VPN address, see WireGuard
     minecraft_properties:
       motd: My server
       max-players: 10
@@ -129,7 +128,7 @@ keeps the rest); changing one restarts the server. `server-port` stays 25565
 inside the container, `minecraft_port` is the host side, published on
 `minecraft_listen_address` (every address by default). For an address an
 interface brings up later, such as a WireGuard address, set
-`minecraft_systemd_needs` as Caddy's `caddy_systemd_needs` (see Caddy).
+`minecraft_systemd_requires` as Caddy's `caddy_systemd_requires` (see Caddy).
 
 `minecraft_backend_spec` overrides single keys of the backend's defaults; a key
 the backend doesn't have fails the role. Paper takes `url` and `sha256` of the
@@ -580,9 +579,7 @@ very first run.
         # extra: ["encode zstd gzip"]       # raw directives in the site block
     # caddy_global_extra: []                # raw lines in the global options block
     # caddy_bind_addresses: [10.13.13.1]    # default []: every address
-    # caddy_systemd_needs:               # default []: wait for nothing
-    #   - address: 10.13.13.1
-    #     unit: wg-quick@wg0.service        # optional: Caddy stops and starts with it
+    # caddy_systemd_requires: []            # e.g. [wg-quick@wg0.service]: Caddy runs only while it's active
     # DNS-01 instead of HTTP-01/TLS-ALPN-01, e.g. for names pointing into a VPN:
     # caddy_acme_dns:
     #   module: github.com/caddy-dns/cloudflare
@@ -616,10 +613,12 @@ Caddy binds every address unless `caddy_bind_addresses` lists some (IPv4,
 rendered as Caddy's `default_bind`), e.g. a WireGuard address so that only
 the VPN's peers reach it (see WireGuard). An address that an interface brings
 up later, such as a VPN's, isn't there at boot or while the VPN restarts, and
-Caddy can't bind it then. `caddy_systemd_needs` makes the service wait for it
-(the container role's `container_systemd_needs`): each entry is an `address` and
-optionally the system `unit` that brings it up, which Caddy then stops and
-starts with. It is opt-in and independent of `caddy_bind_addresses`.
+Caddy can't bind it then. `caddy_systemd_requires` lists the system units
+Caddy needs, e.g. `[wg-quick@wg0.service]` (the container role's
+`container_systemd_requires`): Caddy starts only while they are active,
+retrying every 10 seconds (also at boot), stops when one stops and starts
+again once it's back. For `wg-quick@wg0` that means the VPN address is up. It
+is opt-in and independent of `caddy_bind_addresses`.
 
 By default Caddy gets certificates with HTTP-01 and TLS-ALPN-01 challenges, so
 the CA must reach the site's name on ports 80 or 443. For names it can't reach,
@@ -739,9 +738,7 @@ It doesn't touch or check the firewall: open Caddy's ports over TCP yourself
     caddy_enable: true
     caddy_acme_email: admin@example.com
     caddy_bind_addresses: [10.13.13.1]
-    caddy_systemd_needs:
-      - address: 10.13.13.1
-        unit: wg-quick@wg0.service
+    caddy_systemd_requires: [wg-quick@wg0.service]
     # caddy_acme_dns: ...                   # DNS-01: the CA can't reach Caddy on the VPN address (see Caddy)
     caddy_sites:
       - address: photos.example.com         # a DNS record pointing at 10.13.13.1
@@ -780,13 +777,14 @@ behind it. A port listed here that nothing binds on `10.13.13.1` (or on
 
 A rootless container can't bind `10.13.13.1` before `wg0` is up, and its user
 unit can't order itself after `wg-quick@wg0`, a system unit. So bind the
-address and wait for it together: `caddy_systemd_needs` (or
-`minecraft_systemd_needs`) with `address: 10.13.13.1` and `unit:
-wg-quick@wg0.service`. The service then retries every 10 seconds until the
-address is up (also at boot), stops when `wg-quick@wg0` stops and starts
-again once it's back, so `systemctl restart wg-quick@wg0` leaves Caddy
-serving the tunnel (see `container_systemd_needs` under Container). Run the
-wireguard role before those roles: they fail while the address is missing.
+address and require the unit together: `caddy_systemd_requires` (or
+`minecraft_systemd_requires`) set to `[wg-quick@wg0.service]`. The service
+then starts only while `wg-quick@wg0` is active, that is while the address is
+up, retrying every 10 seconds (also at boot); it stops when `wg-quick@wg0`
+stops and starts again once it's back, so `systemctl restart wg-quick@wg0`
+leaves Caddy serving the tunnel again some 10 seconds later (see `container_systemd_requires` under
+Container). Run the wireguard role before those roles: they fail while
+`wg-quick@wg0` isn't active.
 
 The role doesn't touch or check the host's firewall, and an accept in its own
 table doesn't override another firewall's drop. So the firewall has to allow
@@ -840,9 +838,7 @@ with its inputs as `vars:` and `apply: tags:` so the app's tags reach it:
         group: selfhosted-s3                    # optional: host group the container keeps
         # require_mountpoint: true              # default
         # unit: selfhosted-s3-photos.service    # default for /srv/s3/<name>: the system unit that provides it
-    # container_systemd_needs:                  # default []: host addresses to wait for before starting
-    #   - address: 10.13.13.1                   # e.g. a published port's address that a VPN brings up
-    #     unit: wg-quick@wg0.service            # optional: the system unit that brings it up
+    # container_systemd_requires: []            # system units it needs, e.g. [wg-quick@wg0.service]
     container_env: {TZ: UTC}
     container_secret_env: {API_TOKEN: "{{ vault_myapp_token }}"}   # 0600 EnvironmentFile
     container_extra: ["PodmanArgs=--stop-timeout=30"]              # raw [Container] lines
@@ -946,16 +942,20 @@ still keeps the container off the empty directory (at boot, too): the start
 from the drop-in only saves waiting for the next retry. The role can't tell
 when a container is gone for good, so remove its drop-ins yourself then.
 
-`container_systemd_needs` (opt-in, empty by default) does the same for host
-addresses that come up after boot, such as a VPN address a published port
-binds (`container_ports: ["10.13.13.1:8080:80/tcp"]`), which the container
-can't bind before the address exists. For each `address`, the run fails while
-no interface has it, and the unit gets
-`ExecStartPre=/bin/sh -c 'ip -o address show to <address> | grep -q .'`, so it
-retries every 10 seconds, without a start limit, until the address is up. The
-optional `unit`, the system unit that brings the address up (e.g.
-`wg-quick@wg0.service`), gets the same drop-in as a mount's unit, so the
-container stops with it and starts once it's up again.
+`container_systemd_requires` (opt-in, empty by default) does the same for
+system units the service needs, such as `wg-quick@wg0.service` for a VPN
+address a published port binds (`container_ports:
+["10.13.13.1:8080:80/tcp"]`), which the container can't bind before the
+address exists. A user unit can't `Requires=` or `After=` a system unit, so
+for each unit the run fails while it isn't active, and the unit gets
+`ExecStartPre=/usr/bin/systemctl --system is-active --quiet -- <unit>`: the
+service starts only while all of them are active, retrying every 10 seconds,
+without a start limit (also at boot). Each one gets the same drop-in as a
+mount's unit, so the container stops when it stops and starts again once it's
+back: the unit is still activating when its drop-in starts the container, so
+that start fails and the retry 10 seconds later succeeds. A unit that goes
+active before what it provides is ready can make one start fail too; the
+retry recovers it.
 
 ### Systemd service (for host services)
 

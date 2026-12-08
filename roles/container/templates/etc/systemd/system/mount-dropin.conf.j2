@@ -1,7 +1,7 @@
 #jinja2: lstrip_blocks: True
 # {{ ansible_managed }}
-# {{ container_name }} (user {{ container_user }}) uses the mount or address this unit provides: stop it with this
-# unit, and start it once the unit is up
+# {{ container_name }} (user {{ container_user }}) uses the mount this unit provides, or requires the unit: stop it
+# with this unit, and start it once the unit is up
 [Service]
 ExecStartPost=-+/usr/bin/systemctl --user -M {{ container_user }}@ --no-block start {{ container_name }}.service
 ExecStopPost=-+/usr/bin/systemctl --user -M {{ container_user }}@ stop {{ container_name }}.service

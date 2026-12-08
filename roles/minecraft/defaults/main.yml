@@ -42,10 +42,10 @@ minecraft_port: 25565
 # VPN's peers only
 minecraft_listen_address: 0.0.0.0
 
-# Opt-in: host addresses the service waits for before it starts, passed through to the container role's
-# container_systemd_needs: address, and optionally the system unit that brings it up (the server then stops with that
-# unit and starts once it's up again), e.g. [{address: 10.13.13.1, unit: wg-quick@wg0.service}]
-minecraft_systemd_needs: []
+# Opt-in: system units the service needs, passed through to the container role's container_systemd_requires, e.g.
+# [wg-quick@wg0.service] for a listen address on the VPN: the server starts only while they are active (retrying every
+# 10 s), stops when one stops and starts again once it's back
+minecraft_systemd_requires: []
 
 # server.properties keys to manage, one line each; the server keeps every other key as it wrote it
 minecraft_properties: {}

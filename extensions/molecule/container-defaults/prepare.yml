@@ -46,8 +46,8 @@
         dest: /etc/systemd/system/molecule-share.service
         mode: "0644"
 
-    # Stands in for the system unit that brings up the address container-full waits for (e.g. wg-quick@wg0.service):
-    # a dummy interface with 10.77.0.1, for the port published on it and the role's drop-in on the unit
+    # Stands in for the system unit container-full requires (e.g. wg-quick@wg0.service): a dummy interface with
+    # 10.77.0.1, for the port published on it, the unit's ExecStartPre and the role's drop-in on the unit
     - name: Write a unit that brings up an address
       ansible.builtin.copy:
         content: |

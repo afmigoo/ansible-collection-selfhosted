@@ -78,25 +78,16 @@ argument_specs:
           - IPv4 addresses Caddy binds all its ports on, rendered as Caddy's default_bind global option, e.g.
             10.13.13.1 to serve only the peers of a WireGuard interface. Empty binds every address.
           - Caddy can't bind an address before it is on an interface, e.g. a VPN address at boot; see
-            caddy_systemd_needs.
-      caddy_systemd_needs:
+            caddy_systemd_requires.
+      caddy_systemd_requires:
         type: list
-        elements: dict
+        elements: str
         default: []
         description:
-          - Opt-in; host addresses the service waits for before it starts, passed through to the container role's
-            container_systemd_needs. The run fails while one isn't on an interface; at boot the service retries every
-            10 s until it is.
-        options:
-          address:
-            type: str
-            required: true
-            description: An IPv4 or IPv6 address, e.g. 10.13.13.1.
-          unit:
-            type: str
-            description:
-              - The system unit that brings the address up, e.g. wg-quick@wg0.service. A root-owned drop-in on it
-                stops Caddy when it stops and starts Caddy once it's up again. Not set or "" for none.
+          - Opt-in; system units (C(<name>.service)) the service needs, e.g. C([wg-quick@wg0.service]) for
+            a bind address on the VPN, passed through to the container role's container_systemd_requires. The run fails
+            while one isn't active; the service starts only while all are (retrying every 10 s, also at boot), stops
+            when one stops and starts again once it's back.
       caddy_global_extra:
         type: list
         elements: str
@@ -162,9 +153,9 @@ argument_specs:
   verification:
     short_description: Verify Caddy
     description:
-      - Checks that the service is active and its container running, that the units bringing up the addresses it
-        waits for have loaded the container's drop-in, that Caddy listens on 80 and caddy_https_port (on the first bind address,
-        or 127.0.0.1), that the running Caddy has a module from every Go module the role builds in (caddy_modules,
+      - Checks that the service is active and its container running, that the system units it requires have loaded
+        the container's drop-in, that Caddy listens on 80 and caddy_https_port (on the first bind address, or
+        127.0.0.1), that the running Caddy has a module from every Go module the role builds in (caddy_modules,
         caddy_acme_dns's module) and with caddy_acme_dns the DNS provider's module.
     author: afmigoo
     options:
@@ -185,11 +176,11 @@ argument_specs:
         elements: str
         default: []
         description: Caddy's bind addresses; its ports are checked on the first one other than 0.0.0.0.
-      caddy_systemd_needs:
+      caddy_systemd_requires:
         type: list
-        elements: dict
+        elements: str
         default: []
-        description: The addresses the service waits for, as main takes them; their units are checked for the drop-in.
+        description: The system units the service needs, as main takes them; each is checked for the drop-in.
       caddy_acme_dns:
         type: dict
         default: {}

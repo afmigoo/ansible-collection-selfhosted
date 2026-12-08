@@ -29,10 +29,10 @@ caddy_sites: []
 # address
 caddy_bind_addresses: []
 
-# Opt-in: host addresses the service waits for before it starts, passed through to the container role's
-# container_systemd_needs: address, and optionally the system unit that brings it up (Caddy then stops with that unit
-# and starts once it's up again), e.g. [{address: 10.13.13.1, unit: wg-quick@wg0.service}]
-caddy_systemd_needs: []
+# Opt-in: system units the service needs, passed through to the container role's container_systemd_requires, e.g.
+# [wg-quick@wg0.service] for a bind address on the VPN: Caddy starts only while they are active (retrying every 10 s),
+# stops when one stops and starts again once it's back
+caddy_systemd_requires: []
 
 # Raw lines for the Caddyfile's global options block, e.g. ["local_certs"]
 caddy_global_extra: []

@@ -125,27 +125,21 @@ argument_specs:
               - Not set, a host path /srv/s3/<name> (an afmigoo.selfhosted.s3_mount mountpoint) defaults to
                 selfhosted-s3-<name>.service and any other path to none. "" for none.
               - A drop-in of the container on a unit that no longer provides one of its mounts is removed.
-      container_systemd_needs:
+      container_systemd_requires:
         type: list
-        elements: dict
+        elements: str
         default: []
         description:
-          - Host addresses the service waits for before it starts, e.g. one a published port binds that a VPN
-            interface brings up. User units can't order themselves after the system's units, so this waits instead.
+          - System units (C(<name>.service)) the service needs, e.g. C([wg-quick@wg0.service]) for a published port
+            on the VPN address. A user unit can't Requires= or After= a system unit, so the role does it like this.
             Nothing sets it automatically.
-          - The run fails while no interface has the address, and the unit gets an ExecStartPre that fails until one
-            does; the unit then retries every 10 s without a start limit (e.g. at boot, before the VPN is up).
-        options:
-          address:
-            type: str
-            required: true
-            description: An IPv4 or IPv6 address, without a prefix.
-          unit:
-            type: str
-            description:
-              - The system unit (C(<name>.service)) that brings the address up, e.g. wg-quick@wg0.service. It gets the
-                same drop-in as a host mount's unit, so the container stops when it stops and starts once it's up
-                again. Not set or "" for none.
+          - The run fails while one isn't active. The unit gets an ExecStartPre=/usr/bin/systemctl --system is-active
+            per entry, so the service starts only while they are all active; it retries every 10 s without a start
+            limit (e.g. at boot, before the VPN is up). A unit that is active before what it provides is ready can
+            make one start fail, which the retry recovers.
+          - Each gets the same drop-in as a host mount's unit, so the container stops when the unit stops and starts
+            once it's up again, at its retry 10 s later (the unit is still activating when the drop-in starts the
+            container). A drop-in of the container on a unit no longer listed is removed.
       container_env:
         type: dict
         default: {}
@@ -254,7 +248,7 @@ argument_specs:
     short_description: Verify a container
     description:
       - Checks that the container's user service is active and its container is running, and that the system units
-        that provide its host mounts and the addresses it waits for have loaded its drop-in.
+        that provide its host mounts and the system units it requires have loaded its drop-in.
     author: afmigoo
     options:
       container_name:
@@ -272,10 +266,10 @@ argument_specs:
         description:
           - The container's host mounts, as main takes them; checks that the unit of each (see main) has loaded the
             container's drop-in.
-      container_systemd_needs:
+      container_systemd_requires:
         type: list
-        elements: dict
+        elements: str
         default: []
         description:
-          - The addresses the service waits for, as main takes them; checks that the unit of each, if any, has loaded
-            the container's drop-in.
+          - The system units the service needs, as main takes them; checks that each has loaded the container's
+            drop-in.

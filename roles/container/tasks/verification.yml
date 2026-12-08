@@ -43,9 +43,9 @@
           See journalctl --user -u {{ container_name }} as that user.
         quiet: true
 
-# The drop-ins that restart the container with its host mounts' and awaited addresses' units, as systemd loaded them
+# The drop-ins that restart the container with its host mounts' units and its required units, as systemd loaded them
 # (main's daemon-reload)
-- name: Probe the drop-ins on the host mounts' and addresses' units
+- name: Probe the drop-ins on the host mounts' and required units
   tags: [container, container_verify]
   vars:
     __container_dropin: 50-{{ container_user }}.{{ container_name }}.conf
@@ -53,14 +53,13 @@
     - name: Fill in the host mounts' defaults
       ansible.builtin.import_tasks: _shared/host_mounts.yml
 
-    - name: Read the units that provide the host mounts and addresses
+    - name: Read the units that provide the host mounts, and the required units
       ansible.builtin.systemd_service:
         name: "{{ __container_mount_unit }}"
       register: __container_mount_units
       failed_when: false
       loop: >-
-        {{ (_container_host_mounts | map(attribute='unit') | list + container_systemd_needs | map(attribute='unit',
-            default='') | list) | select | unique }}
+        {{ (_container_host_mounts | map(attribute='unit') | list + container_systemd_requires) | select | unique }}
       loop_control:
         loop_var: __container_mount_unit
 
