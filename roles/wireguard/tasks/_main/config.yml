@@ -50,6 +50,8 @@
     lstrip_blocks: true
     backup: true
   when: not (ansible_check_mode and __wireguard_dir is changed)
+  # --diff would show the old file, maybe a hand-written one with its PrivateKey, or removed preshared keys
+  diff: false
   no_log: "{{ wireguard_peers | selectattr('preshared_key', 'defined') | selectattr('preshared_key') | list | length > 0 }}"
   notify: Restart WireGuard
 
