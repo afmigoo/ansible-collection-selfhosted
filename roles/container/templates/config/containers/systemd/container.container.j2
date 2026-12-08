@@ -41,7 +41,11 @@ EnvironmentFile={{ _container_home }}/.config/containers/{{ container_name }}.en
 
 [Service]
 Restart=always
-RestartSec=10
+# Exponential backoff: 5 s, 8, 13, 21, 34, 55, 88, 143, 230, 372, then every 600 s. The count resets only on a
+# manual start or restart (or a boot), not after the container has run fine for a while
+RestartSec=5
+RestartSteps=10
+RestartMaxDelaySec=600
 # Images are pulled or built before the unit starts, so this only covers starting the container
 TimeoutStartSec=300
 {% set required_mounts = _container_host_mounts | selectattr('require_mountpoint') | list %}

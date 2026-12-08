@@ -13,11 +13,12 @@
   (`AllowedIPs` the server's address only). Playbook `afmigoo.selfhosted.wireguard`, checked by
   `afmigoo.selfhosted.verify`; Molecule scenarios `wireguard-defaults` and `wireguard-full` test through real tunnels
   that peers reach the allowed port and nothing else.
-- `container`: every container's unit restarts 10 s after it stops or fails to start, without a start limit (only
-  units with a required host mount did before). So a port published on an address that an interface brings up later,
-  e.g. a VPN's at boot, fails to bind and the container comes up once the address is there; a running container keeps
-  the port when the address goes away and comes back. `container-full` publishes a port on a dummy interface's
-  address.
+- `container`: every container's unit restarts after it stops or fails to start, without a start limit (only units
+  with a required host mount did before, every 10 s), with exponential backoff from 5 s to 10 min over 10 steps
+  (`RestartSteps=`, systemd 254 or newer); the count resets only on a manual start or restart. So a port published on
+  an address that an interface brings up later, e.g. a VPN's at boot, fails to bind and the container comes up once
+  the address is there; a running container keeps the port when the address goes away and comes back.
+  `container-full` publishes a port on a dummy interface's address.
 - `caddy`: `caddy_bind_addresses` (IPv4, default `[]`: every address), rendered as Caddy's `default_bind`. While one
   isn't up yet Caddy exits and the service retries. `caddy-full` binds loopback and a dummy address.
 - `caddy`: no longer checks ufw (a host firewalled with nftables or iptables failed or passed it wrongly). Opening

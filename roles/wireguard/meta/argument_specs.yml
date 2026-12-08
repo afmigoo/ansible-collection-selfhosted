@@ -11,7 +11,7 @@ argument_specs:
         up and deletes it once it's down; it drops everything from peers but replies and the allowed ports on the
         server's address (so not the host's other addresses, 127.0.0.1 included), and forwards nothing to or from
         the interface. Bind what peers should reach to the server's address, e.g. Caddy with caddy_bind_addresses;
-        such a service retries every 10 s until the address is up (e.g. at boot).
+        such a service retries, with backoff from 5 s to 10 min, until the address is up (e.g. at boot).
       - Never touches or checks the firewall. An accept in the role's table doesn't override another firewall's drop,
         so that one must allow wireguard_port over UDP and each allowed port on the interface.
       - Files in /etc/wireguard, root-only - <interface>.conf, <interface>.key (generated once unless

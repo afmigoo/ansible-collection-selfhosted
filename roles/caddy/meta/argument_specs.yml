@@ -78,7 +78,7 @@ argument_specs:
           - IPv4 addresses Caddy binds all its ports on, rendered as Caddy's default_bind global option, e.g.
             10.13.13.1 to serve only the peers of a WireGuard interface. Empty binds every address.
           - Caddy can't bind an address before it is on an interface, e.g. a VPN address at boot. It exits then, and
-            the service retries every 10 s until it binds.
+            the service retries, with backoff from 5 s to 10 min, until it binds.
       caddy_global_extra:
         type: list
         elements: str

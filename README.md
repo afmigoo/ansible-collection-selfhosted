@@ -607,7 +607,8 @@ Caddy binds every address unless `caddy_bind_addresses` lists some (IPv4,
 rendered as Caddy's `default_bind`), e.g. a WireGuard address so that only
 the VPN's peers reach it (see WireGuard). An address that an interface brings
 up later, such as a VPN's, may not be there yet at boot. Caddy can't bind it
-then and exits, and the service retries every 10 seconds until it can. Once
+then and exits, and the service retries, with a growing delay, until it can
+(see Container). Once
 Caddy listens, the address going away and coming back (a VPN restart) needs no
 restart of Caddy.
 
@@ -767,7 +768,7 @@ behind it. A port listed here that nothing binds on `10.13.13.1` (or on
 Nothing orders Caddy after `wg-quick@wg0` (a rootless
 container's user unit can't order itself after a system unit). At boot, while
 `10.13.13.1` isn't up yet, the service can't bind it and exits, and it retries
-every 10 seconds until `wg0` is up. Once it listens, `systemctl restart
+with a growing delay until `wg0` is up (see Container). Once it listens, `systemctl restart
 wg-quick@wg0` needs no restart of the service: it serves the tunnel again as
 soon as the address is back. Run the wireguard role before the caddy role: its
 run fails while Caddy can't start.
@@ -905,8 +906,8 @@ group (its user systemd restarts when that changes, so the container gets it)
 and the container keeps it through `--group-add keep-groups`. With
 `require_mountpoint` (the default), the run fails while the host path isn't
 mounted, and the unit's `ExecStartPre=/usr/bin/mountpoint -q <host>` keeps the
-container off the empty directory underneath: it retries every 10 seconds,
-with no start limit, until the mount is up (user units can't order themselves
+container off the empty directory underneath: it retries with a growing
+delay, with no start limit, until the mount is up (user units can't order themselves
 after the system's mount units).
 
 A running container keeps its own copy of a FUSE mount: when the mount's unit
@@ -927,9 +928,15 @@ still keeps the container off the empty directory (at boot, too): the start
 from the drop-in only saves waiting for the next retry. The role can't tell
 when a container is gone for good, so remove its drop-ins yourself then.
 
-Every container's unit restarts 10 seconds after it stops or fails to start,
-without a start limit (`Restart=always`, `RestartSec=10`,
-`StartLimitIntervalSec=0`). That also covers a port published on an address
+Every container's unit restarts after it stops or fails to start, without a
+start limit and with exponential backoff (`Restart=always`, `RestartSec=5`,
+`RestartSteps=10`, `RestartMaxDelaySec=600`, `StartLimitIntervalSec=0`): the
+delays are 5 s, 8, 13, 21, 34, 55, 88, 143, 230 and 372 s, then 10 minutes
+each time. systemd resets the count only on a manual start or restart (and at
+boot), not once the container has run fine for a while, so after ten
+restarts the next one waits 10 minutes; `systemctl --user restart` (as the
+service user) starts it at once and resets the count. Changing the defaults
+per container goes through `container_service_extra`. That also covers a port published on an address
 that an interface brings up later (`container_ports:
 ["10.13.13.1:8080:80/tcp"]`, a VPN's address): at boot, before the address
 exists, the port can't bind and the container fails to start, and a retry

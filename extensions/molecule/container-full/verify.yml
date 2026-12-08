@@ -29,6 +29,19 @@
         fail_msg: "MemoryMax: {{ __container_unit.status.MemoryMax | default('unknown') }}."
         quiet: true
 
+    # The restart backoff every container gets (RestartSteps= needs systemd 254 or newer, which every platform has)
+    - name: Check the restart backoff took effect
+      ansible.builtin.assert:
+        that:
+          - __container_unit.status.RestartUSec == '5s'
+          - __container_unit.status.RestartSteps == '10'
+          - __container_unit.status.RestartMaxDelayUSec == '10min'
+        fail_msg: >-
+          RestartUSec={{ __container_unit.status.RestartUSec | default('unknown') }},
+          RestartSteps={{ __container_unit.status.RestartSteps | default('unknown') }},
+          RestartMaxDelayUSec={{ __container_unit.status.RestartMaxDelayUSec | default('unknown') }}.
+        quiet: true
+
     # Through the published port on 127.0.0.1, from the host mount the container reads through the kept group
     - name: Request the file in the host mount
       ansible.builtin.uri:

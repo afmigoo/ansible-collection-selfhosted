@@ -111,8 +111,8 @@ argument_specs:
             default: true
             description:
               - Fail the run when host isn't an active mountpoint, and add ExecStartPre=/usr/bin/mountpoint -q <host>
-                to the unit, which then retries every 10 s without a start limit, so the container never starts on
-                the empty directory underneath (e.g. at boot, before the mount is up).
+                to the unit, which then retries (backoff from 5 s to 10 min) without a start limit, so the
+                container never starts on the empty directory underneath (e.g. at boot, before the mount is up).
               - false for a plain directory.
           unit:
             type: str
