@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.3.0
 
 - New role `wireguard`: WireGuard on the host with wg-quick (`wg-quick@<wireguard_interface>`, default `wg0`, UDP
   `wireguard_port` 51820), files root-only in `/etc/wireguard`. Peers (`wireguard_peers`: `name`, `public_key`,
