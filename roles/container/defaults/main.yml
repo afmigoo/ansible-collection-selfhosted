@@ -39,11 +39,6 @@ container_volumes: []
 #     never keeps a dead copy of the mount. Default: selfhosted-s3-<name>.service for host /srv/s3/<name>, else none;
 #     "" for none
 container_host_mounts: []
-# Opt-in: system units the service needs, e.g. [wg-quick@wg0.service] for a published port on the VPN's address (a
-# user unit can't Requires= or After= a system unit). The run fails while one isn't active; the unit's ExecStartPre
-# keeps the service from starting (it retries every 10 s, also at boot) until all are, and the same drop-in as a host
-# mount's stops the container when one stops and starts it once it's up again
-container_systemd_requires: []
 # Plain environment, written into the unit
 container_env: {}
 # Secret environment, written to a 0600 EnvironmentFile and never logged

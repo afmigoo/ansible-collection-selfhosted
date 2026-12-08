@@ -39,13 +39,9 @@ minecraft_memory: 2G
 # Host port; the server listens on 25565 inside the container
 minecraft_port: 25565
 # Host IPv4 address the port is published on; every address by default, so players reach it. E.g. 10.13.13.1 for a
-# VPN's peers only
+# VPN's peers only. While it isn't on an interface yet (e.g. the VPN at boot) the container fails to start, and the
+# service retries every 10 s
 minecraft_listen_address: 0.0.0.0
-
-# Opt-in: system units the service needs, passed through to the container role's container_systemd_requires, e.g.
-# [wg-quick@wg0.service] for a listen address on the VPN: the server starts only while they are active (retrying every
-# 10 s), stops when one stops and starts again once it's back
-minecraft_systemd_requires: []
 
 # server.properties keys to manage, one line each; the server keeps every other key as it wrote it
 minecraft_properties: {}

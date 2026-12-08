@@ -30,9 +30,9 @@
           ansible.builtin.import_tasks: _main/unit.yml
           tags: [container, container_unit]
 
-        - name: Drop-ins on the host mounts' and required units
+        - name: Drop-ins on the host mounts' units
           ansible.builtin.import_tasks: _main/mount_units.yml
-          tags: [container, container_host_mounts, container_systemd_requires]
+          tags: [container, container_host_mounts]
 
 # Handlers use this inclusion's vars, so apply them before the next container is set up
 - name: Apply image and unit changes

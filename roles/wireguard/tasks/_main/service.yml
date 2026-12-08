@@ -1,6 +1,6 @@
 ---
-# A changed key, config or rules restart wg-quick (handler), which also restarts the containers whose drop-ins sit on
-# it; on the first run that starts it. Before the start below, so that doesn't follow a fresh start
+# A changed key, config or rules restart wg-quick (handler); on the first run that starts it. Services bound to the
+# address keep their sockets through the restart. Before the start below, so that doesn't follow a fresh start
 - name: Apply config changes
   ansible.builtin.meta: flush_handlers
 

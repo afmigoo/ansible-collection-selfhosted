@@ -21,9 +21,6 @@ container_host_mounts:
     path: /share
     group: molecule-share
     unit: molecule-share.service
-# The unit that brings up the second port's address: the service starts only while it's active, and a drop-in on it
-# restarts the container with it
-container_systemd_requires: [molecule-addr.service]
 # % and $ must reach the container literally, not as systemd specifiers or variables
 container_env:
   GREETING: 100% ${HOME} %h

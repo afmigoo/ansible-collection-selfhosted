@@ -76,39 +76,3 @@
       | map(attribute='__container_mount.host') | join(', ') }} is not an active mountpoint. Mount it first (e.g. with
       afmigoo.selfhosted.s3_mount), or set require_mountpoint: false for a plain directory.
     quiet: true
-
-# The unit name goes into an ExecStartPre line and a drop-in's path
-- name: Check container_systemd_requires
-  ansible.builtin.assert:
-    that:
-      - __container_required_unit is string
-      - __container_required_unit is match('^[A-Za-z0-9:_.@\\\\-]+[.]service$')
-    fail_msg: >-
-      Each container_systemd_requires entry must be a system service's unit name (<name>.service, e.g.
-      wg-quick@wg0.service). Got {{ __container_required_unit }}.
-    quiet: true
-  loop: "{{ container_systemd_requires }}"
-  loop_control:
-    loop_var: __container_required_unit
-
-# Read-only, so it also runs in check mode
-- name: Probe the required system units
-  ansible.builtin.command:
-    argv: [systemctl, --system, is-active, --quiet, --, "{{ __container_required_unit }}"]
-  register: __container_required_units
-  changed_when: false
-  failed_when: false
-  check_mode: false
-  loop: "{{ container_systemd_requires }}"
-  loop_control:
-    loop_var: __container_required_unit
-
-- name: Check the required system units are active
-  ansible.builtin.assert:
-    that:
-      - __container_required_units.results | rejectattr('rc', '==', 0) | list | length == 0
-    fail_msg: >-
-      container_systemd_requires: {{ __container_required_units.results | rejectattr('rc', '==', 0)
-      | map(attribute='__container_required_unit') | join(', ') }} is not active. Start it first, or run the role that
-      sets it up.
-    quiet: true

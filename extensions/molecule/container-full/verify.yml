@@ -22,17 +22,11 @@
         scope: user
       register: __container_unit
 
-    # The service is active, so its ExecStartPre found molecule-addr.service active from the user unit
-    - name: Check the resource limit took effect, and the unit starts only while molecule-addr.service is active
+    - name: Check the resource limit took effect
       ansible.builtin.assert:
         that:
           - __container_unit.status.MemoryMax == (2 * 1024 * 1024 * 1024) | string
-          - >-
-            'argv[]=/usr/bin/systemctl --system is-active --quiet -- molecule-addr.service ;'
-            in __container_unit.status.ExecStartPre
-        fail_msg: >-
-          MemoryMax: {{ __container_unit.status.MemoryMax | default('unknown') }}, ExecStartPre:
-          {{ __container_unit.status.ExecStartPre | default('unknown') }}.
+        fail_msg: "MemoryMax: {{ __container_unit.status.MemoryMax | default('unknown') }}."
         quiet: true
 
     # Through the published port on 127.0.0.1, from the host mount the container reads through the kept group
@@ -64,27 +58,13 @@
         fail_msg: "Drop-in: {{ __share_dropin_lines }}"
         quiet: true
 
-    # The port published on the address of the unit the service requires, from the same host mount
-    - name: Request the file on the required unit's address
+    # The port published on molecule-addr.service's address, from the same host mount
+    - name: Request the file on the extra address
       ansible.builtin.uri:
         url: http://10.77.0.1:8081/hello.txt
         return_content: true
       register: __container_hello_vpn
       failed_when: __container_hello_vpn.content != 'shared'
-
-    - name: Read the drop-in on the required unit
-      ansible.builtin.slurp:
-        src: /etc/systemd/system/molecule-addr.service.d/50-selfhosted-busybox-web.busybox-web.conf
-      register: __addr_dropin
-
-    - name: Check the drop-in stops the container with the required unit
-      ansible.builtin.assert:
-        that:
-          - >-
-            'ExecStopPost=-+/usr/bin/systemctl --user -M selfhosted-busybox-web@ stop busybox-web.service'
-            in (__addr_dropin.content | b64decode).splitlines()
-        fail_msg: "Drop-in: {{ (__addr_dropin.content | b64decode).splitlines() }}"
-        quiet: true
 
     # The pair from converge.yml: one account, one network, pair-client ordered after pair-web and reaching it by name
     - name: Look up the shared user

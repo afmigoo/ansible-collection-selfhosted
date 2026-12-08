@@ -73,17 +73,8 @@ argument_specs:
         description:
           - Host IPv4 address the port is published on (the container role's container_bind); every address by
             default. E.g. 10.13.13.1 for the peers of a WireGuard interface only.
-          - The server can't bind an address before it is on an interface, e.g. a VPN address at boot; see
-            minecraft_systemd_requires.
-      minecraft_systemd_requires:
-        type: list
-        elements: str
-        default: []
-        description:
-          - Opt-in; system units (C(<name>.service)) the service needs, e.g. C([wg-quick@wg0.service]) for
-            a listen address on the VPN, passed through to the container role's container_systemd_requires. The run
-            fails while one isn't active; the service starts only while all are (retrying every 10 s, also at boot),
-            stops when one stops and starts again once it's back.
+          - The port can't be published on an address before it is on an interface, e.g. a VPN address at boot.
+            The container fails to start then, and the service retries every 10 s until it binds.
       minecraft_properties:
         type: dict
         default: {}
@@ -129,11 +120,6 @@ argument_specs:
         type: str
         default: 0.0.0.0
         description: Host address the port is published on; checked there, or on 127.0.0.1 for 0.0.0.0.
-      minecraft_systemd_requires:
-        type: list
-        elements: str
-        default: []
-        description: The system units the service needs, as main takes them; each is checked for the drop-in.
       minecraft_enable_rcon:
         type: bool
         default: false

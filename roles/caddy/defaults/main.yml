@@ -26,13 +26,8 @@ caddy_https_port: 443
 caddy_sites: []
 
 # IPv4 addresses Caddy binds its ports on (its default_bind), e.g. ["10.13.13.1"] for a VPN address only. Empty: every
-# address
+# address. While one isn't on an interface yet (e.g. the VPN at boot) Caddy exits, and the service retries every 10 s
 caddy_bind_addresses: []
-
-# Opt-in: system units the service needs, passed through to the container role's container_systemd_requires, e.g.
-# [wg-quick@wg0.service] for a bind address on the VPN: Caddy starts only while they are active (retrying every 10 s),
-# stops when one stops and starts again once it's back
-caddy_systemd_requires: []
 
 # Raw lines for the Caddyfile's global options block, e.g. ["local_certs"]
 caddy_global_extra: []

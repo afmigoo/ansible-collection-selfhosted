@@ -7,10 +7,8 @@ caddy_acme_email: molecule@example.com
 caddy_https_port: 8443
 caddy_global_extra: [skip_install_trust]
 # Loopback, where the sites' names point (prepare.yml), and the dummy address of prepare.yml's molecule-addr.service,
-# which stands in for a VPN interface's unit: Caddy starts only while that unit is active, and a drop-in on it
-# restarts Caddy with it
+# which stands in for a VPN interface's address
 caddy_bind_addresses: [127.0.0.1, 10.77.0.1]
-caddy_systemd_requires: [molecule-addr.service]
 # Builds the image with the Cloudflare module and a made-up token in the format the module accepts. tls internal
 # keeps the sites on Caddy's internal CA, so nothing asks Cloudflare (local_certs can't go next to the resolvers)
 caddy_acme_dns:

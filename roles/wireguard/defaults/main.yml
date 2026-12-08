@@ -12,7 +12,7 @@ wireguard_port: 51820
 
 # The server's address in the VPN, with the VPN subnet's prefix; peers get addresses from the rest of the subnet. Bind
 # what peers should reach to this address (e.g. caddy_bind_addresses: [10.13.13.1]) and list its ports in
-# wireguard_allowed_ports
+# wireguard_allowed_ports. Such a service retries every 10 s until wg-quick has brought the address up (e.g. at boot)
 wireguard_address: 10.13.13.1/24
 
 # Host name or address peers dial; only shown in the client configs the role prints. Empty: a placeholder
