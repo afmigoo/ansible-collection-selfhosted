@@ -43,9 +43,9 @@ minecraft_port: 25565
 minecraft_listen_address: 0.0.0.0
 
 # Opt-in: host addresses the service waits for before it starts, passed through to the container role's
-# container_wait_for: address, and optionally the system unit that brings it up (the server then stops with that unit
-# and starts once it's up again), e.g. [{address: 10.13.13.1, unit: wg-quick@wg0.service}]
-minecraft_service_wait_for: []
+# container_systemd_needs: address, and optionally the system unit that brings it up (the server then stops with that
+# unit and starts once it's up again), e.g. [{address: 10.13.13.1, unit: wg-quick@wg0.service}]
+minecraft_systemd_needs: []
 
 # server.properties keys to manage, one line each; the server keeps every other key as it wrote it
 minecraft_properties: {}

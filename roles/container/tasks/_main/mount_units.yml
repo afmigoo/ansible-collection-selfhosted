@@ -1,16 +1,16 @@
 ---
 # A running container keeps its copy of a FUSE mount after the mount's unit restarts or crashes ("Transport endpoint is
 # not connected"), and its sockets on an address that went away. So the system unit that provides a host mount or an
-# address in container_wait_for (its unit) stops the container when it stops and starts it again once it's up, through
-# a root-owned drop-in named after this container's user and name (. appears in neither, so the name is unique across
-# users). + runs systemctl as root, - keeps a failure from failing the mount. The stop blocks: a queued one is merged
-# away by the start that follows it. The start only saves waiting for the container's next retry: its ExecStartPre
-# (require_mountpoint, or the address probe) is what keeps it off the empty directory or the missing address, also at
-# boot. The names need no escaping: they can't hold % or $
+# address in container_systemd_needs (its unit) stops the container when it stops and starts it again once it's up,
+# through a root-owned drop-in named after this container's user and name (. appears in neither, so the name is unique
+# across users). + runs systemctl as root, - keeps a failure from failing the mount. The stop blocks: a queued one is
+# merged away by the start that follows it. The start only saves waiting for the container's next retry: its
+# ExecStartPre (require_mountpoint, or the address probe) is what keeps it off the empty directory or the missing
+# address, also at boot. The names need no escaping: they can't hold % or $
 - name: Name this container's drop-in
   ansible.builtin.set_fact:
     _container_mount_units: >-
-      {{ (_container_host_mounts | map(attribute='unit') | list + container_wait_for | map(attribute='unit',
+      {{ (_container_host_mounts | map(attribute='unit') | list + container_systemd_needs | map(attribute='unit',
           default='') | list) | select | unique }}
     _container_dropin: 50-{{ container_user }}.{{ container_name }}.conf
 

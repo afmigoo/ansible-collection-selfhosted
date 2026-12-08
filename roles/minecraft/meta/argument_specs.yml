@@ -74,14 +74,14 @@ argument_specs:
           - Host IPv4 address the port is published on (the container role's container_bind); every address by
             default. E.g. 10.13.13.1 for the peers of a WireGuard interface only.
           - The server can't bind an address before it is on an interface, e.g. a VPN address at boot; see
-            minecraft_service_wait_for.
-      minecraft_service_wait_for:
+            minecraft_systemd_needs.
+      minecraft_systemd_needs:
         type: list
         elements: dict
         default: []
         description:
           - Opt-in; host addresses the service waits for before it starts, passed through to the container role's
-            container_wait_for. The run fails while one isn't on an interface; at boot the service retries every
+            container_systemd_needs. The run fails while one isn't on an interface; at boot the service retries every
             10 s until it is.
         options:
           address:
@@ -138,7 +138,7 @@ argument_specs:
         type: str
         default: 0.0.0.0
         description: Host address the port is published on; checked there, or on 127.0.0.1 for 0.0.0.0.
-      minecraft_service_wait_for:
+      minecraft_systemd_needs:
         type: list
         elements: dict
         default: []

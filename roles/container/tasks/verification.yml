@@ -59,7 +59,7 @@
       register: __container_mount_units
       failed_when: false
       loop: >-
-        {{ (_container_host_mounts | map(attribute='unit') | list + container_wait_for | map(attribute='unit',
+        {{ (_container_host_mounts | map(attribute='unit') | list + container_systemd_needs | map(attribute='unit',
             default='') | list) | select | unique }}
       loop_control:
         loop_var: __container_mount_unit

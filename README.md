@@ -107,7 +107,7 @@ Install podman with `afmigoo.provision`, then run the server:
     minecraft_memory: 3G
     minecraft_port: 25565
     # minecraft_listen_address: 0.0.0.0     # default: every address
-    # minecraft_service_wait_for:           # default []: e.g. a VPN address, see WireGuard
+    # minecraft_systemd_needs:              # default []: e.g. a VPN address, see WireGuard
     #   - {address: 10.13.13.1, unit: wg-quick@wg0.service}
     minecraft_properties:
       motd: My server
@@ -129,7 +129,7 @@ keeps the rest); changing one restarts the server. `server-port` stays 25565
 inside the container, `minecraft_port` is the host side, published on
 `minecraft_listen_address` (every address by default). For an address an
 interface brings up later, such as a WireGuard address, set
-`minecraft_service_wait_for` as Caddy's `caddy_service_wait_for` (see Caddy).
+`minecraft_systemd_needs` as Caddy's `caddy_systemd_needs` (see Caddy).
 
 `minecraft_backend_spec` overrides single keys of the backend's defaults; a key
 the backend doesn't have fails the role. Paper takes `url` and `sha256` of the
@@ -580,7 +580,7 @@ very first run.
         # extra: ["encode zstd gzip"]       # raw directives in the site block
     # caddy_global_extra: []                # raw lines in the global options block
     # caddy_bind_addresses: [10.13.13.1]    # default []: every address
-    # caddy_service_wait_for:               # default []: wait for nothing
+    # caddy_systemd_needs:               # default []: wait for nothing
     #   - address: 10.13.13.1
     #     unit: wg-quick@wg0.service        # optional: Caddy stops and starts with it
     # DNS-01 instead of HTTP-01/TLS-ALPN-01, e.g. for names pointing into a VPN:
@@ -616,8 +616,8 @@ Caddy binds every address unless `caddy_bind_addresses` lists some (IPv4,
 rendered as Caddy's `default_bind`), e.g. a WireGuard address so that only
 the VPN's peers reach it (see WireGuard). An address that an interface brings
 up later, such as a VPN's, isn't there at boot or while the VPN restarts, and
-Caddy can't bind it then. `caddy_service_wait_for` makes the service wait for
-it (the container role's `container_wait_for`): each entry is an `address` and
+Caddy can't bind it then. `caddy_systemd_needs` makes the service wait for it
+(the container role's `container_systemd_needs`): each entry is an `address` and
 optionally the system `unit` that brings it up, which Caddy then stops and
 starts with. It is opt-in and independent of `caddy_bind_addresses`.
 
@@ -739,7 +739,7 @@ It doesn't touch or check the firewall: open Caddy's ports over TCP yourself
     caddy_enable: true
     caddy_acme_email: admin@example.com
     caddy_bind_addresses: [10.13.13.1]
-    caddy_service_wait_for:
+    caddy_systemd_needs:
       - address: 10.13.13.1
         unit: wg-quick@wg0.service
     # caddy_acme_dns: ...                   # DNS-01: the CA can't reach Caddy on the VPN address (see Caddy)
@@ -780,12 +780,12 @@ behind it. A port listed here that nothing binds on `10.13.13.1` (or on
 
 A rootless container can't bind `10.13.13.1` before `wg0` is up, and its user
 unit can't order itself after `wg-quick@wg0`, a system unit. So bind the
-address and wait for it together: `caddy_service_wait_for` (or
-`minecraft_service_wait_for`) with `address: 10.13.13.1` and `unit:
+address and wait for it together: `caddy_systemd_needs` (or
+`minecraft_systemd_needs`) with `address: 10.13.13.1` and `unit:
 wg-quick@wg0.service`. The service then retries every 10 seconds until the
 address is up (also at boot), stops when `wg-quick@wg0` stops and starts
 again once it's back, so `systemctl restart wg-quick@wg0` leaves Caddy
-serving the tunnel (see `container_wait_for` under Container). Run the
+serving the tunnel (see `container_systemd_needs` under Container). Run the
 wireguard role before those roles: they fail while the address is missing.
 
 The role doesn't touch or check the host's firewall, and an accept in its own
@@ -840,7 +840,7 @@ with its inputs as `vars:` and `apply: tags:` so the app's tags reach it:
         group: selfhosted-s3                    # optional: host group the container keeps
         # require_mountpoint: true              # default
         # unit: selfhosted-s3-photos.service    # default for /srv/s3/<name>: the system unit that provides it
-    # container_wait_for:                       # default []: host addresses to wait for before starting
+    # container_systemd_needs:                  # default []: host addresses to wait for before starting
     #   - address: 10.13.13.1                   # e.g. a published port's address that a VPN brings up
     #     unit: wg-quick@wg0.service            # optional: the system unit that brings it up
     container_env: {TZ: UTC}
@@ -946,7 +946,7 @@ still keeps the container off the empty directory (at boot, too): the start
 from the drop-in only saves waiting for the next retry. The role can't tell
 when a container is gone for good, so remove its drop-ins yourself then.
 
-`container_wait_for` (opt-in, empty by default) does the same for host
+`container_systemd_needs` (opt-in, empty by default) does the same for host
 addresses that come up after boot, such as a VPN address a published port
 binds (`container_ports: ["10.13.13.1:8080:80/tcp"]`), which the container
 can't bind before the address exists. For each `address`, the run fails while

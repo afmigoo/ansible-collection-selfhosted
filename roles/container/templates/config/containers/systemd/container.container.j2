@@ -6,7 +6,7 @@ Description={{ container_name }} container (afmigoo.selfhosted)
 {{ line }}
 {% endfor %}
 {% set required_mounts = _container_host_mounts | selectattr('require_mountpoint') | list %}
-{% if required_mounts | length > 0 or container_wait_for | length > 0 %}
+{% if required_mounts | length > 0 or container_systemd_needs | length > 0 %}
 # Keep retrying while a host mount or address is missing (e.g. at boot, before the mount or the VPN is up)
 StartLimitIntervalSec=0
 {% endif %}
@@ -51,13 +51,13 @@ TimeoutStartSec=300
 ExecStartPre=/usr/bin/mountpoint -q {{ mount.host }}
 {% endfor %}
 {% endif %}
-{% if container_wait_for | length > 0 %}
+{% if container_systemd_needs | length > 0 %}
 # Never start before the addresses are on an interface: binding them would fail
-{% for address in container_wait_for %}
+{% for address in container_systemd_needs %}
 ExecStartPre=/bin/sh -c 'ip -o address show to {{ address.address }} | grep -q .'
 {% endfor %}
 {% endif %}
-{% if required_mounts | length > 0 or container_wait_for | length > 0 %}
+{% if required_mounts | length > 0 or container_systemd_needs | length > 0 %}
 RestartSec=10
 {% endif %}
 {% for key, value in container_resources | dictsort %}

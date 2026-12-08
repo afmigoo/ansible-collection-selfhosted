@@ -30,9 +30,9 @@ caddy_sites: []
 caddy_bind_addresses: []
 
 # Opt-in: host addresses the service waits for before it starts, passed through to the container role's
-# container_wait_for: address, and optionally the system unit that brings it up (Caddy then stops with that unit and
-# starts once it's up again), e.g. [{address: 10.13.13.1, unit: wg-quick@wg0.service}]
-caddy_service_wait_for: []
+# container_systemd_needs: address, and optionally the system unit that brings it up (Caddy then stops with that unit
+# and starts once it's up again), e.g. [{address: 10.13.13.1, unit: wg-quick@wg0.service}]
+caddy_systemd_needs: []
 
 # Raw lines for the Caddyfile's global options block, e.g. ["local_certs"]
 caddy_global_extra: []

@@ -125,7 +125,7 @@ argument_specs:
               - Not set, a host path /srv/s3/<name> (an afmigoo.selfhosted.s3_mount mountpoint) defaults to
                 selfhosted-s3-<name>.service and any other path to none. "" for none.
               - A drop-in of the container on a unit that no longer provides one of its mounts is removed.
-      container_wait_for:
+      container_systemd_needs:
         type: list
         elements: dict
         default: []
@@ -272,7 +272,7 @@ argument_specs:
         description:
           - The container's host mounts, as main takes them; checks that the unit of each (see main) has loaded the
             container's drop-in.
-      container_wait_for:
+      container_systemd_needs:
         type: list
         elements: dict
         default: []

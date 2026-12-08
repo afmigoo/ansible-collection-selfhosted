@@ -78,7 +78,7 @@
     quiet: true
 
 # The address goes into an ExecStartPre line, the unit into a drop-in's path
-- name: Check container_wait_for
+- name: Check container_systemd_needs
   ansible.builtin.assert:
     that:
       - __container_address is mapping
@@ -88,10 +88,10 @@
         or __container_address.address | default('') is match('^[0-9A-Fa-f]{0,4}(:[0-9A-Fa-f]{0,4}){2,7}$')
       - __container_address.unit | default('', true) is match('^([A-Za-z0-9:_.@\\\\-]+[.]service)?$')
     fail_msg: >-
-      Each container_wait_for entry needs an address (IPv4 or IPv6, without a prefix) and an optional unit
+      Each container_systemd_needs entry needs an address (IPv4 or IPv6, without a prefix) and an optional unit
       that is a system service's unit name (<name>.service). Got {{ __container_address }}.
     quiet: true
-  loop: "{{ container_wait_for }}"
+  loop: "{{ container_systemd_needs }}"
   loop_control:
     loop_var: __container_address
 
@@ -103,7 +103,7 @@
   changed_when: false
   failed_when: false
   check_mode: false
-  loop: "{{ container_wait_for }}"
+  loop: "{{ container_systemd_needs }}"
   loop_control:
     loop_var: __container_address
     label: "{{ __container_address.address }}"
@@ -113,7 +113,7 @@
     that:
       - __container_addresses.results | rejectattr('stdout', 'search', '\\S') | list | length == 0
     fail_msg: >-
-      container_wait_for: {{ __container_addresses.results | rejectattr('stdout', 'search', '\\S')
+      container_systemd_needs: {{ __container_addresses.results | rejectattr('stdout', 'search', '\\S')
       | map(attribute='__container_address.address') | join(', ') }} is on no interface of the host. Bring it up
       first (e.g. start the VPN whose address it is).
     quiet: true

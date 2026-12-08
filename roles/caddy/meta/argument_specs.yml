@@ -78,14 +78,14 @@ argument_specs:
           - IPv4 addresses Caddy binds all its ports on, rendered as Caddy's default_bind global option, e.g.
             10.13.13.1 to serve only the peers of a WireGuard interface. Empty binds every address.
           - Caddy can't bind an address before it is on an interface, e.g. a VPN address at boot; see
-            caddy_service_wait_for.
-      caddy_service_wait_for:
+            caddy_systemd_needs.
+      caddy_systemd_needs:
         type: list
         elements: dict
         default: []
         description:
           - Opt-in; host addresses the service waits for before it starts, passed through to the container role's
-            container_wait_for. The run fails while one isn't on an interface; at boot the service retries every
+            container_systemd_needs. The run fails while one isn't on an interface; at boot the service retries every
             10 s until it is.
         options:
           address:
@@ -185,7 +185,7 @@ argument_specs:
         elements: str
         default: []
         description: Caddy's bind addresses; its ports are checked on the first one other than 0.0.0.0.
-      caddy_service_wait_for:
+      caddy_systemd_needs:
         type: list
         elements: dict
         default: []

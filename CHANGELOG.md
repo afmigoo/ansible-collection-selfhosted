@@ -13,16 +13,16 @@
   (`AllowedIPs` the server's address only). Playbook `afmigoo.selfhosted.wireguard`, checked by
   `afmigoo.selfhosted.verify`; Molecule scenarios `wireguard-defaults` and `wireguard-full` test through real tunnels
   that peers reach the allowed port and nothing else.
-- `container`: `container_wait_for`, opt-in host addresses (`address`, optional `unit`) the service waits for before
-  it starts, e.g. a VPN address a published port binds. The run fails while one is missing; the unit gets an
+- `container`: `container_systemd_needs`, opt-in host addresses (`address`, optional `unit`) the service waits for
+  before it starts, e.g. a VPN address a published port binds. The run fails while one is missing; the unit gets an
   `ExecStartPre` that fails until the address is up and retries every 10 s, and `unit` (e.g. `wg-quick@wg0.service`)
   gets the same start/stop drop-in as a host mount's unit. `container-full` waits for a dummy interface's address.
 - `caddy`: `caddy_bind_addresses` (IPv4, default `[]`: every address), rendered as Caddy's `default_bind`, and
-  `caddy_service_wait_for`, passed through to `container_wait_for`. `caddy-full` binds loopback and a dummy address.
+  `caddy_systemd_needs`, passed through to `container_systemd_needs`. `caddy-full` binds loopback and a dummy address.
 - `caddy`: no longer checks ufw (a host firewalled with nftables or iptables failed or passed it wrongly). Opening
   Caddy's ports is up to you; the `net.ipv4.ip_unprivileged_port_start` check stays.
 - `minecraft`: `minecraft_listen_address` (default `0.0.0.0`, as before), passed to `container_bind`, and
-  `minecraft_service_wait_for`, passed through to `container_wait_for`. `minecraft-full` listens on `127.0.0.1`.
+  `minecraft_systemd_needs`, passed through to `container_systemd_needs`. `minecraft-full` listens on `127.0.0.1`.
 - `container`: `container_resources`, a dict of systemd resource-control directives (e.g. `{MemoryMax: 2G, CPUQuota:
   200%}`) written as `<key>=<value>` lines into the unit's `[Service]` section, before `container_service_extra`. No
   mapping to anything else; see `man systemd.resource-control` for directive names. `container-full` sets

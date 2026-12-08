@@ -8,7 +8,7 @@
   vars:
     container_name: "{{ minecraft_name }}"
     container_user: "{{ minecraft_user }}"
-    container_wait_for: "{{ minecraft_service_wait_for }}"
+    container_systemd_needs: "{{ minecraft_systemd_needs }}"
   tags: [minecraft, minecraft_verify]
 
 - name: Probe the server

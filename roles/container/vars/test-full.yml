@@ -23,7 +23,7 @@ container_host_mounts:
     unit: molecule-share.service
 # The second port's address: the service waits for it, and a drop-in on molecule-addr.service restarts it with the
 # address
-container_wait_for:
+container_systemd_needs:
   - address: 10.77.0.1
     unit: molecule-addr.service
 # % and $ must reach the container literally, not as systemd specifiers or variables

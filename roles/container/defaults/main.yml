@@ -45,7 +45,7 @@ container_host_mounts: []
 #     from starting (it retries every 10 s) until one does, also at boot
 #   unit: the system unit that brings the address up (e.g. wg-quick@wg0.service); the same drop-in as a host mount's
 #     stops the container when it stops and starts it once it's up again. Default none
-container_wait_for: []
+container_systemd_needs: []
 # Plain environment, written into the unit
 container_env: {}
 # Secret environment, written to a 0600 EnvironmentFile and never logged
