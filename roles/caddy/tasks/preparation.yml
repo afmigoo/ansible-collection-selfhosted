@@ -38,17 +38,6 @@
   vars:
     __caddy_ipv4: '^((25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])\.){3}(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])$'
 
-# Public: any address but RFC1918, CGNAT and loopback, and every address when there are none; only then must ufw allow
-# Caddy's ports
-- name: Tell whether Caddy binds a public address
-  vars:
-    __caddy_private: >-
-      ^(10|127|192\.168|172\.(1[6-9]|2[0-9]|3[01])|100\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7]))\.
-  ansible.builtin.set_fact:
-    _caddy_bind_public: >-
-      {{ caddy_bind_addresses | length == 0 or caddy_bind_addresses | map('string') | reject('match', __caddy_private)
-         | list | length > 0 }}
-
 # Caddy leaves the port out of its HTTP->HTTPS redirect unless the site address names it (even with its https_port
 # option set), so every HTTPS address gets one: caddy_https_port unless it has its own. http:// addresses and those
 # with a port stay as they are. Caddy omits 443 from redirects itself

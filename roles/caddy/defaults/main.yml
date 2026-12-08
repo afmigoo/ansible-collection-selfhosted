@@ -26,8 +26,7 @@ caddy_https_port: 443
 caddy_sites: []
 
 # IPv4 addresses Caddy binds its ports on (its default_bind), e.g. ["10.13.13.1"] for a VPN address only. Empty: every
-# address. When none is public (all RFC1918, CGNAT 100.64.0.0/10 or loopback), the role doesn't require ufw to allow
-# Caddy's ports
+# address
 caddy_bind_addresses: []
 
 # Opt-in: host addresses the service waits for before it starts, passed through to the container role's

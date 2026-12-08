@@ -11,8 +11,8 @@ argument_specs:
         up and deletes it once it's down; it drops everything from peers but replies and the allowed ports on the
         server's address (so not the host's other addresses, 127.0.0.1 included), and forwards nothing to or from
         the interface. Bind what peers should reach to the server's address, e.g. Caddy with caddy_bind_addresses.
-      - Checks, and never changes, ufw. When it is active, it must allow wireguard_port over UDP and each allowed port
-        on the interface; the role fails with the ufw commands to run otherwise.
+      - Never touches or checks the firewall. An accept in the role's table doesn't override another firewall's drop,
+        so that one must allow wireguard_port over UDP and each allowed port on the interface.
       - Files in /etc/wireguard, root-only - <interface>.conf, <interface>.key (generated once unless
         wireguard_private_key is set) and <interface>.nft. A change restarts the interface.
       - Each peer routes only the server's address through the tunnel. The role prints a client config per peer,
@@ -35,7 +35,7 @@ argument_specs:
         default: 51820
         description:
           - UDP port peers connect to, on every host address (kernel WireGuard can't bind one). Open it in the
-            firewall yourself; with ufw active the role checks it.
+            firewall yourself.
       wireguard_address:
         type: str
         default: 10.13.13.1/24

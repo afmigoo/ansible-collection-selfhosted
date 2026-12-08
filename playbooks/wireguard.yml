@@ -1,7 +1,7 @@
 ---
 # WireGuard on the host (wg-quick@wg0) on UDP 51820, whose peers reach wireguard_allowed_ports on 10.13.13.1 and nothing
-# else. Needs wireguard_peers and, for anything to be reachable, wireguard_allowed_ports in the inventory, and with ufw
-# active the UDP port and the allowed ports open (the role only checks them):
+# else. Needs wireguard_peers and, for anything to be reachable, wireguard_allowed_ports in the inventory, and the UDP
+# port and the allowed ports open in your firewall (the role doesn't touch or check it):
 # ansible-playbook afmigoo.selfhosted.wireguard
 - name: WireGuard VPN
   hosts: "{{ selfhosted_hosts | default('all') }}"

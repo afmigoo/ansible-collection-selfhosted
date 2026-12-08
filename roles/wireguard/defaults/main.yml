@@ -7,7 +7,7 @@ wireguard_enable: false
 wireguard_interface: wg0
 
 # UDP port peers connect to, on every host address (kernel WireGuard can't bind one). Unlike the app roles this is
-# public: a VPN nobody can reach is no use. Open it in the firewall yourself; with ufw active the role checks it
+# public: a VPN nobody can reach is no use. Open it in the firewall yourself
 wireguard_port: 51820
 
 # The server's address in the VPN, with the VPN subnet's prefix; peers get addresses from the rest of the subnet. Bind

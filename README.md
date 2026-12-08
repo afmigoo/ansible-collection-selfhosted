@@ -700,19 +700,15 @@ caddy_sites:
         }
 ```
 
-The role never changes the host's network settings; it fails before touching
-anything unless:
+The role never changes the host's network settings. It fails before touching
+anything unless `net.ipv4.ip_unprivileged_port_start` is at or below the
+lowest port Caddy binds (80), since a rootless process on the host network
+can't bind below it. With `afmigoo.provision.harden`:
+`harden_os_sysctl_overwrite: {net.ipv4.ip_unprivileged_port_start: 80}`.
 
-- `net.ipv4.ip_unprivileged_port_start` is at or below the lowest port Caddy
-  binds (80), since a rootless process on the host network can't bind below
-  it. With `afmigoo.provision.harden`:
-  `harden_os_sysctl_overwrite: {net.ipv4.ip_unprivileged_port_start: 80}`.
-- ufw, when active, allows each of those ports over TCP (one-port, list and
-  range rules count), e.g. `harden_ufw_allowed_ports: [{port: 80}, {port: 443}]`.
-  HTTP/3 also wants the HTTPS port over UDP, which the role doesn't check. This
-  check is skipped when every address in `caddy_bind_addresses` is private
-  (RFC 1918, CGNAT `100.64.0.0/10` or loopback), and it runs under the
-  `caddy_firewall` tag, so runs limited to other roles' tags skip it.
+It doesn't touch or check the firewall: open Caddy's ports over TCP yourself
+(HTTP/3 also wants the HTTPS port over UDP), e.g. with
+`harden_ufw_allowed_ports: [{port: 80}, {port: 443}]`.
 
 ### WireGuard
 
@@ -792,19 +788,16 @@ again once it's back, so `systemctl restart wg-quick@wg0` leaves Caddy
 serving the tunnel (see `container_wait_for` under Container). Run the
 wireguard role before those roles: they fail while the address is missing.
 
-The role never changes ufw, but an accept in its own table doesn't override a
-ufw drop. When ufw is active the role checks that it allows `wireguard_port`
-over UDP and each allowed port on `wg0` (under the `wireguard_firewall` tag),
-and fails otherwise with the commands to run (it reads `ufw status` without
-rule order, so a `deny` listed before a matching `allow` gets past it), e.g.:
+The role doesn't touch or check the host's firewall, and an accept in its own
+table doesn't override another firewall's drop. So the firewall has to allow
+`wireguard_port` over UDP and each allowed port on `wg0`, e.g. with ufw:
 
 ```sh
 ufw allow 51820/udp
 ufw allow in on wg0 to 10.13.13.1 port 443 proto tcp
 ```
 
-Caddy then needs no public 80 and 443: its own ufw check is skipped when every
-bind address is private.
+Caddy then needs no public 80 and 443.
 
 Without `wireguard_private_key` the server generates its key on the first run
 and keeps it in `/etc/wireguard/wg0.key`; back it up, since a new key means

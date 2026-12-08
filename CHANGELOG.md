@@ -8,9 +8,8 @@
   `wireguard_allowed_ports` (`port`, `proto` tcp or udp; default none) and nothing else: wg-quick loads the role's
   nftables table `inet wireguard_<interface>`, which drops everything else from peers (the host's other addresses,
   `127.0.0.1` included) and forwards nothing to or from the interface. Apps stay on `127.0.0.1`; what peers should
-  reach binds the VPN address (`caddy_bind_addresses`, `minecraft_listen_address`). With ufw active the role checks,
-  read-only, that it allows the UDP port and the allowed ports on the interface, and fails with the `ufw allow`
-  commands otherwise. The server key is given or generated once; each run prints the peers' client configs
+  reach binds the VPN address (`caddy_bind_addresses`, `minecraft_listen_address`). The role doesn't touch or check
+  the host's firewall: open the UDP port and the allowed ports on the interface yourself. The server key is given or generated once; each run prints the peers' client configs
   (`AllowedIPs` the server's address only). Playbook `afmigoo.selfhosted.wireguard`, checked by
   `afmigoo.selfhosted.verify`; Molecule scenarios `wireguard-defaults` and `wireguard-full` test through real tunnels
   that peers reach the allowed port and nothing else.
@@ -19,9 +18,9 @@
   `ExecStartPre` that fails until the address is up and retries every 10 s, and `unit` (e.g. `wg-quick@wg0.service`)
   gets the same start/stop drop-in as a host mount's unit. `container-full` waits for a dummy interface's address.
 - `caddy`: `caddy_bind_addresses` (IPv4, default `[]`: every address), rendered as Caddy's `default_bind`, and
-  `caddy_service_wait_for`, passed through to `container_wait_for`. The ufw check is skipped when every bind address is
-  private (RFC 1918, CGNAT or loopback), and moved out of the always-tagged preparation to the `caddy_firewall` tag, so
-  runs limited to other roles' tags no longer fail on it. `caddy-full` binds loopback and a dummy address.
+  `caddy_service_wait_for`, passed through to `container_wait_for`. `caddy-full` binds loopback and a dummy address.
+- `caddy`: no longer checks ufw (a host firewalled with nftables or iptables failed or passed it wrongly). Opening
+  Caddy's ports is up to you; the `net.ipv4.ip_unprivileged_port_start` check stays.
 - `minecraft`: `minecraft_listen_address` (default `0.0.0.0`, as before), passed to `container_bind`, and
   `minecraft_service_wait_for`, passed through to `container_wait_for`. `minecraft-full` listens on `127.0.0.1`.
 - `container`: `container_resources`, a dict of systemd resource-control directives (e.g. `{MemoryMax: 2G, CPUQuota:
