@@ -1,0 +1,22 @@
+---
+# The wireguard role with only what it needs (roles/wireguard/vars/test.yml): one peer, a generated server key, no
+# allowed ports. prepare.yml installs wireguard-tools, turns IPv4 forwarding on, starts HTTP servers on every host
+# address on 8098 and 8099, and sets up two WireGuard clients, each in a network namespace of its own behind a veth pair
+# (host side 192.168.250.1 and .5). That loads the wireguard module and creates /etc/wireguard, so neither the role's
+# modprobe nor its check mode without that directory is exercised here. converge.yml then points the clients at the
+# server, and verify.yml checks that the tunnel comes up and that peers reach nothing through it. check runs converge in
+# check mode on the fresh hosts first.
+provisioner:
+  name: ansible
+scenario:
+  test_sequence:
+    - dependency
+    - destroy
+    - syntax
+    - create
+    - prepare
+    - check
+    - converge
+    - idempotence
+    - verify
+    - destroy

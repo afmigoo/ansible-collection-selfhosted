@@ -1,6 +1,7 @@
 ---
 # The caddy role with every option (roles/caddy/vars/test-full.yml), on the caddy-defaults scenario's prepare.yml.
-# check runs converge in check mode on the fresh hosts first.
+# Caddy binds loopback and the dummy address of prepare.yml's molecule-addr.service; verify.yml checks it listens on
+# nothing else. check runs converge in check mode on the fresh hosts first.
 # Compiling Caddy with the DNS module and caddy-ratelimit needs about 1 GiB, more than the shared Debian platform
 # has: 1 vCPU and 2 GiB per VM. Same boxes as ../config.yml.
 platforms:

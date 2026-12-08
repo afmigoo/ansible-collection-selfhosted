@@ -25,6 +25,11 @@ caddy_https_port: 443
 #     directives (e.g. caddy-ratelimit's rate_limit) go, once its module is in caddy_modules
 caddy_sites: []
 
+# IPv4 addresses Caddy binds its ports on (its default_bind), e.g. ["10.13.13.1"] for a VPN address only. Empty: every
+# address. While one isn't on an interface yet (e.g. the VPN at boot) Caddy exits, and the service retries (backoff
+# 5 s to 10 min)
+caddy_bind_addresses: []
+
 # Raw lines for the Caddyfile's global options block, e.g. ["local_certs"]
 caddy_global_extra: []
 

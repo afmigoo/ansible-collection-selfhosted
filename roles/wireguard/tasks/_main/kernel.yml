@@ -1,0 +1,17 @@
+---
+# wg-quick would load it on demand; loading it at boot and now makes a missing module fail here, with its own message
+- name: Load the wireguard module at boot
+  ansible.builtin.copy:
+    content: |
+      # Managed by Ansible (afmigoo.selfhosted.wireguard)
+      wireguard
+    dest: /etc/modules-load.d/selfhosted-wireguard.conf
+    owner: root
+    group: root
+    mode: "0644"
+
+# /sys/module/wireguard exists once the module is loaded, or when it is built into the kernel
+- name: Load the wireguard module now
+  ansible.builtin.command:
+    cmd: modprobe wireguard
+    creates: /sys/module/wireguard

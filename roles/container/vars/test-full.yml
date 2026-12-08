@@ -9,7 +9,8 @@ container_build:
     COPY motd /etc/motd
   files:
     motd: built by molecule
-container_ports: ["8080:8080/tcp"]
+# The second port binds the address prepare.yml's molecule-addr.service brings up
+container_ports: ["8080:8080/tcp", "10.77.0.1:8081:8080/tcp"]
 container_bind: 127.0.0.1
 container_volumes:
   - /var/lib/selfhosted/busybox-web:/data:ro

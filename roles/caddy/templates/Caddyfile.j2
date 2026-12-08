@@ -4,6 +4,9 @@
 	email {{ caddy_acme_email }}
 	# Only the service user can reach this socket, unlike localhost:2019, which every local user could
 	admin unix//config/admin.sock
+{% if caddy_bind_addresses | length > 0 %}
+	default_bind {{ caddy_bind_addresses | join(' ') }}
+{% endif %}
 {% if caddy_acme_dns | length > 0 and caddy_acme_dns_resolvers | length == 0 %}
 	acme_dns {{ caddy_acme_dns.provider }}
 {% elif caddy_acme_dns | length > 0 %}

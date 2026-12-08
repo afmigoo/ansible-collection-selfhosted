@@ -34,3 +34,31 @@
         network: host
         # A list: the module splits a command string itself and breaks the quoted script apart
         command: [sh, -c, echo backend-ok > /tmp/index.html && exec httpd -f -p 127.0.0.1:8081 -h /tmp]
+
+    # Stands in for a VPN interface (e.g. wg-quick@wg0.service): a dummy interface with 10.77.0.1, an extra address
+    # caddy-full binds
+    - name: Write a unit that brings up an address
+      ansible.builtin.copy:
+        content: |
+          [Unit]
+          Description=Molecule stand-in for a VPN interface
+
+          [Service]
+          Type=oneshot
+          RemainAfterExit=true
+          ExecStart=ip link add molecule0 type dummy
+          ExecStart=ip address add 10.77.0.1/32 dev molecule0
+          ExecStart=ip link set molecule0 up
+          ExecStop=ip link del molecule0
+
+          [Install]
+          WantedBy=multi-user.target
+        dest: /etc/systemd/system/molecule-addr.service
+        mode: "0644"
+
+    - name: Bring the address up
+      ansible.builtin.systemd_service:
+        name: molecule-addr.service
+        state: started
+        enabled: true
+        daemon_reload: true

@@ -1,0 +1,35 @@
+---
+# Master gate, the role does nothing unless enabled
+wireguard_enable: false
+
+# The interface wg-quick brings up (wg-quick@<interface>.service), with its files in /etc/wireguard: <interface>.conf,
+# <interface>.key and <interface>.nft, root-only. Letters, digits and _, up to 15 characters
+wireguard_interface: wg0
+
+# UDP port peers connect to, on every host address (kernel WireGuard can't bind one). Unlike the app roles this is
+# public: a VPN nobody can reach is no use. Open it in the firewall yourself
+wireguard_port: 51820
+
+# The server's address in the VPN, with the VPN subnet's prefix; peers get addresses from the rest of the subnet. Bind
+# what peers should reach to this address (e.g. caddy_bind_addresses: [10.13.13.1]) and list its ports in
+# wireguard_allowed_ports. Such a service retries (backoff 5 s to 10 min) until wg-quick has brought the address up
+# (e.g. at boot)
+wireguard_address: 10.13.13.1/24
+
+# Host name or address peers dial; only shown in the client configs the role prints. Empty: a placeholder
+wireguard_endpoint: ""
+
+# Server private key (base64, e.g. from `wg genkey`), best from a vault. Empty: the role generates one on the first run
+# and keeps it in /etc/wireguard/<interface>.key; back that file up, peers need its public key. Setting this later
+# replaces that key (the role keeps a dated backup), and every peer then needs the new public key
+wireguard_private_key: ""
+
+# Peers: name (letters, digits, ., _ and -), public_key (base64, from `wg pubkey` on the device), address (an IPv4
+# address in the subnet of wireguard_address, without prefix) and an optional preshared_key (base64, from `wg genpsk`),
+# best from a vault. Each peer routes only the server's address through the tunnel
+wireguard_peers: []
+
+# What peers may reach on the server's address: port and proto (tcp or udp, default tcp), e.g. [{port: 443},
+# {port: 443, proto: udp}] for Caddy with HTTP/3. Empty: nothing. The host drops everything else from peers: its other
+# addresses (LAN, public, 127.0.0.1), other ports, each other and anything beyond the host
+wireguard_allowed_ports: []

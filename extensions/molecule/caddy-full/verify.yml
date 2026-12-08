@@ -29,6 +29,20 @@
         fail_msg: "MemoryMax: {{ __caddy_unit.status.MemoryMax | default('unknown') }}."
         quiet: true
 
+    # caddy_bind_addresses (test-full.yml): Caddy's TCP ports are on loopback and the dummy address only, not on every
+    # address
+    - name: List the addresses Caddy's HTTPS port listens on
+      ansible.builtin.command: ss -Hltn sport = :8443
+      register: __caddy_listeners
+      changed_when: false
+
+    - name: Check Caddy binds only its bind addresses
+      ansible.builtin.assert:
+        that:
+          - __caddy_listeners.stdout_lines | map('split') | map(attribute=3) | sort == ['10.77.0.1:8443', '127.0.0.1:8443']
+        fail_msg: "Listening on :8443: {{ __caddy_listeners.stdout_lines }}"
+        quiet: true
+
     # The first certificates may still be on their way from the internal CA
     - name: Request both sites over HTTPS
       ansible.builtin.uri:

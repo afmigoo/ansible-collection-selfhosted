@@ -1,0 +1,120 @@
+---
+# WireGuard keys are 32 bytes in base64: 43 characters and =, the last one before = holding only 4 bits
+- name: Check the inputs
+  vars:
+    __wireguard_ip_pattern: '^((25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])\.){3}(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])'
+  ansible.builtin.assert:
+    that:
+      - wireguard_interface is match('^[A-Za-z][A-Za-z0-9_]{0,14}$')
+      - wireguard_port | int >= 1 and wireguard_port | int <= 65535
+      - wireguard_address is match(__wireguard_ip_pattern ~ '/([89]|[12][0-9]|30)$')
+      - wireguard_endpoint is match('^[A-Za-z0-9.:\[\]-]*$')
+      - wireguard_private_key | length == 0 or wireguard_private_key is match('^[A-Za-z0-9+/]{42}[AEIMQUYcgkosw048]=$')
+      - wireguard_peers is sequence and wireguard_peers is not string and wireguard_peers is not mapping
+      - wireguard_allowed_ports is sequence and wireguard_allowed_ports is not string and wireguard_allowed_ports is not mapping
+    fail_msg: >-
+      wireguard_interface must be a letter, then letters, digits or _, up to 15 characters (got
+      {{ wireguard_interface }}), wireguard_port a port number (got {{ wireguard_port }}), wireguard_address an IPv4
+      address with a prefix from /8 to /30 (got {{ wireguard_address }}), wireguard_endpoint a host name or address
+      (got '{{ wireguard_endpoint }}'), wireguard_private_key empty or a base64 WireGuard key (from wg genkey), and
+      wireguard_peers and wireguard_allowed_ports lists.
+    quiet: true
+
+# The ports go into the nftables rules
+- name: Check the allowed ports
+  ansible.builtin.assert:
+    that:
+      - __wireguard_allowed is mapping
+      - __wireguard_allowed.port | default('') | string is match('^[0-9]{1,5}$')
+      - __wireguard_allowed.port | default(0) | int >= 1 and __wireguard_allowed.port | default(0) | int <= 65535
+      - __wireguard_allowed.proto | default('tcp') in ['tcp', 'udp']
+    fail_msg: >-
+      Each wireguard_allowed_ports entry needs a port number and an optional proto, tcp (the default) or udp.
+      Got {{ __wireguard_allowed }}.
+    quiet: true
+  loop: "{{ wireguard_allowed_ports }}"
+  loop_control:
+    loop_var: __wireguard_allowed
+
+# The server's address and its subnet as integers, for the peers' checks and the AllowedIPs the peers get
+- name: Compute the VPN subnet
+  vars:
+    __wireguard_octets: "{{ wireguard_address.split('/')[0].split('.') | map('int') | list }}"
+    __wireguard_prefix: "{{ wireguard_address.split('/')[1] | int }}"
+  ansible.builtin.set_fact:
+    _wireguard_ip: "{{ wireguard_address.split('/')[0] }}"
+    _wireguard_ip_int: "{{ __wireguard_octets[0] * 16777216 + __wireguard_octets[1] * 65536 + __wireguard_octets[2] * 256 + __wireguard_octets[3] }}"
+    _wireguard_prefix: "{{ __wireguard_prefix }}"
+    _wireguard_block: "{{ 2 ** (32 - __wireguard_prefix | int) }}"
+
+- name: Name the VPN subnet
+  vars:
+    __wireguard_net: "{{ _wireguard_ip_int | int // _wireguard_block | int * _wireguard_block | int }}"
+  ansible.builtin.set_fact:
+    _wireguard_subnet: >-
+      {{ [__wireguard_net | int // 16777216, __wireguard_net | int // 65536 % 256, __wireguard_net | int // 256 % 256,
+          __wireguard_net | int % 256] | join('.') }}/{{ _wireguard_prefix }}
+
+- name: Check the server's address is a host address
+  ansible.builtin.assert:
+    that:
+      - _wireguard_ip_int | int % _wireguard_block | int not in [0, _wireguard_block | int - 1]
+    fail_msg: wireguard_address ({{ wireguard_address }}) is the network or broadcast address of {{ _wireguard_subnet }}.
+    quiet: true
+
+# Without the preshared keys, which a failed (or, with -v, any) loop item would print whole
+- name: Copy the peers without their preshared keys
+  ansible.builtin.set_fact:
+    _wireguard_peers_shown: >-
+      {% set peers = [] %}{% for peer in wireguard_peers %}{% set _ = peers.append(peer | dict2items
+      | rejectattr('key', 'equalto', 'preshared_key') | items2dict if peer is mapping else peer) %}{% endfor %}{{ peers }}
+
+# A peer's address is its AllowedIPs on the server: one /32 each, so two peers can't share one
+- name: Check the peers
+  vars:
+    __wireguard_octets: "{{ (__wireguard_peer.address | default('') ~ '.0.0.0.0').split('.')[:4] | map('int') | list }}"
+    __wireguard_peer_int: "{{ __wireguard_octets[0] * 16777216 + __wireguard_octets[1] * 65536 + __wireguard_octets[2] * 256 + __wireguard_octets[3] }}"
+  ansible.builtin.assert:
+    that:
+      - __wireguard_peer is mapping
+      - __wireguard_peer.name | default('') is match('^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$')
+      - __wireguard_peer.public_key | default('') is match('^[A-Za-z0-9+/]{42}[AEIMQUYcgkosw048]=$')
+      - >-
+        __wireguard_peer.address | default('') is
+        match('^((25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])\.){3}(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])$')
+      - __wireguard_peer_int | int // _wireguard_block | int == _wireguard_ip_int | int // _wireguard_block | int
+      - __wireguard_peer_int | int % _wireguard_block | int not in [0, _wireguard_block | int - 1]
+      - __wireguard_peer_int | int != _wireguard_ip_int | int
+    fail_msg: >-
+      Each wireguard_peers entry needs a name (letters, digits, ., _ and -), a public_key (base64, from wg pubkey) and
+      an address: an IPv4 host address in {{ _wireguard_subnet }} other than the server's {{ _wireguard_ip }}. Got
+      {{ __wireguard_peer }} (preshared_key left out).
+    quiet: true
+  loop: "{{ _wireguard_peers_shown }}"
+  loop_control:
+    loop_var: __wireguard_peer
+    label: "{{ __wireguard_peer.name | default('') }}"
+
+# The key goes into the config; no_log keeps it out of the output, so the message names the peer only
+- name: Check the peers' preshared keys
+  ansible.builtin.assert:
+    that:
+      - >-
+        __wireguard_peer.preshared_key | default('', true) | length == 0
+        or __wireguard_peer.preshared_key is match('^[A-Za-z0-9+/]{42}[AEIMQUYcgkosw048]=$')
+    fail_msg: The preshared_key of {{ __wireguard_peer.name }} is not a base64 WireGuard key (from wg genpsk).
+    quiet: true
+  loop: "{{ wireguard_peers }}"
+  loop_control:
+    loop_var: __wireguard_peer
+    label: "{{ __wireguard_peer.name }}"
+  no_log: true
+
+- name: Check the peers' names, keys and addresses are unique
+  ansible.builtin.assert:
+    that:
+      - wireguard_peers | map(attribute='name') | unique | length == wireguard_peers | length
+      - wireguard_peers | map(attribute='public_key') | unique | length == wireguard_peers | length
+      - wireguard_peers | map(attribute='address') | unique | length == wireguard_peers | length
+    fail_msg: Two wireguard_peers entries share a name, a public_key or an address.
+    quiet: true

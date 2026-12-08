@@ -1,0 +1,67 @@
+---
+# Everything in /etc/wireguard is root's alone: the key, the config with any preshared keys, and the rules
+- name: Create /etc/wireguard
+  ansible.builtin.file:
+    path: /etc/wireguard
+    state: directory
+    owner: root
+    group: root
+    mode: "0700"
+  register: __wireguard_dir
+
+# backup: a key set after a generated one replaces it; the old one stays next to it, dated
+- name: Write the given private key
+  ansible.builtin.copy:
+    backup: true
+    content: "{{ wireguard_private_key }}\n"
+    dest: /etc/wireguard/{{ wireguard_interface }}.key
+    owner: root
+    group: root
+    mode: "0600"
+  when:
+    - wireguard_private_key | length > 0
+    - not (ansible_check_mode and __wireguard_dir is changed)
+  notify: Restart WireGuard
+  no_log: true
+
+# 32 random bytes are a valid private key: WireGuard clamps it itself, as wg genkey does. Written once, never replaced
+- name: Generate a private key
+  ansible.builtin.shell:
+    cmd: >-
+      set -o pipefail && umask 077 && head -c 32 /dev/urandom | base64 > {{ __wireguard_key | quote }}.new
+      && mv {{ __wireguard_key | quote }}.new {{ __wireguard_key | quote }}
+    executable: /bin/bash
+    creates: "{{ __wireguard_key }}"
+  when: wireguard_private_key | length == 0
+  vars:
+    __wireguard_key: /etc/wireguard/{{ wireguard_interface }}.key
+  notify: Restart WireGuard
+
+# wg-quick's format. The private key stays in its own file, which PostUp hands to wg; preshared keys are in here, so
+# the task logs nothing when there are any. backup: a config written by hand before (with its own PrivateKey) stays
+# next to it, dated. In check mode on a fresh host /etc/wireguard doesn't exist yet to template into
+- name: Write the interface config
+  ansible.builtin.template:
+    src: etc/wireguard/interface.conf.j2
+    dest: /etc/wireguard/{{ wireguard_interface }}.conf
+    owner: root
+    group: root
+    mode: "0600"
+    lstrip_blocks: true
+    backup: true
+  when: not (ansible_check_mode and __wireguard_dir is changed)
+  # --diff would show the old file, maybe a hand-written one with its PrivateKey, or removed preshared keys
+  diff: false
+  no_log: "{{ wireguard_peers | selectattr('preshared_key', 'defined') | selectattr('preshared_key') | list | length > 0 }}"
+  notify: Restart WireGuard
+
+- name: Write the nftables rules
+  ansible.builtin.template:
+    src: etc/wireguard/interface.nft.j2
+    dest: /etc/wireguard/{{ wireguard_interface }}.nft
+    owner: root
+    group: root
+    mode: "0600"
+    lstrip_blocks: true
+  when: not (ansible_check_mode and __wireguard_dir is changed)
+  notify: Restart WireGuard

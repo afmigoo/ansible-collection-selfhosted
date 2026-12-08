@@ -5,11 +5,9 @@ Description={{ container_name }} container (afmigoo.selfhosted)
 {% for line in container_unit_extra %}
 {{ line }}
 {% endfor %}
-{% set required_mounts = _container_host_mounts | selectattr('require_mountpoint') | list %}
-{% if required_mounts | length > 0 %}
-# Keep retrying while a host mount is missing (e.g. at boot, before the mount is up)
+# No start limit: Restart=always keeps retrying a start that fails until what it needs is there, e.g. a port on a VPN
+# address that isn't up yet at boot can't bind, or a host mount is missing
 StartLimitIntervalSec=0
-{% endif %}
 
 [Container]
 ContainerName={{ container_name }}
@@ -43,14 +41,19 @@ EnvironmentFile={{ _container_home }}/.config/containers/{{ container_name }}.en
 
 [Service]
 Restart=always
+# Exponential backoff: 5 s, 8, 13, 21, 34, 55, 88, 143, 230, 372, then every 600 s. The count resets only on a
+# manual start or restart (or a boot), not after the container has run fine for a while
+RestartSec=5
+RestartSteps=10
+RestartMaxDelaySec=600
 # Images are pulled or built before the unit starts, so this only covers starting the container
 TimeoutStartSec=300
+{% set required_mounts = _container_host_mounts | selectattr('require_mountpoint') | list %}
 {% if required_mounts | length > 0 %}
 # Never start on the empty directory underneath a missing mount
 {% for mount in required_mounts %}
 ExecStartPre=/usr/bin/mountpoint -q {{ mount.host }}
 {% endfor %}
-RestartSec=10
 {% endif %}
 {% for key, value in container_resources | dictsort %}
 {{ key }}={{ value }}

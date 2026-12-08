@@ -1,0 +1,34 @@
+---
+- name: Verify
+  hosts: all
+  gather_facts: false
+  become: true
+  tasks:
+    - name: Check the service is active, wg0 up, its peers right and its rules loaded
+      ansible.builtin.import_role:
+        name: afmigoo.selfhosted.wireguard
+        tasks_from: verification
+        vars_from: test
+
+    # wireguard_allowed_ports is empty: the page on every host address stays out of reach through the tunnel, on the
+    # server's address and on the host's other one
+    - name: Try the host's pages through the tunnel
+      ansible.builtin.command:
+        argv: [ip, netns, exec, molecule-wg1, python3, -c,
+               "import urllib.request; urllib.request.urlopen('http://{{ __wireguard_address }}:8098/', timeout=5)"]
+      register: __wireguard_blocked
+      changed_when: false
+      failed_when: __wireguard_blocked.rc == 0
+      loop: [10.13.13.1, 192.168.250.5]
+      loop_control:
+        loop_var: __wireguard_address
+
+    # The tunnel itself works: those attempts made the handshake
+    - name: Read the peer's latest handshake
+      ansible.builtin.command:
+        argv: [wg, show, wg0, latest-handshakes]
+      register: __wireguard_handshakes
+      changed_when: false
+      until: (__wireguard_handshakes.stdout.split() + ['', '0'])[1] | int > 0
+      retries: 5
+      delay: 2

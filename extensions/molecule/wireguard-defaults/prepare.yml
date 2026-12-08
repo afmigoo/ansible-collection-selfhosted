@@ -1,0 +1,84 @@
+---
+- name: Prepare
+  hosts: all
+  gather_facts: false
+  become: true
+  tasks:
+    # For the clients; the role installs it on the host itself, but only in converge
+    - name: Install wireguard-tools
+      ansible.builtin.apt:
+        name: [wireguard-tools]
+        update_cache: true
+        cache_valid_time: 3600
+
+    # A router, as a VPN host often is: only the role's forward rule keeps peers from each other then
+    - name: Turn IPv4 forwarding on
+      ansible.builtin.command: sysctl -w net.ipv4.ip_forward=1
+      changed_when: true
+
+    - name: Create the folders the host serves
+      ansible.builtin.file:
+        path: /srv/molecule-wg-{{ __wireguard_port }}
+        state: directory
+        mode: "0755"
+      loop: [8098, 8099]
+      loop_control:
+        loop_var: __wireguard_port
+
+    - name: Write the pages the host serves
+      ansible.builtin.copy:
+        content: served on {{ __wireguard_port }}
+        dest: /srv/molecule-wg-{{ __wireguard_port }}/index.html
+        mode: "0644"
+      loop: [8098, 8099]
+      loop_control:
+        loop_var: __wireguard_port
+
+    # Stand-ins for apps on every address, so only the role's rules keep peers from them
+    - name: Serve them on every address
+      ansible.builtin.command:
+        argv: [systemd-run, --unit, "molecule-http-{{ __wireguard_port }}", python3, -m, http.server, --bind, 0.0.0.0,
+               --directory, "/srv/molecule-wg-{{ __wireguard_port }}", "{{ __wireguard_port }}"]
+      changed_when: true
+      loop: [8098, 8099]
+      loop_control:
+        loop_var: __wireguard_port
+
+    # Each client sits in a network namespace behind a veth pair and reaches the server on the host's 192.168.250.1
+    # (client 2: .5), like a device on the LAN. wg0 is a client interface with no server peer yet: converge.yml adds
+    # it, since the server's key and port come from the scenario. Throwaway keys, the peers of
+    # roles/wireguard/vars/test*.yml; client 1's preshared key is test-full.yml's. Like a hostile peer, client 1 also
+    # routes the host's other address 192.168.250.5 through the tunnel
+    - name: Set up the WireGuard clients
+      ansible.builtin.shell:
+        cmd: |
+          set -eu
+          mkdir -p -m 0700 /etc/wireguard
+          ip netns add molecule-wg{{ __wireguard_client.n }}
+          ip link add mwg{{ __wireguard_client.n }} type veth peer name eth0 netns molecule-wg{{ __wireguard_client.n }}
+          ip address add 192.168.250.{{ __wireguard_client.n * 4 - 3 }}/30 dev mwg{{ __wireguard_client.n }}
+          ip link set mwg{{ __wireguard_client.n }} up
+          ip netns exec molecule-wg{{ __wireguard_client.n }} sh -eu -c '
+            ip link set lo up
+            ip address add 192.168.250.{{ __wireguard_client.n * 4 - 2 }}/30 dev eth0
+            ip link set eth0 up
+            ip link add wg0 type wireguard
+            umask 077  # Ubuntu 26.04 confines wg with AppArmor: it may read keys in /etc/wireguard, not /run
+            echo {{ __wireguard_client.key }} > /etc/wireguard/molecule-wg{{ __wireguard_client.n }}.key
+            wg set wg0 private-key /etc/wireguard/molecule-wg{{ __wireguard_client.n }}.key
+            ip address add {{ __wireguard_client.address }}/32 dev wg0
+            ip link set wg0 up
+            ip route add 10.13.13.0/24 dev wg0
+            {% if __wireguard_client.n == 1 %}
+            echo {{ __wireguard_client.psk }} > /etc/wireguard/molecule-wg1.psk
+            ip route add 192.168.250.5/32 dev wg0
+            {% endif %}'
+        executable: /bin/bash
+      changed_when: true
+      loop:
+        - {n: 1, address: 10.13.13.130, key: +DIeUHBs4d5EAed67a5Smh9Vo5Pon+raGT3JkZQH3Fc=,
+           psk: Z3dZQ1JmQ2tjZ0xxV2hTb0FpU1hlZ2tqRkZ2TUVxbUE=}
+        - {n: 2, address: 10.13.13.131, key: EOaySmZ/5dIrVYf5HcjnBemZtNJZ/KlYwWC3mXg76kc=}
+      loop_control:
+        loop_var: __wireguard_client
+        label: molecule-wg{{ __wireguard_client.n }}

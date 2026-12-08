@@ -29,6 +29,19 @@
         fail_msg: "MemoryMax: {{ __container_unit.status.MemoryMax | default('unknown') }}."
         quiet: true
 
+    # The restart backoff every container gets (RestartSteps= needs systemd 254 or newer, which every platform has)
+    - name: Check the restart backoff took effect
+      ansible.builtin.assert:
+        that:
+          - __container_unit.status.RestartUSec == '5s'
+          - __container_unit.status.RestartSteps == '10'
+          - __container_unit.status.RestartMaxDelayUSec == '10min'
+        fail_msg: >-
+          RestartUSec={{ __container_unit.status.RestartUSec | default('unknown') }},
+          RestartSteps={{ __container_unit.status.RestartSteps | default('unknown') }},
+          RestartMaxDelayUSec={{ __container_unit.status.RestartMaxDelayUSec | default('unknown') }}.
+        quiet: true
+
     # Through the published port on 127.0.0.1, from the host mount the container reads through the kept group
     - name: Request the file in the host mount
       ansible.builtin.uri:
@@ -57,6 +70,14 @@
             in __share_dropin_lines
         fail_msg: "Drop-in: {{ __share_dropin_lines }}"
         quiet: true
+
+    # The port published on molecule-addr.service's address, from the same host mount
+    - name: Request the file on the extra address
+      ansible.builtin.uri:
+        url: http://10.77.0.1:8081/hello.txt
+        return_content: true
+      register: __container_hello_vpn
+      failed_when: __container_hello_vpn.content != 'shared'
 
     # The pair from converge.yml: one account, one network, pair-client ordered after pair-web and reaching it by name
     - name: Look up the shared user

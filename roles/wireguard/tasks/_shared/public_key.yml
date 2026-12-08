@@ -1,0 +1,23 @@
+---
+# Sets _wireguard_public_key, from the running interface
+- name: Read the server's public key from the interface
+  ansible.builtin.command:
+    argv: [wg, show, "{{ wireguard_interface }}", public-key]
+  register: __wireguard_public_key
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Assert the interface is up
+  ansible.builtin.assert:
+    that:
+      - __wireguard_public_key.rc == 0
+      - __wireguard_public_key.stdout | trim is match('^[A-Za-z0-9+/]{43}=$')
+    fail_msg: >-
+      {{ wireguard_interface }} is not up: {{ __wireguard_public_key.stderr | default('') }}. See journalctl -u
+      wg-quick@{{ wireguard_interface }}.
+    quiet: true
+
+- name: Remember the server's public key
+  ansible.builtin.set_fact:
+    _wireguard_public_key: "{{ __wireguard_public_key.stdout | trim }}"

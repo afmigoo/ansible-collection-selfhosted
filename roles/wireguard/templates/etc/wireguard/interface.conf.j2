@@ -1,0 +1,20 @@
+# {{ ansible_managed }}
+# wg-quick@{{ wireguard_interface }}.service. The rules go in before the interface gets its peers and address, and out
+# after it's gone; a table already gone (e.g. flushed) doesn't fail the stop. Through a pipe: Ubuntu 26.04's AppArmor
+# profile for wg-quick lets its nft read no files
+[Interface]
+Address = {{ wireguard_address }}
+ListenPort = {{ wireguard_port }}
+PreUp = cat /etc/wireguard/{{ wireguard_interface }}.nft | nft -f -
+PostUp = wg set %i private-key /etc/wireguard/{{ wireguard_interface }}.key
+PostDown = nft delete table inet wireguard_{{ wireguard_interface }} || true
+{% for peer in wireguard_peers %}
+
+[Peer]
+# {{ peer.name }}
+PublicKey = {{ peer.public_key }}
+{% if peer.preshared_key | default('', true) | length > 0 %}
+PresharedKey = {{ peer.preshared_key }}
+{% endif %}
+AllowedIPs = {{ peer.address }}/32
+{% endfor %}

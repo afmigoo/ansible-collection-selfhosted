@@ -1,0 +1,68 @@
+---
+- name: Verify
+  hosts: all
+  gather_facts: false
+  become: true
+  tasks:
+    - name: Check the service is active, the interface up, its peers right and its rules loaded
+      ansible.builtin.import_role:
+        name: afmigoo.selfhosted.wireguard
+        tasks_from: verification
+        vars_from: test-full
+
+    - name: Check the server uses the given key
+      ansible.builtin.assert:
+        that:
+          - _wireguard_public_key == 'fhASJCsRsl6tqs/HAPrrSqSuIUji3GrfubETDuACKEw='
+        fail_msg: "The interface's public key is {{ _wireguard_public_key }}, not the one of wireguard_private_key"
+
+    # Client 1 also needs its preshared key to get through
+    - name: Fetch the allowed port's page through each client's tunnel
+      ansible.builtin.command:
+        argv: [ip, netns, exec, "molecule-wg{{ __wireguard_client }}", python3, -c,
+               "import urllib.request; print(urllib.request.urlopen('http://10.13.13.129:8099/', timeout=5).read().decode())"]
+      register: __wireguard_page
+      changed_when: false
+      until: __wireguard_page.rc == 0
+      retries: 5
+      delay: 2
+      failed_when: __wireguard_page.stdout != 'served on 8099'
+      loop: [1, 2]
+      loop_control:
+        loop_var: __wireguard_client
+
+    # Each server listens on every host address, so only the role's rules keep these out: a port left out of
+    # wireguard_allowed_ports, and the allowed port on the host's other address (the weak host model would answer)
+    - name: Try what peers may not reach
+      ansible.builtin.command:
+        argv: [ip, netns, exec, molecule-wg1, python3, -c,
+               "import urllib.request; urllib.request.urlopen('{{ __wireguard_url }}', timeout=5)"]
+      register: __wireguard_blocked
+      changed_when: false
+      failed_when: __wireguard_blocked.rc == 0
+      loop: [http://10.13.13.129:8098/, http://192.168.250.5:8099/]
+      loop_control:
+        loop_var: __wireguard_url
+
+    # The server forwards nothing between peers, though prepare.yml turned forwarding on
+    - name: Try to reach the other peer
+      ansible.builtin.command:
+        argv: [ip, netns, exec, molecule-wg1, ping, -c, "1", -W, "2", 10.13.13.131]
+      register: __wireguard_peer_ping
+      changed_when: false
+      failed_when: __wireguard_peer_ping.rc == 0
+
+    - name: Read the peers' preshared keys
+      ansible.builtin.command:
+        argv: [wg, show, wgmolecule, preshared-keys]
+      register: __wireguard_psks
+      changed_when: false
+
+    - name: Check client 1 has its preshared key and client 2 none
+      ansible.builtin.assert:
+        that:
+          - ('8sMK+Gt3KyiQQgAZ5TXlNsfEoend8B9CyF5YJqjFESs=' ~ '\t' ~ 'Z3dZQ1JmQ2tjZ0xxV2hTb0FpU1hlZ2tqRkZ2TUVxbUE=')
+            in __wireguard_psks.stdout_lines
+          - ('2Txmlyb98beGdHYIPJ2aOop4wM5W6K3iUHDOvnPC+Ag=' ~ '\t' ~ '(none)') in __wireguard_psks.stdout_lines
+        fail_msg: Preshared keys don't match wireguard_peers.
+        quiet: true

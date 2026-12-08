@@ -1,0 +1,31 @@
+---
+# The server's public key, from the running interface; in check mode it may not be up yet
+- name: Read the server's public key
+  ansible.builtin.include_tasks:
+    file: _shared/public_key.yml
+    apply:
+      tags: [wireguard, wireguard_peers]
+  when: not ansible_check_mode
+
+# Each device keeps its own private key; the role never sees it. The preshared key is shown as a placeholder, so the
+# output holds no secret. Peers reach only the server's address, so that is all they route through the tunnel
+- name: Show each peer's client config
+  ansible.builtin.debug:
+    msg: |-
+      [Interface]
+      PrivateKey = <{{ __wireguard_peer.name }}'s private key>
+      Address = {{ __wireguard_peer.address }}/32
+
+      [Peer]
+      PublicKey = {{ _wireguard_public_key }}
+      {% if __wireguard_peer.preshared_key | default('', true) | length > 0 %}
+      PresharedKey = <{{ __wireguard_peer.name }}'s preshared_key>
+      {% endif %}
+      Endpoint = {{ wireguard_endpoint if wireguard_endpoint | length > 0 else '<this host>' }}:{{ wireguard_port }}
+      AllowedIPs = {{ _wireguard_ip }}/32
+      PersistentKeepalive = 25
+  loop: "{{ wireguard_peers }}"
+  loop_control:
+    loop_var: __wireguard_peer
+    label: "{{ __wireguard_peer.name }}"
+  when: not ansible_check_mode

@@ -1,0 +1,116 @@
+---
+argument_specs:
+  main:
+    short_description: Run a WireGuard VPN on the host whose peers reach only chosen ports of the server's address
+    description:
+      - Brings up the WireGuard interface wireguard_interface on the host with wg-quick (wg-quick@<interface>.service,
+        enabled), listening for peers on UDP wireguard_port on every address. Installs wireguard-tools and nftables and
+        loads the wireguard kernel module.
+      - Peers reach the server's VPN address (wireguard_address, e.g. 10.13.13.1) on wireguard_allowed_ports and
+        nothing else. wg-quick loads the role's nftables table inet wireguard_<interface> before the interface comes
+        up and deletes it once it's down; it drops everything from peers but replies and the allowed ports on the
+        server's address (so not the host's other addresses, 127.0.0.1 included), and forwards nothing to or from
+        the interface. Bind what peers should reach to the server's address, e.g. Caddy with caddy_bind_addresses;
+        such a service retries, with backoff from 5 s to 10 min, until the address is up (e.g. at boot).
+      - Never touches or checks the firewall. An accept in the role's table doesn't override another firewall's drop,
+        so that one must allow wireguard_port over UDP and each allowed port on the interface.
+      - Files in /etc/wireguard, root-only - <interface>.conf, <interface>.key (generated once unless
+        wireguard_private_key is set) and <interface>.nft. A change restarts the interface.
+      - Each peer routes only the server's address through the tunnel. The role prints a client config per peer,
+        with the server's public key, for the device's own private key.
+      - IPv4 only.
+    author: afmigoo
+    options:
+      wireguard_enable:
+        type: bool
+        default: false
+        description: Master gate; the role does nothing unless true.
+      wireguard_interface:
+        type: str
+        default: wg0
+        description:
+          - The WireGuard interface, its unit wg-quick@<interface>.service and its files in /etc/wireguard. A letter,
+            then letters, digits or _, up to 15 characters.
+      wireguard_port:
+        type: int
+        default: 51820
+        description:
+          - UDP port peers connect to, on every host address (kernel WireGuard can't bind one). Open it in the
+            firewall yourself.
+      wireguard_address:
+        type: str
+        default: 10.13.13.1/24
+        description:
+          - The server's IPv4 address in the VPN, with the VPN subnet's prefix (/8 to /30). Peers reach this address
+            only, and their addresses come from the same subnet.
+      wireguard_endpoint:
+        type: str
+        default: ""
+        description: Host name or address peers dial, only for the client configs the role prints; empty shows a placeholder.
+      wireguard_private_key:
+        type: str
+        default: ""
+        no_log: true
+        description:
+          - The server's private key in base64 (from C(wg genkey)), best from a vault.
+          - Empty generates one on the first run, kept in /etc/wireguard/<interface>.key and never replaced while this
+            stays empty; back it up, or the peers need the new public key after a rebuild.
+          - Setting it after a generated key replaces that key (a dated backup stays next to it).
+      wireguard_peers:
+        type: list
+        elements: dict
+        default: []
+        description:
+          - The devices allowed in. Each gets its address as its only AllowedIPs on the server.
+        options:
+          name:
+            type: str
+            required: true
+            description: Name, for the config's comments and the role's output (letters, digits, ., _ and -).
+          public_key:
+            type: str
+            required: true
+            description: The device's public key in base64 (from C(wg pubkey)); its private key never leaves it.
+          address:
+            type: str
+            required: true
+            description: The device's IPv4 address in wireguard_address's subnet, without a prefix, e.g. 10.13.13.2.
+          preshared_key:
+            type: str
+            no_log: true
+            description:
+              - A key shared by the server and this peer only (base64, from C(wg genpsk)), best from a vault; an extra
+                symmetric layer on top of the key exchange. The device needs the same one.
+      wireguard_allowed_ports:
+        type: list
+        elements: dict
+        default: []
+        description:
+          - What peers may reach on the server's address. Empty allows nothing (the tunnel comes up, but every packet
+            from a peer is dropped).
+        options:
+          port:
+            type: int
+            required: true
+            description: Port number.
+          proto:
+            type: str
+            choices: [tcp, udp]
+            default: tcp
+            description: Protocol.
+  verification:
+    short_description: Verify WireGuard
+    description:
+      - Checks that wg-quick@<interface> is active, that the interface is up with a public key, that its peers are
+        exactly wireguard_peers, and that the role's nftables table is loaded.
+    author: afmigoo
+    options:
+      wireguard_interface:
+        type: str
+        default: wg0
+        description: The WireGuard interface.
+      wireguard_peers:
+        type: list
+        elements: dict
+        default: []
+        description: The peers the interface should have; only their public_key is compared.

@@ -1,0 +1,27 @@
+---
+- name: WireGuard VPN
+  when: wireguard_enable | bool
+  block:
+    - name: Preparation
+      ansible.builtin.import_tasks: preparation.yml
+      tags: [wireguard, always]
+
+    - name: Packages
+      ansible.builtin.import_tasks: _main/packages.yml
+      tags: [wireguard, wireguard_packages]
+
+    - name: Kernel module
+      ansible.builtin.import_tasks: _main/kernel.yml
+      tags: [wireguard, wireguard_kernel]
+
+    - name: Config
+      ansible.builtin.import_tasks: _main/config.yml
+      tags: [wireguard, wireguard_config]
+
+    - name: Service
+      ansible.builtin.import_tasks: _main/service.yml
+      tags: [wireguard, wireguard_service]
+
+    - name: Peers' client configs
+      ansible.builtin.import_tasks: _main/peers.yml
+      tags: [wireguard, wireguard_peers]

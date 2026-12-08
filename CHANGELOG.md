@@ -2,6 +2,27 @@
 
 ## Unreleased
 
+- New role `wireguard`: WireGuard on the host with wg-quick (`wg-quick@<wireguard_interface>`, default `wg0`, UDP
+  `wireguard_port` 51820), files root-only in `/etc/wireguard`. Peers (`wireguard_peers`: `name`, `public_key`,
+  `address`, optional `preshared_key`) reach the server's address (`wireguard_address`, default `10.13.13.1/24`) on
+  `wireguard_allowed_ports` (`port`, `proto` tcp or udp; default none) and nothing else: wg-quick loads the role's
+  nftables table `inet wireguard_<interface>`, which drops everything else from peers (the host's other addresses,
+  `127.0.0.1` included) and forwards nothing to or from the interface. Apps stay on `127.0.0.1`; what peers should
+  reach binds the VPN address (e.g. `caddy_bind_addresses`). The role doesn't touch or check
+  the host's firewall: open the UDP port and the allowed ports on the interface yourself. The server key is given or generated once; each run prints the peers' client configs
+  (`AllowedIPs` the server's address only). Playbook `afmigoo.selfhosted.wireguard`, checked by
+  `afmigoo.selfhosted.verify`; Molecule scenarios `wireguard-defaults` and `wireguard-full` test through real tunnels
+  that peers reach the allowed port and nothing else.
+- `container`: every container's unit restarts after it stops or fails to start, without a start limit (only units
+  with a required host mount did before, every 10 s), with exponential backoff from 5 s to 10 min over 10 steps
+  (`RestartSteps=`, systemd 254 or newer); the count resets only on a manual start or restart. So a port published on
+  an address that an interface brings up later, e.g. a VPN's at boot, fails to bind and the container comes up once
+  the address is there; a running container keeps the port when the address goes away and comes back.
+  `container-full` publishes a port on a dummy interface's address.
+- `caddy`: `caddy_bind_addresses` (IPv4, default `[]`: every address), rendered as Caddy's `default_bind`. While one
+  isn't up yet Caddy exits and the service retries. `caddy-full` binds loopback and a dummy address.
+- `caddy`: no longer checks ufw (a host firewalled with nftables or iptables failed or passed it wrongly). Opening
+  Caddy's ports is up to you; the `net.ipv4.ip_unprivileged_port_start` check stays.
 - `container`: `container_resources`, a dict of systemd resource-control directives (e.g. `{MemoryMax: 2G, CPUQuota:
   200%}`) written as `<key>=<value>` lines into the unit's `[Service]` section, before `container_service_extra`. No
   mapping to anything else; see `man systemd.resource-control` for directive names. `container-full` sets
