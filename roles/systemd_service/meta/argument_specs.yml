@@ -62,6 +62,20 @@ argument_specs:
           - Secret environment variables, written to /etc/selfhosted/<name>.env (root, 0600) with no_log and loaded with
             EnvironmentFile=. Values are taken literally.
           - The file is removed when this is empty.
+      systemd_service_slice:
+        type: str
+        default: ""
+        description:
+          - The systemd slice to run the unit in (Slice=), by its name without the prefix and .slice, e.g. C(media)
+            for selfhosted-media.slice from afmigoo.selfhosted.systemd_slice. "" leaves it in system.slice.
+          - The slice's unit file must exist, or the role fails (in check mode it only says so), since systemd would
+            run the unit in an implicit slice without limits. Changing it restarts the service.
+      systemd_service_slice_prefix:
+        type: str
+        default: "{{ systemd_slice_prefix | default('selfhosted-') }}"
+        description:
+          - Put before systemd_service_slice to make the slice's unit; afmigoo.selfhosted.systemd_slice's
+            systemd_slice_prefix if that is set (e.g. in the inventory), else selfhosted-.
   user:
     short_description: Create a systemd service's user
     description:
@@ -88,8 +102,8 @@ argument_specs:
   verification:
     short_description: Verify a systemd service
     description:
-      - Checks that the unit is enabled and active as systemd_service_user, and that its secret env file, if any, is
-        owned by root with mode 0600.
+      - Checks that the unit is enabled and active as systemd_service_user (in systemd_service_slice, if set), and that
+        its secret env file, if any, is owned by root with mode 0600.
     author: afmigoo
     options:
       systemd_service_name:
@@ -100,3 +114,11 @@ argument_specs:
         type: str
         default: selfhosted-{{ systemd_service_name }}
         description: System account the service runs as.
+      systemd_service_slice:
+        type: str
+        default: ""
+        description: The slice the unit should run in, as main takes it; not checked when empty.
+      systemd_service_slice_prefix:
+        type: str
+        default: "{{ systemd_slice_prefix | default('selfhosted-') }}"
+        description: Put before systemd_service_slice to make the slice's unit.

@@ -14,3 +14,5 @@ systemd_service_service:
 # ' " \ ` and $ must reach the service literally
 systemd_service_secret_env:
   DEMO_SECRET: it's molecule "throwaway" \ `x` $HOME %h
+# selfhosted-molecule.slice, which prepare.yml writes; the verification entry point checks the unit runs in it
+systemd_service_slice: molecule
