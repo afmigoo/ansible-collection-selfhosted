@@ -1,0 +1,48 @@
+---
+# The containers run under the service user's systemd, user@<uid>.service, a system unit: Slice= in a root-owned
+# drop-in on it puts the whole user, and so every container of it, in the slice. Slice= belongs in [Service]
+- name: Create the drop-in directory of the user's systemd
+  ansible.builtin.file:
+    path: /etc/systemd/system/user@{{ _container_uid }}.service.d
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  when: _container_slice | length > 0
+
+- name: Put the user's systemd in the slice
+  ansible.builtin.copy:
+    content: |
+      # Managed by Ansible (afmigoo.selfhosted.container): {{ container_user }}'s containers run in this slice
+      [Service]
+      Slice={{ _container_slice }}
+    dest: /etc/systemd/system/user@{{ _container_uid }}.service.d/50-selfhosted-slice.conf
+    owner: root
+    group: root
+    mode: "0644"
+  register: __container_slice_dropin
+  when: _container_slice | length > 0
+
+- name: Take the user's systemd out of its slice
+  ansible.builtin.file:
+    path: /etc/systemd/system/user@{{ _container_uid }}.service.d/50-selfhosted-slice.conf
+    state: absent
+  register: __container_slice_dropin_removed
+  when: _container_slice | length == 0
+
+# A running unit moves to another slice only when it restarts, and with the user's systemd every container of the user
+# restarts. Not a handler: it has to happen before anything else runs as the user
+- name: Restart the user's systemd in its slice
+  ansible.builtin.systemd_service:
+    name: user@{{ _container_uid }}.service
+    state: restarted
+    daemon_reload: true
+  when: __container_slice_dropin is changed or __container_slice_dropin_removed is changed  # noqa: no-handler
+
+- name: Wait for the user's systemd again
+  ansible.builtin.wait_for:
+    path: "{{ _container_runtime_dir }}/bus"
+    timeout: 60
+  when:
+    - __container_slice_dropin is changed or __container_slice_dropin_removed is changed
+    - not ansible_check_mode

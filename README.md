@@ -935,6 +935,7 @@ with its inputs as `vars:` and `apply: tags:` so the app's tags reach it:
     # container_service_extra: []               # raw [Service] lines, after (and overriding) the role's
     # container_network: ""                     # private Quadlet network shared by the user's containers
     # container_network_extra: []               # raw [Network] lines, e.g. [Subnet=10.89.0.0/24]
+    # container_systemd_slice: ""               # e.g. media: the user's systemd in selfhosted-media.slice (below)
     container_restart: "{{ __myapp_config is changed }}"           # restart for the app's own config files
   tags: [myapp]
 ```
@@ -972,6 +973,23 @@ creates `/var/lib/cni` if it's missing: podman 4 otherwise hides all of
 configs, so the containers fail with "network not found". The account's comment is
 taken from its home's name, and a build context is `~/build-<name>` when the
 home isn't named after the container.
+
+`container_systemd_slice` puts the container in a slice from
+`afmigoo.selfhosted.systemd_slice`, by its name without the prefix
+(`container_systemd_slice_prefix`, by default `systemd_slice_prefix`, else
+`selfhosted-`). A rootless container runs under its user's systemd,
+`user@<uid>.service`, which sits in `user.slice`; the role puts that unit
+itself in the slice with a root-owned drop-in,
+`/etc/systemd/system/user@<uid>.service.d/50-selfhosted-slice.conf`
+(`[Service]` `Slice=`). So the slice holds every container of the account:
+calls that share a `container_user` must pass the same slice, and the role
+fails when two calls in one run disagree. Moving a running unit to another
+slice takes a restart, so a changed slice (or `""`, which removes the
+drop-in) restarts the user's systemd, and with it all of the account's
+containers. The role fails while the slice has no unit file, since systemd
+would quietly make up one without limits; run `systemd_slice` first.
+`container_resources` still limits each container on its own, inside the
+slice.
 
 One `include_role` per container, not a loop: the handlers of a looped
 `include_role` see only the last item's variables, so they would restart the
@@ -1067,6 +1085,7 @@ once per unit:
       - Type=notify
       - ExecStart=/usr/bin/myservice --listen 127.0.0.1:9000
     systemd_service_secret_env: {API_TOKEN: "{{ vault_myservice_token }}"}   # /etc/selfhosted/myservice.env, 0600
+    # systemd_service_slice: media                      # run in selfhosted-media.slice (see Systemd slices)
     # systemd_service_state: absent                     # stop, disable, remove the unit and env file
   tags: [myservice]
 ```
@@ -1077,6 +1096,10 @@ overrides the role's default. systemd reads the env file as root before it
 drops to `User=`, so the service user can't read it. A changed unit or env
 file restarts the service. `absent` keeps the user and its home, since other
 units may share them (they must then also share `systemd_service_home`).
+`systemd_service_slice` writes `Slice=<prefix><name>.slice` into `[Service]`,
+the prefix from `systemd_service_slice_prefix` (by default
+`systemd_slice_prefix`, else `selfhosted-`); the role fails while that slice
+has no unit file (see Systemd slices).
 
 ## Development
 

@@ -180,6 +180,24 @@ argument_specs:
         type: bool
         default: false
         description: Restart the service even if nothing of this role changed; callers set it when their own config files changed.
+      container_systemd_slice:
+        type: str
+        default: ""
+        description:
+          - The systemd slice to run the container in, by its name without the prefix and .slice, e.g. C(media) for
+            selfhosted-media.slice from afmigoo.selfhosted.systemd_slice. "" leaves it in user.slice.
+          - The slice holds the service user's whole systemd (user@<uid>.service), through a root-owned drop-in,
+            /etc/systemd/system/user@<uid>.service.d/50-selfhosted-slice.conf, so every container of the user runs in
+            it. Calls that share a container_user must pass the same value; the role fails when two calls in one run
+            disagree. A change restarts the user's systemd, and with it every container of the user.
+          - The slice's unit file must exist, or the role fails (in check mode it only says so), since systemd would
+            run the user's systemd in an implicit slice without limits.
+      container_systemd_slice_prefix:
+        type: str
+        default: "{{ systemd_slice_prefix | default('selfhosted-') }}"
+        description:
+          - Put before container_systemd_slice to make the slice's unit; afmigoo.selfhosted.systemd_slice's
+            systemd_slice_prefix if that is set (e.g. in the inventory), else selfhosted-.
       container_subid_start:
         type: int
         default: 100000
@@ -232,8 +250,9 @@ argument_specs:
   verification:
     short_description: Verify a container
     description:
-      - Checks that the container's user service is active and its container is running, and that the system units
-        that provide its host mounts have loaded its drop-in.
+      - Checks that the container's user service is active and its container is running, that the user's systemd runs
+        in container_systemd_slice (if set), and that the system units that provide its host mounts have loaded its
+        drop-in.
     author: afmigoo
     options:
       container_name:
@@ -251,3 +270,11 @@ argument_specs:
         description:
           - The container's host mounts, as main takes them; checks that the unit of each (see main) has loaded the
             container's drop-in.
+      container_systemd_slice:
+        type: str
+        default: ""
+        description: The slice the user's systemd should run in, as main takes it; not checked when empty.
+      container_systemd_slice_prefix:
+        type: str
+        default: "{{ systemd_slice_prefix | default('selfhosted-') }}"
+        description: Put before container_systemd_slice to make the slice's unit.

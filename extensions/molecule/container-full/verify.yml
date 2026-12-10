@@ -29,6 +29,39 @@
         fail_msg: "MemoryMax: {{ __container_unit.status.MemoryMax | default('unknown') }}."
         quiet: true
 
+    # container_systemd_slice (test-full.yml) put the user's systemd in selfhosted-molecule.slice (prepare.yml), which
+    # the verification above read back from user@<uid>.service; the container's process must be in its cgroup
+    - name: Read the slice
+      ansible.builtin.systemd_service:
+        name: selfhosted-molecule.slice
+      register: __container_slice
+
+    - name: Read the container's main process id
+      become: true
+      become_user: selfhosted-busybox-web
+      environment:
+        XDG_RUNTIME_DIR: /run/user/{{ ansible_facts.getent_passwd['selfhosted-busybox-web'][1] }}
+      ansible.builtin.command: podman container inspect --format {{ '{{' }}.State.Pid{{ '}}' }} busybox-web
+      register: __container_pid
+      changed_when: false
+      check_mode: false
+
+    - name: Read the process's cgroup
+      ansible.builtin.slurp:
+        src: /proc/{{ __container_pid.stdout | trim }}/cgroup
+      register: __container_cgroup
+
+    - name: Check the container runs in the slice
+      vars:
+        __container_cgroup_path: "{{ (__container_cgroup.content | b64decode).splitlines() | first }}"
+      ansible.builtin.assert:
+        that:
+          - >-
+            __container_cgroup_path.startswith('0::' ~ __container_slice.status.ControlGroup ~ '/user@'
+            ~ ansible_facts.getent_passwd['selfhosted-busybox-web'][1] ~ '.service/')
+        fail_msg: "cgroup {{ __container_cgroup_path }}, slice {{ __container_slice.status.ControlGroup | default('') }}."
+        quiet: true
+
     # The restart backoff every container gets (RestartSteps= needs systemd 254 or newer, which every platform has)
     - name: Check the restart backoff took effect
       ansible.builtin.assert:

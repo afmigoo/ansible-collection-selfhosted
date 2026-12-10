@@ -31,6 +31,25 @@
           failed_when: false
           check_mode: false
 
+    # container_systemd_slice's drop-in on the user's systemd, as systemd loaded it
+    - name: Read the user's systemd
+      ansible.builtin.systemd_service:
+        name: user@{{ ansible_facts.getent_passwd[container_user][1] }}.service
+      register: __container_user_manager
+      when: container_systemd_slice | length > 0
+
+    - name: Assert the user's systemd runs in the slice
+      ansible.builtin.assert:
+        that:
+          - __container_user_manager.status.Slice | default('') == __container_slice_unit
+        fail_msg: >-
+          user@{{ ansible_facts.getent_passwd[container_user][1] }}.service ({{ container_user }}) runs in
+          '{{ __container_user_manager.status.Slice | default('') }}', not {{ __container_slice_unit }}. Run the role again.
+        quiet: true
+      vars:
+        __container_slice_unit: "{{ container_systemd_slice_prefix ~ container_systemd_slice ~ '.slice' }}"
+      when: container_systemd_slice | length > 0
+
     - name: Assert the service is active and its container running
       ansible.builtin.assert:
         that:

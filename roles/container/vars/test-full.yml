@@ -31,3 +31,5 @@ container_extra:
 # verify.yml reads this back with systemctl --user show -p MemoryMax
 container_resources:
   MemoryMax: 2G
+# selfhosted-molecule.slice, which prepare.yml writes; verify.yml finds the container's process in it
+container_systemd_slice: molecule

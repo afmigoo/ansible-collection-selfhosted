@@ -15,6 +15,14 @@
   systemd loaded the files and compares running slices' cgroup files with the limits systemd reports. Playbook
   `afmigoo.selfhosted.systemd_slice`, checked by `afmigoo.selfhosted.verify`; Molecule scenarios
   `systemd_slice-defaults`, `systemd_slice-full` and `playbook-systemd_slice`.
+- `container`: `container_systemd_slice`, a `systemd_slice` slice by its name without the prefix
+  (`container_systemd_slice_prefix`, by default `systemd_slice_prefix`, else `selfhosted-`). A root-owned drop-in
+  `/etc/systemd/system/user@<uid>.service.d/50-selfhosted-slice.conf` puts the service user's whole systemd in the
+  slice, so every container of the account runs in it; calls that share a user and disagree in one run fail, and a
+  change restarts the user's systemd with all its containers. The role fails while the slice has no unit file.
+  `container-full` runs its containers in a slice and checks the container's process is in its cgroup.
+- `systemd_service`: `systemd_service_slice` (and `systemd_service_slice_prefix`), `Slice=` in the unit, with the same
+  check. `systemd_service-full` runs its unit in a slice.
 
 ## 0.3.0
 

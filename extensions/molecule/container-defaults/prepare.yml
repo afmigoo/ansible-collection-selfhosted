@@ -46,6 +46,18 @@
         dest: /etc/systemd/system/molecule-share.service
         mode: "0644"
 
+    # Stands in for a slice from afmigoo.selfhosted.systemd_slice, for container-full's container_systemd_slice
+    - name: Write a slice unit
+      ansible.builtin.copy:
+        content: |
+          [Unit]
+          Description=Molecule stand-in for a systemd_slice slice
+
+          [Slice]
+          MemoryMax=1G
+        dest: /etc/systemd/system/selfhosted-molecule.slice
+        mode: "0644"
+
     # Stands in for a VPN interface (e.g. wg-quick@wg0.service): a dummy interface with 10.77.0.1, an extra address
     # container-full publishes a port on
     - name: Write a unit that brings up an address
