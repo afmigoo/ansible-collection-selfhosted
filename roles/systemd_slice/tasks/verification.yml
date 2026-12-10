@@ -23,7 +23,8 @@
           {{ __systemd_slice_result.__systemd_slice_slice.unit }} is {{ __systemd_slice_result.status.LoadState }} with
           unit '{{ __systemd_slice_result.status.FragmentPath | default('') }}' and drop-ins
           '{{ __systemd_slice_result.status.DropInPaths | default('') }}', but it should
-          {{ '' if __systemd_slice_present else 'not ' }}have {{ __systemd_slice_result.__systemd_slice_slice.path }}. Run the role again, or systemctl daemon-reload.
+          {{ '' if __systemd_slice_present else 'not ' }}have {{ __systemd_slice_path }}. Run the role again, or systemctl
+          daemon-reload.
         quiet: true
       vars:
         __systemd_slice_present: "{{ __systemd_slice_result.__systemd_slice_slice.state == 'present' }}"

@@ -77,5 +77,5 @@
     __systemd_slice_vendor: >-
       {% set vendor = [] %}{% for result in __systemd_slice_fragments.results %}{% set fragment =
       result.status.FragmentPath | default('') %}{% if result.__systemd_slice_slice.unit == 'system.slice' or (fragment
-      and fragment is not match('^/etc/systemd/system/[^/]+$')) %}{% set _ = vendor.append(
-      result.__systemd_slice_slice.unit) %}{% endif %}{% endfor %}{{ vendor }}
+      and fragment is not match('^/etc/systemd/system/[^/]+$')) %}{% set _ =
+      vendor.append(result.__systemd_slice_slice.unit) %}{% endif %}{% endfor %}{{ vendor }}
