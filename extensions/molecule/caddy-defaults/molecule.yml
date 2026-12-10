@@ -1,9 +1,9 @@
 ---
 # The caddy role with only what it needs (roles/caddy/vars/test.yml): the pulled image and one site with a certificate
 # from Caddy's internal CA, in front of a busybox httpd. prepare.yml installs podman, lowers
-# net.ipv4.ip_unprivileged_port_start to 80 (the role checks it but never sets it), runs that backend and starts
-# molecule-addr.service, a dummy interface with an address caddy-full binds. check runs converge in check mode on the
-# fresh hosts first.
+# net.ipv4.ip_unprivileged_port_start to 80 (the role checks it but never sets it), runs that backend, starts
+# molecule-addr.service, a dummy interface with an address caddy-full binds, and writes a slice unit for caddy-full.
+# check runs converge in check mode on the fresh hosts first.
 provisioner:
   name: ansible
 scenario:

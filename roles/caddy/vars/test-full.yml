@@ -46,3 +46,5 @@ caddy_sites:
             events 3
           }
         }
+# selfhosted-molecule.slice, which prepare.yml writes; the verification entry point checks the container runs in it
+caddy_systemd_slice: molecule

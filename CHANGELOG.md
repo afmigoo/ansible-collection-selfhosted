@@ -23,6 +23,11 @@
   `container-full` runs its containers in a slice and checks the container's process is in its cgroup.
 - `systemd_service`: `systemd_service_slice` (and `systemd_service_slice_prefix`), `Slice=` in the unit, with the same
   check. `systemd_service-full` runs its unit in a slice.
+- `caddy`, `dufs`, `minecraft`, `immich`: `caddy_systemd_slice`, `dufs_systemd_slice`, `minecraft_systemd_slice` and
+  `immich_systemd_slice` (one for all four Immich containers, which share an account), passed through to
+  `container_systemd_slice` and checked by their `verification` entry points. Their `-full` scenarios run in a slice.
+  `wireguard` gets none: WireGuard runs in the kernel, and `wg-quick@` is a oneshot that leaves no process in its
+  cgroup, so a slice would limit nothing.
 
 ## 0.3.0
 

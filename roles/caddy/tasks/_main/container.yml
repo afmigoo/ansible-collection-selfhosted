@@ -19,6 +19,7 @@
       - "{{ _caddy_home }}/config:/config"
     container_secret_env: "{{ caddy_secret_env }}"
     container_resources: "{{ caddy_resources }}"
+    container_systemd_slice: "{{ caddy_systemd_slice }}"
     container_extra:
       - Network=host
     # config.yml built the image already, so the container role finds it unchanged

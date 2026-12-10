@@ -1,7 +1,7 @@
 ---
 # The dufs role with only what it needs (roles/dufs/vars/test.yml): one read-only account on one host mount.
-# prepare.yml installs podman and mounts a tmpfs with a file in it, which dufs-full also serves. check runs converge in
-# check mode on the fresh hosts first.
+# prepare.yml installs podman, mounts a tmpfs with a file in it, which dufs-full also serves, and writes a slice unit
+# for dufs-full. check runs converge in check mode on the fresh hosts first.
 provisioner:
   name: ansible
 scenario:

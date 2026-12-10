@@ -47,3 +47,7 @@ dufs_allow_symlink: false
 dufs_hidden: []
 # dufs' access log format; null keeps dufs' default, "" turns the log off
 dufs_log_format: null
+
+# The systemd slice to run the container in, by its name without the prefix (e.g. media for selfhosted-media.slice from
+# afmigoo.selfhosted.systemd_slice), passed through to container_systemd_slice; "" for none
+dufs_systemd_slice: ""

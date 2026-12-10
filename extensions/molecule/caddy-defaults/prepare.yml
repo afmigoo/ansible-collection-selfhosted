@@ -62,3 +62,19 @@
         state: started
         enabled: true
         daemon_reload: true
+
+    # Stands in for a slice from afmigoo.selfhosted.systemd_slice, for caddy-full's caddy_systemd_slice
+    - name: Write a slice unit
+      ansible.builtin.copy:
+        content: |
+          [Unit]
+          Description=Molecule stand-in for a systemd_slice slice
+
+          [Slice]
+          CPUWeight=50
+        dest: /etc/systemd/system/selfhosted-molecule.slice
+        mode: "0644"
+
+    - name: Load it
+      ansible.builtin.systemd_service:
+        daemon_reload: true

@@ -143,6 +143,13 @@ argument_specs:
         type: bool
         default: false
         description: Follow symlinks that point outside dufs_serve_path.
+      dufs_systemd_slice:
+        type: str
+        default: ""
+        description:
+          - The systemd slice to run the container in, by its name without the prefix and .slice (e.g. C(web) for
+            selfhosted-web.slice from afmigoo.selfhosted.systemd_slice), passed through to container_systemd_slice.
+            The slice's unit file must exist.
       dufs_hidden:
         type: list
         elements: str
@@ -176,3 +183,7 @@ argument_specs:
         type: int
         default: 8080
         description: Host port to check.
+      dufs_systemd_slice:
+        type: str
+        default: ""
+        description: The slice the container should run in, as main takes it; not checked when empty.

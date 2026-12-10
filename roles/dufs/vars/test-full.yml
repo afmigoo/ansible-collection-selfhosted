@@ -36,3 +36,5 @@ dufs_allow_archive: true
 dufs_allow_symlink: true
 dufs_hidden: [.cache, "*.tmp"]
 dufs_log_format: ""
+# selfhosted-molecule.slice, which prepare.yml writes; the verification entry point checks the container runs in it
+dufs_systemd_slice: molecule

@@ -16,6 +16,7 @@
     container_volumes:
       - "{{ _dufs_home }}/config:/config:ro"
     container_host_mounts: "{{ dufs_host_mounts }}"
+    container_systemd_slice: "{{ dufs_systemd_slice }}"
     container_extra:
       - Exec=--config /config/config.yaml
     container_restart: "{{ __dufs_config_file is changed }}"

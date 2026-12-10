@@ -89,6 +89,13 @@ argument_specs:
         type: dict
         default: {}
         description: Systemd resource-control directives for the container's unit, passed through to container_resources.
+      minecraft_systemd_slice:
+        type: str
+        default: ""
+        description:
+          - The systemd slice to run the container in, by its name without the prefix and .slice (e.g. C(web) for
+            selfhosted-web.slice from afmigoo.selfhosted.systemd_slice), passed through to container_systemd_slice.
+            The slice's unit file must exist.
   verification:
     short_description: Verify the Minecraft server
     description:
@@ -116,3 +123,7 @@ argument_specs:
         type: int
         default: 600
         description: Seconds to wait for the server to listen; its first start downloads and patches the server.
+      minecraft_systemd_slice:
+        type: str
+        default: ""
+        description: The slice the container should run in, as main takes it; not checked when empty.

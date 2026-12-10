@@ -8,6 +8,7 @@
   vars:
     container_name: "{{ immich_name }}-{{ __immich_container }}"
     container_user: "{{ immich_user }}"
+    container_systemd_slice: "{{ immich_systemd_slice }}"
   loop: "{{ ['postgres', 'redis'] + (['ml'] if immich_ml_enable | bool else []) + ['server'] }}"
   loop_control:
     loop_var: __immich_container

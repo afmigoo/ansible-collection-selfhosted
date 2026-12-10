@@ -115,6 +115,7 @@ Install podman with `afmigoo.provision`, then run the server:
     minecraft_enable_rcon: true
     minecraft_rcon_password: "{{ vault_minecraft_rcon_password }}"
     minecraft_resources: {MemoryMax: 4G}   # passed through to the container's container_resources
+    # minecraft_systemd_slice: games        # run in selfhosted-games.slice (see Systemd slices)
   roles:
     - role: afmigoo.provision.podman
     - role: afmigoo.selfhosted.minecraft
@@ -282,6 +283,7 @@ directories (Ubuntu 26.04), the role allows `/srv/s3/*` in
     # dufs_allow_search: false              # default; walks the whole tree per search
     # dufs_allow_archive: false             # default; zip downloads read every file
     # dufs_hidden: [".cache", "*.tmp"]      # names left out of listings
+    # dufs_systemd_slice: media             # run in selfhosted-media.slice (see Systemd slices)
   roles:
     - role: afmigoo.selfhosted.s3_mount
     - role: afmigoo.selfhosted.dufs
@@ -439,6 +441,7 @@ unaffected.
     # immich_user_groups: [selfhosted-s3]   # existing host groups selfhosted-immich also joins
     # immich_server_env: {TZ: Europe/Berlin}   # also immich_ml_env, immich_postgres_env, immich_redis_env
     # immich_server_resources: {MemoryMax: 2G}   # also immich_ml_resources, immich_db_resources, immich_redis_resources
+    # immich_systemd_slice: media           # all four containers in selfhosted-media.slice (see Systemd slices)
   roles:
     - role: afmigoo.selfhosted.immich
 ```
@@ -492,6 +495,8 @@ leaves it, and the private network has only IPv4 anyway.
 Postgres container) and `immich_redis_resources` each pass systemd
 resource-control directives through to that container's `container_resources`,
 e.g. `{MemoryMax: 2G}`.
+`immich_systemd_slice` puts all four in one slice (`container_systemd_slice`):
+they share `selfhosted-immich`, and a slice holds the account's whole systemd.
 
 `immich_external_libraries` mounts host directories read-only into the server,
 each `{host, path}` with `path` outside `/data`, `/config` and `/usr/src`
@@ -585,6 +590,7 @@ very first run.
     #   CLOUDFLARE_API_TOKEN: "{{ vault_cloudflare_token }}"
     # caddy_modules: [github.com/caddyserver/replace-response]  # built in with xcaddy
     # caddy_resources: {MemoryMax: 1G}      # passed through to the container's container_resources
+    # caddy_systemd_slice: web              # run in selfhosted-web.slice (see Systemd slices)
   roles:
     - role: afmigoo.selfhosted.caddy
 ```

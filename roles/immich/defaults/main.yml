@@ -82,6 +82,11 @@ immich_ml_resources: {}
 immich_db_resources: {}
 immich_redis_resources: {}
 
+# The systemd slice to run the containers in, by its name without the prefix (e.g. media for selfhosted-media.slice from
+# afmigoo.selfhosted.systemd_slice), passed through to container_systemd_slice. One for all four: they share an
+# account, and the slice holds the account's whole systemd. "" for none
+immich_systemd_slice: ""
+
 # Immich's system config, deep-merged (combine recursive; lists are replaced) over the role's defaults below and
 # rendered to the file IMMICH_CONFIG_FILE points at. That makes the settings read-only in the web UI. Keys as in
 # Immich's config file docs, e.g. {newVersionCheck: {enabled: false}, ffmpeg: {transcode: all}}
