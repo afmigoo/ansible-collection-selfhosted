@@ -1,0 +1,13 @@
+---
+# Systemd slices with resource limits, for the app roles' <app>_systemd_slice (and container_systemd_slice or
+# systemd_service_slice) to put their units in. Set systemd_slice_slices (and systemd_slice_prefix, if you change it)
+# in the inventory, and run this before the app playbooks:
+# ansible-playbook afmigoo.selfhosted.systemd_slice
+- name: Systemd slices
+  hosts: "{{ selfhosted_hosts | default('all') }}"
+  gather_facts: false
+  become: true
+  vars:
+    systemd_slice_enable: true
+  roles:
+    - role: afmigoo.selfhosted.systemd_slice

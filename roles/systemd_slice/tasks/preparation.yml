@@ -1,0 +1,81 @@
+---
+- name: Check systemd_slice_prefix
+  ansible.builtin.assert:
+    that:
+      - systemd_slice_prefix is string
+      - systemd_slice_prefix is match('^([a-z0-9_]+-)*$')
+    fail_msg: >-
+      systemd_slice_prefix must be '' or lowercase letters, digits and _ ending in a single dash (e.g. selfhosted-).
+      Got '{{ systemd_slice_prefix }}'.
+    quiet: true
+
+- name: Fill in the slices' defaults
+  ansible.builtin.import_tasks: _shared/slices.yml
+
+# systemd derives a slice's parent from the dashes in its name, so a name may not start or end with one or hold two in
+# a row. Each line ends up in the unit file, so none may span lines
+- name: Check the slices
+  ansible.builtin.assert:
+    that:
+      - (__systemd_slice_slice.name is defined) != __systemd_slice_slice.dropin
+      - __systemd_slice_slice.name | default('x') is match('^[a-z0-9_]+(-[a-z0-9_]+)*$')
+      - __systemd_slice_slice.unit is match('^[a-z0-9_]+(-[a-z0-9_]+)*[.]slice$')
+      - __systemd_slice_slice.unit | length <= 255
+      - __systemd_slice_slice.state in ['present', 'absent']
+      - __systemd_slice_slice.resources is mapping
+      - __systemd_slice_slice.resources.keys() | reject('match', '^[A-Z][A-Za-z0-9]*$') | list | length == 0
+      - >-
+        __systemd_slice_slice.resources.values() | reject('string') | reject('number') | reject('boolean') | list
+        | length == 0
+      - __systemd_slice_slice.resources.values() | map('string') | select('search', '\n') | list | length == 0
+      - __systemd_slice_slice.extra is sequence and __systemd_slice_slice.extra is not string
+      - __systemd_slice_slice.extra | map('string') | select('search', '\n') | list | length == 0
+    fail_msg: >-
+      Slice '{{ __systemd_slice_slice.name | default(__systemd_slice_slice.unit | default('')) }}': give either name
+      (lowercase letters, digits and _, with single dashes between them, without .slice: the role puts
+      systemd_slice_prefix before it and .slice after it) or unit (a slice systemd already has, e.g. user.slice), and
+      state present or absent. resources must be a dict of directive names (e.g. MemoryMax) to strings, numbers or
+      booleans, extra a list of lines; neither may hold a newline.
+    quiet: true
+  loop: "{{ _systemd_slice_slices }}"
+  loop_control:
+    loop_var: __systemd_slice_slice
+    label: "{{ __systemd_slice_slice.unit }}"
+
+- name: Check the slice names are unique
+  ansible.builtin.assert:
+    that:
+      - _systemd_slice_slices | map(attribute='unit') | unique | length == _systemd_slice_slices | length
+    fail_msg: "Two systemd_slice_slices entries make the same unit: {{ _systemd_slice_slices | map(attribute='unit') | list }}"
+    quiet: true
+
+# The slices whose units or drop-ins this run changes, for the handler that applies their limits
+- name: Start with no changed slices
+  ansible.builtin.set_fact:
+    _systemd_slice_changed: []
+
+# Read-only, so it also runs in check mode. A unit file of the role's own would hide a slice's vendor unit (and
+# system.slice is built into systemd, without one)
+- name: Look for vendor units of the named slices
+  ansible.builtin.systemd_service:
+    name: "{{ __systemd_slice_slice.unit }}"
+  register: __systemd_slice_fragments
+  loop: "{{ _systemd_slice_slices | rejectattr('dropin') | selectattr('state', '==', 'present') }}"
+  loop_control:
+    loop_var: __systemd_slice_slice
+    label: "{{ __systemd_slice_slice.unit }}"
+
+- name: Check the named slices have no vendor unit
+  ansible.builtin.assert:
+    that:
+      - __systemd_slice_vendor | length == 0
+    fail_msg: >-
+      {{ __systemd_slice_vendor | join(', ') }} already exist in systemd. Give them as unit (e.g. unit: user.slice)
+      instead of name, so the role writes a drop-in rather than a unit file that hides systemd's.
+    quiet: true
+  vars:
+    __systemd_slice_vendor: >-
+      {% set vendor = [] %}{% for result in __systemd_slice_fragments.results %}{% set fragment =
+      result.status.FragmentPath | default('') %}{% if result.__systemd_slice_slice.unit == 'system.slice' or (fragment
+      and fragment is not match('^/etc/systemd/system/[^/]+$')) %}{% set _ = vendor.append(
+      result.__systemd_slice_slice.unit) %}{% endif %}{% endfor %}{{ vendor }}

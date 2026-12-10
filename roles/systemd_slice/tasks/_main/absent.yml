@@ -1,0 +1,85 @@
+---
+# Only the role's own drop-in; the slice itself stays, and so may other drop-ins
+- name: Remove the drop-ins from the slices systemd already has
+  ansible.builtin.file:
+    path: "{{ __systemd_slice_slice.path }}"
+    state: absent
+  loop: "{{ _systemd_slice_slices | selectattr('state', '==', 'absent') | selectattr('dropin') }}"
+  loop_control:
+    loop_var: __systemd_slice_slice
+    label: "{{ __systemd_slice_slice.unit }}"
+  register: __systemd_slice_dropins
+  notify:
+    - Reload systemd for the slices
+    - Apply the limits to the running slices
+
+# Their limits go back to the defaults
+- name: Remember the slices whose limits changed
+  ansible.builtin.set_fact:
+    _systemd_slice_changed: >-
+      {{ _systemd_slice_changed + __systemd_slice_dropins.results | select('changed')
+         | map(attribute='__systemd_slice_slice.unit') | list }}
+
+# Read-only, so it also runs in check mode
+- name: Look for the units of the removed slices
+  ansible.builtin.stat:
+    path: "{{ __systemd_slice_slice.path }}"
+  loop: "{{ _systemd_slice_slices | selectattr('state', '==', 'absent') | rejectattr('dropin') }}"
+  loop_control:
+    loop_var: __systemd_slice_slice
+    label: "{{ __systemd_slice_slice.unit }}"
+  register: __systemd_slice_absent
+
+# systemd runs a unit whose Slice= names a slice without a unit file in an implicit slice without limits, so a slice
+# goes only once nothing is in it: neither a running unit (a child cgroup with processes) nor a unit file or drop-in
+# under /etc/systemd/system that names it, such as afmigoo.selfhosted.container's on a user manager. Prints one line per
+# unit found
+- name: Look for units still in the removed slices
+  ansible.builtin.shell:
+    cmd: |
+      set -euo pipefail
+      unit={{ __systemd_slice_file.__systemd_slice_slice.unit | quote }}
+      cgroup=/sys/fs/cgroup$(systemctl show -p ControlGroup --value "$unit")
+      if [ "$cgroup" != /sys/fs/cgroup ] && [ -d "$cgroup" ]; then
+        for child in "$cgroup"/*/; do
+          if [ -n "$(find "$child" -name cgroup.procs -exec cat {} +)" ]; then echo "running: $(basename "$child")"; fi
+        done
+      fi
+      grep -rlxF "Slice=$unit" /etc/systemd/system | sed 's/^/configured: /' || true
+    executable: /bin/bash
+  register: __systemd_slice_members
+  changed_when: false
+  check_mode: false
+  loop: "{{ __systemd_slice_absent.results | selectattr('stat.exists') }}"
+  loop_control:
+    loop_var: __systemd_slice_file
+    label: "{{ __systemd_slice_file.__systemd_slice_slice.unit }}"
+
+- name: Check the removed slices are empty
+  ansible.builtin.assert:
+    that:
+      - __systemd_slice_members.results | selectattr('stdout') | list | length == 0
+    fail_msg: >-
+      {% for result in __systemd_slice_members.results | selectattr('stdout') %}{{
+      result.__systemd_slice_file.__systemd_slice_slice.unit }} still holds {{ result.stdout_lines | join(', ') }}. {%
+      endfor %}Move those units to another slice (or none) first, then remove the slice.
+    quiet: true
+
+- name: Stop the removed slices
+  ansible.builtin.systemd_service:
+    name: "{{ __systemd_slice_file.__systemd_slice_slice.unit }}"
+    state: stopped
+  loop: "{{ __systemd_slice_absent.results | selectattr('stat.exists') }}"
+  loop_control:
+    loop_var: __systemd_slice_file
+    label: "{{ __systemd_slice_file.__systemd_slice_slice.unit }}"
+
+- name: Remove the units of the removed slices
+  ansible.builtin.file:
+    path: "{{ __systemd_slice_file.__systemd_slice_slice.path }}"
+    state: absent
+  loop: "{{ __systemd_slice_absent.results | selectattr('stat.exists') }}"
+  loop_control:
+    loop_var: __systemd_slice_file
+    label: "{{ __systemd_slice_file.__systemd_slice_slice.unit }}"
+  notify: Reload systemd for the slices

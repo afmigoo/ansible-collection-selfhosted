@@ -1,0 +1,89 @@
+---
+argument_specs:
+  main:
+    short_description: Systemd slices with resource limits
+    description:
+      - Writes a systemd slice unit, /etc/systemd/system/<prefix><name>.slice, for each entry of systemd_slice_slices
+        that gives a name, and a drop-in, /etc/systemd/system/<unit>.d/50-selfhosted-resources.conf, for each that
+        gives the unit of a slice systemd already has (system.slice, user.slice, machine.slice, or the selfhosted.slice
+        that systemd makes up above selfhosted-<name>.slice). Each holds the entry's resource-control directives.
+      - Units go in a slice with afmigoo.selfhosted.container's container_systemd_slice or systemd_service's
+        systemd_service_slice, which take a name without the prefix.
+      - Reloads systemd once for the whole list, and applies changed limits to slices that are already running
+        without restarting anything in them.
+      - state absent removes a name's unit, and fails while a unit still runs in the slice or a unit file or drop-in
+        under /etc/systemd/system names it; for a unit it removes only the role's drop-in.
+    author: afmigoo
+    options:
+      systemd_slice_enable:
+        type: bool
+        default: false
+        description: Master gate; the role does nothing unless true.
+      systemd_slice_prefix:
+        type: str
+        default: selfhosted-
+        description:
+          - Put before every name to make its unit, <prefix><name>.slice; '' or lowercase letters, digits and _ ending
+            in a dash.
+          - A dash in a unit name makes it a child slice, so with the default every slice of the role's own is a child
+            of selfhosted.slice, a sibling of system.slice and user.slice; give that one limits as unit
+            C(selfhosted.slice).
+          - afmigoo.selfhosted.container's container_systemd_slice_prefix and systemd_service's
+            systemd_service_slice_prefix default to this variable, so set it in the inventory when you change it.
+      systemd_slice_slices:
+        type: list
+        elements: dict
+        default: []
+        description: The slices, one unit file or drop-in each. Give each entry either name or unit.
+        options:
+          name:
+            type: str
+            description:
+              - A slice of the role's own, unit <prefix><name>.slice. Lowercase letters, digits and _, with single dashes
+                between them, without the .slice suffix.
+              - A dash makes it a child of the slice named by what comes before it (media-photos is a child of media),
+                systemd's slice hierarchy; a child counts towards its parent's limits as well as its own.
+              - A name whose unit systemd already has (e.g. with prefix '' the name user) fails; give it as unit.
+          unit:
+            type: str
+            description:
+              - The unit of a slice systemd already has or makes up itself, e.g. C(system.slice), C(user.slice),
+                C(machine.slice) or C(selfhosted.slice). The role writes a drop-in and never touches the unit itself.
+          resources:
+            type: dict
+            default: {}
+            description:
+              - "Systemd resource-control directives for [Slice] (e.g. C({MemoryMax: 6G, CPUQuota: 400%, IOWeight: 50})),
+                each written as \"<key>=<value>\" exactly as given (booleans as yes and no); see man
+                systemd.resource-control for the directive names."
+          extra:
+            type: list
+            elements: str
+            default: []
+            description: Raw lines for [Slice], after resources (e.g. a directive that is given more than once).
+          state:
+            type: str
+            default: present
+            choices: [present, absent]
+            description:
+              - absent stops and removes a name's unit, and fails while a unit still runs in the slice or a unit file
+                or drop-in under /etc/systemd/system names it (systemd would run those in an implicit slice without
+                limits); for a unit it removes only the role's drop-in.
+  verification:
+    short_description: Verify the systemd slices
+    description:
+      - Checks that systemd has loaded the unit file or drop-in of every present entry and of no absent one.
+      - For running slices, checks that the cgroup files the kernel enforces (memory.min, memory.low, memory.high,
+        memory.max, memory.swap.max, pids.max, cpu.weight) match the limits systemd reports, for the directives
+        among MemoryMin, MemoryLow, MemoryHigh, MemoryMax, MemorySwapMax, TasksMax and CPUWeight an entry sets.
+    author: afmigoo
+    options:
+      systemd_slice_prefix:
+        type: str
+        default: selfhosted-
+        description: Put before every name to make its unit.
+      systemd_slice_slices:
+        type: list
+        elements: dict
+        default: []
+        description: The slices to check, as main takes them.

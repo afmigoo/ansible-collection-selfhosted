@@ -1,0 +1,19 @@
+---
+# The systemd_slice role with every option (roles/systemd_slice/vars/test-full.yml): its own prefix, a slice and its
+# child, drop-ins on system.slice (running, so the limits are applied to its cgroup and read back from there) and on
+# the parent systemd makes up for the role's slices, and absent entries. Like systemd_slice-defaults it needs nothing on
+# the host, so there is no prepare.yml. check runs converge in check mode on the fresh hosts first.
+provisioner:
+  name: ansible
+scenario:
+  test_sequence:
+    - dependency
+    - destroy
+    - syntax
+    - create
+    - prepare
+    - check
+    - converge
+    - idempotence
+    - verify
+    - destroy

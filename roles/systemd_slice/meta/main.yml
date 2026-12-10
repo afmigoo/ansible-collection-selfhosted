@@ -1,0 +1,15 @@
+---
+galaxy_info:
+  author: afmigoo
+  description: Systemd slice units with resource limits, for host services and containers to run in
+  license: MIT
+  min_ansible_version: "2.17"
+  platforms:
+    - name: Debian
+      versions:
+        - trixie
+    - name: Ubuntu
+      versions:
+        - noble
+        - resolute
+dependencies: []

@@ -1,11 +1,18 @@
 ---
-# Runs the verification entry point of every app role whose master gate is enabled,
+# Runs the verification entry point of every role whose master gate is enabled (systemd_slice and s3_mount too),
 # e.g. ansible-playbook afmigoo.selfhosted.verify -e minecraft_enable=true
 - name: Verify self-hosted services
   hosts: "{{ selfhosted_hosts | default('all') }}"
   gather_facts: false
   become: true
   tasks:
+    - name: Verify systemd_slice
+      ansible.builtin.include_role:
+        name: afmigoo.selfhosted.systemd_slice
+        tasks_from: verification
+      when: systemd_slice_enable | default(false) | bool
+      tags: [verify]
+
     - name: Verify minecraft
       ansible.builtin.include_role:
         name: afmigoo.selfhosted.minecraft

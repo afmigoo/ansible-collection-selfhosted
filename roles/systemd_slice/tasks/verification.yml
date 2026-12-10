@@ -1,0 +1,85 @@
+---
+- name: Probe the slices
+  tags: [systemd_slice, systemd_slice_verify]
+  block:
+    - name: Fill in the slices' defaults
+      ansible.builtin.import_tasks: _shared/slices.yml
+
+    - name: Read the slices as systemd loaded them
+      ansible.builtin.systemd_service:
+        name: "{{ __systemd_slice_slice.unit }}"
+      register: __systemd_slice_status
+      loop: "{{ _systemd_slice_slices }}"
+      loop_control:
+        loop_var: __systemd_slice_slice
+        label: "{{ __systemd_slice_slice.unit }}"
+
+    # A present slice's unit file is its fragment, its drop-in among its drop-ins; an absent one's is neither
+    - name: Assert systemd has loaded the present slices' files and none of the removed ones'
+      ansible.builtin.assert:
+        that:
+          - (__systemd_slice_loaded and __systemd_slice_result.status.LoadState == 'loaded') == __systemd_slice_present
+        fail_msg: >-
+          {{ __systemd_slice_result.__systemd_slice_slice.unit }} is {{ __systemd_slice_result.status.LoadState }} with
+          unit '{{ __systemd_slice_result.status.FragmentPath | default('') }}' and drop-ins
+          '{{ __systemd_slice_result.status.DropInPaths | default('') }}', but it should
+          {{ '' if __systemd_slice_present else 'not ' }}have {{ __systemd_slice_result.__systemd_slice_slice.path }}. Run the role again, or systemctl daemon-reload.
+        quiet: true
+      vars:
+        __systemd_slice_present: "{{ __systemd_slice_result.__systemd_slice_slice.state == 'present' }}"
+        __systemd_slice_path: "{{ __systemd_slice_result.__systemd_slice_slice.path }}"
+        __systemd_slice_loaded: >-
+          {{ __systemd_slice_path in (__systemd_slice_result.status.DropInPaths | default('')).split()
+             if __systemd_slice_result.__systemd_slice_slice.dropin
+             else __systemd_slice_result.status.FragmentPath | default('') == __systemd_slice_path }}
+      loop: "{{ __systemd_slice_status.results }}"
+      loop_control:
+        loop_var: __systemd_slice_result
+        label: "{{ __systemd_slice_result.__systemd_slice_slice.unit }}"
+
+    # The cgroup files are what the kernel enforces, and systemd writes them only when it realizes a slice (main applies
+    # changed limits to running ones). Only running slices have a cgroup, and only the limits in
+    # _systemd_slice_cgroup_files can be compared this way
+    - name: Read the running slices' cgroup files
+      ansible.builtin.command:
+        argv: "{{ ['cat'] + __systemd_slice_keys | map('extract', _systemd_slice_cgroup_files) | list }}"
+        chdir: /sys/fs/cgroup{{ __systemd_slice_result.status.ControlGroup }}
+      vars:
+        __systemd_slice_keys: >-
+          {{ __systemd_slice_result.__systemd_slice_slice.resources.keys() | select('in', _systemd_slice_cgroup_files)
+             | sort }}
+      register: __systemd_slice_cgroups
+      changed_when: false
+      failed_when: false
+      check_mode: false
+      loop: >-
+        {{ __systemd_slice_status.results | selectattr('__systemd_slice_slice.state', '==', 'present')
+           | selectattr('status.ActiveState', '==', 'active') | selectattr('status.ControlGroup', 'defined')
+           | selectattr('status.ControlGroup') }}
+      loop_control:
+        loop_var: __systemd_slice_result
+        label: "{{ __systemd_slice_result.__systemd_slice_slice.unit }}"
+
+    # Compared with the properties systemd reports: infinity is max, and memory is rounded down to whole pages
+    - name: Assert the running slices' cgroups enforce the limits systemd reports
+      ansible.builtin.assert:
+        that:
+          - __systemd_slice_cgroup.rc == 0
+          - __systemd_slice_mismatch | length == 0
+        fail_msg: >-
+          {{ __systemd_slice_cgroup.__systemd_slice_result.__systemd_slice_slice.unit }}:
+          {{ __systemd_slice_cgroup.stderr if __systemd_slice_cgroup.rc != 0 else __systemd_slice_mismatch | join('; ') }}
+        quiet: true
+      vars:
+        __systemd_slice_status_of: "{{ __systemd_slice_cgroup.__systemd_slice_result.status }}"
+        __systemd_slice_mismatch: >-
+          {% set bad = [] %}{% for key, actual in __systemd_slice_cgroup.__systemd_slice_result.__systemd_slice_slice
+          .resources.keys() | select('in', _systemd_slice_cgroup_files) | sort | zip(__systemd_slice_cgroup.stdout_lines)
+          %}{% set wanted = __systemd_slice_status_of[key] %}{% if not (actual == wanted or (actual == 'max' and wanted
+          == 'infinity') or (wanted is match('^[0-9]+$') and actual is match('^[0-9]+$') and actual | int == (wanted | int
+          // 4096) * 4096)) %}{% set _ = bad.append(_systemd_slice_cgroup_files[key] ~ ' is ' ~ actual ~ ' but systemd has '
+          ~ key ~ '=' ~ wanted) %}{% endif %}{% endfor %}{{ bad }}
+      loop: "{{ __systemd_slice_cgroups.results }}"
+      loop_control:
+        loop_var: __systemd_slice_cgroup
+        label: "{{ __systemd_slice_cgroup.__systemd_slice_result.__systemd_slice_slice.unit }}"

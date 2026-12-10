@@ -1,5 +1,21 @@
 # Changelog
 
+## Unreleased
+
+- New role `systemd_slice`: systemd slices with resource limits, from `systemd_slice_slices`. An entry with `name`
+  gets a unit file `/etc/systemd/system/<systemd_slice_prefix><name>.slice` (prefix `selfhosted-` by default, so every
+  slice of the role's own is a child of `selfhosted.slice`; a dash in the name makes a child slice); an entry with
+  `unit` (`system.slice`, `user.slice`, `selfhosted.slice`, ...) gets a drop-in
+  `/etc/systemd/system/<unit>.d/50-selfhosted-resources.conf`, and the slice's own unit stays untouched. `resources`
+  are raw resource-control directives (`{MemoryMax: 6G, CPUWeight: 400}`), as in `container_resources`, `extra` raw
+  `[Slice]` lines. One daemon-reload for the whole list; since that doesn't rewrite a running slice's cgroup files,
+  the role then starts a throwaway unit in each running slice whose limits changed, so they take effect without
+  restarting anything. `state: absent` removes a `name`'s unit and fails while a unit still runs in the slice or a
+  unit file or drop-in names it; for a `unit` it removes only the drop-in. The `verification` entry point checks
+  systemd loaded the files and compares running slices' cgroup files with the limits systemd reports. Playbook
+  `afmigoo.selfhosted.systemd_slice`, checked by `afmigoo.selfhosted.verify`; Molecule scenarios
+  `systemd_slice-defaults`, `systemd_slice-full` and `playbook-systemd_slice`.
+
 ## 0.3.0
 
 - New role `wireguard`: WireGuard on the host with wg-quick (`wg-quick@<wireguard_interface>`, default `wg0`, UDP

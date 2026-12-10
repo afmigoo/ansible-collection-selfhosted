@@ -1,0 +1,21 @@
+---
+# main flushes them at its end, so roles later in the play find the slices loaded. Handlers run in this order
+- name: Reload systemd for the slices
+  ansible.builtin.systemd_service:
+    daemon_reload: true
+
+# daemon-reload alone updates the limits systemd reports for a running slice, but not its cgroup files, which the
+# kernel enforces (seen on systemd 257); starting a unit in the slice makes systemd write them, also back to the
+# defaults for a limit that was removed. Slices that aren't running get theirs when they start. Check mode skips it
+- name: Apply the limits to the running slices
+  ansible.builtin.shell:
+    cmd: |
+      set -eu
+      for unit in {{ _systemd_slice_changed | map('quote') | join(' ') }}; do
+        if [ "$(systemctl show -p ActiveState --value "$unit")" = active ]; then
+          systemd-run --slice="$unit" --wait --quiet --collect /bin/true
+        fi
+      done
+    executable: /bin/bash
+  changed_when: true
+  when: _systemd_slice_changed | length > 0

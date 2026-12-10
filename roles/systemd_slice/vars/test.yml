@@ -1,0 +1,7 @@
+---
+# Vars of the systemd_slice-defaults Molecule scenario (vars_from: test); the role itself never loads them
+systemd_slice_enable: true
+systemd_slice_slices:
+  - name: molecule
+    resources:
+      MemoryMax: 512M
