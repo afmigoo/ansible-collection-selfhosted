@@ -1180,9 +1180,9 @@ on all of them at once, and destroys them. The `caddy`, `s3_mount`, `systemd_ser
 Keep the tests small. `prepare.yml` only provides what the role needs on a fresh host (podman, the Garage S3
 server for `s3_mount`, a tmpfs with a file for `dufs`, a backend, the lowered `net.ipv4.ip_unprivileged_port_start` and a dummy interface's address for `caddy`, the same
 address for `container`, `wireguard-tools`, HTTP servers on every address and WireGuard clients in network namespaces
-for `wireguard`). A
-`-full` scenario's `prepare.yml` imports its `<role>-defaults` scenario's and adds what only `-full` needs, such
-as the slice unit that stands in for one from `systemd_slice`. `verify.yml` is a read-only smoke test from the
+for `wireguard`). When a
+`-full` scenario needs more on the host, its own `prepare.yml` imports its `<role>-defaults` scenario's (if there is
+one) and adds it, such as the slice unit that stands in for one from `systemd_slice`. `verify.yml` is a read-only smoke test from the
 outside: the role's `verification` entry point (unit active, container running, bucket mounted, port open), plus
 an HTTP request or a file the role writes where that's quick. It never restarts, reconfigures or re-runs the role.
 Whether systemd did its job (a unit runs in its slice, a limit reached the cgroup) is checked only there, against the

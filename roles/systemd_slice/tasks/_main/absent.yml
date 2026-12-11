@@ -55,7 +55,8 @@
     loop_var: __systemd_slice_file
     label: "{{ __systemd_slice_file.__systemd_slice_slice.unit }}"
 
-# Slices this run removes as well don't count. The find results are in the same order as the slices
+# Slices this run removes and checks as well don't count; one without a unit file isn't checked, so it does. The find
+# results are in the same order as the slices
 - name: Check the removed slices are empty
   ansible.builtin.assert:
     that:
@@ -67,7 +68,7 @@
   vars:
     __systemd_slice_unit: "{{ __systemd_slice_read.__systemd_slice_file.__systemd_slice_slice.unit }}"
     __systemd_slice_removed: >-
-      {{ _systemd_slice_slices | selectattr('state', '==', 'absent') | rejectattr('dropin') | map(attribute='unit')
+      {{ __systemd_slice_absent.results | selectattr('stat.exists') | map(attribute='__systemd_slice_slice.unit')
          | list }}
     __systemd_slice_child_files: >-
       {{ __systemd_slice_children.results[__systemd_slice_index].files | map(attribute='path') | map('basename')
