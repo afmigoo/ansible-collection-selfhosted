@@ -10,19 +10,3 @@
     append: true
   register: __container_groups
   when: _container_host_groups | length > 0
-
-# The user's systemd keeps the groups it started with, and the container inherits them from it. Not a handler:
-# it has to happen before anything else runs as the user
-- name: Restart the user's systemd to pick up the new groups
-  ansible.builtin.systemd_service:
-    name: user@{{ _container_uid }}.service
-    state: restarted
-  when: __container_groups is changed  # noqa: no-handler
-
-- name: Wait for the user's systemd again
-  ansible.builtin.wait_for:
-    path: "{{ _container_runtime_dir }}/bus"
-    timeout: 60
-  when:
-    - __container_groups is changed
-    - not ansible_check_mode

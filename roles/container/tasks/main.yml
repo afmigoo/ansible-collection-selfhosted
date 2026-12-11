@@ -26,6 +26,10 @@
           ansible.builtin.import_tasks: _main/host_mounts.yml
           tags: [container, container_host_mounts]
 
+        - name: Restart the user's systemd for its groups and slice
+          ansible.builtin.import_tasks: _main/user_manager.yml
+          tags: [container, container_slice, container_host_mounts]
+
         - name: Image
           ansible.builtin.import_tasks: _main/image.yml
           tags: [container, container_image]

@@ -816,11 +816,13 @@ clear of the host's LAN.
       # Slices systemd already has get a drop-in (unit: the full unit name)
       - unit: system.slice                  # sshd, journald, s3_mount and the other host services
         resources: {CPUWeight: 400, MemoryLow: 512M}
+      - unit: user.slice                    # logins, and rootless containers without a slice
+        resources: {MemoryHigh: 2G, MemoryMax: 3G}
       - unit: selfhosted.slice              # the parent of every selfhosted-<name>.slice below
-        resources: {MemoryHigh: 10G, MemoryMax: 12G}
+        resources: {MemoryHigh: 10G, MemoryMax: 12G, TasksMax: 4096}
       # Slices of the role's own get a unit file, selfhosted-<name>.slice
       - name: media                         # selfhosted-media.slice
-        resources: {MemoryMax: 6G, IOWeight: 50}
+        resources: {MemoryMax: 6G, IOWeight: 50}   # IOWeight only with an IO scheduler that honours it (BFQ)
         # extra: []                         # raw [Slice] lines, after resources
       - name: media-photos                  # selfhosted-media-photos.slice, a child of media
         resources: {MemoryMax: 4G}
@@ -881,7 +883,25 @@ is why the profile has no `CPUQuota=`. cgroup v2 caps a child's effective
 `MemoryLow=` (and `MemoryMin=`) at its parent's, so protection given to
 `selfhosted-media.slice` counts only once `selfhosted.slice` has at least as
 much. Rootless containers outside a slice of their own run in `user.slice`,
-so limits there cover them and logins together.
+so limits there cover them and logins together; `user.slice` above caps
+both at 3 GiB.
+
+A user's systemd that moves out of `user-<uid>.slice` also leaves that
+slice's limits behind: systemd's `TasksMax=33%` of the kernel's task limit
+for each user (`user-.slice.d/10-defaults.conf`) and any cap on
+`user.slice`. Containers in a slice of the role's own are limited only by
+that slice and its parents, so give `selfhosted.slice` a `TasksMax=` (the
+profile's 4096) besides its memory caps, against a fork bomb in one
+container taking the host's task limit.
+
+IO limits (`IOWeight=`, `IOReadBandwidthMax=`, ...) work only on
+system-level slices and units, such as the slices here and
+`systemd_service` units: a user's systemd gets only the pids, memory and
+cpu controllers delegated, so IO directives in `container_resources` or an
+app role's `<app>_resources` do nothing for a rootless container. On a
+slice they cover everything in it, containers included, and only with an IO
+scheduler that honours them (`IOWeight=` needs BFQ; the default for most
+disks, none or mq-deadline, ignores weights).
 
 A container joins a slice with `container_systemd_slice` (an app role's
 `<app>_systemd_slice`) and a host service with `systemd_service_slice`, each
@@ -999,11 +1019,19 @@ itself in the slice with a root-owned drop-in,
 `/etc/systemd/system/user@<uid>.service.d/50-selfhosted-slice.conf`
 (`[Service]` `Slice=`). So the slice holds every container of the account:
 calls that share a `container_user` must pass the same slice, and the role
-fails when two calls in one run disagree. Moving a running unit to another
-slice takes a restart, so a changed slice (or `""`, which removes the
-drop-in) restarts the user's systemd, and with it all of the account's
-containers. The role fails while the slice has no unit file, since systemd
-would quietly make up one without limits; run `systemd_slice` first.
+fails when two calls in one run disagree. It can only check that within one
+run: a later run (another playbook, say) that passes another slice for the
+same account moves it there, with a warning that names the container whose
+run wrote the drop-in before (its comment says so). Moving a running unit to
+another slice takes a restart, so when the user's systemd doesn't run where
+it should (in the slice, or in `user-<uid>.slice` for `""`, which removes the
+drop-in) the role restarts it, and with it all of the account's containers;
+a run interrupted before that restart catches up on the next run. A change
+of the account's groups (`container_host_mounts`' `group`) in the same call
+shares that one restart. The role fails while the slice has no unit file,
+since systemd would quietly make up one without limits; run `systemd_slice`
+first. Out of `user-<uid>.slice`, the account loses systemd's per-user
+`TasksMax=33%` and any limits on `user.slice` (see Systemd slices).
 `container_resources` still limits each container on its own, inside the
 slice.
 

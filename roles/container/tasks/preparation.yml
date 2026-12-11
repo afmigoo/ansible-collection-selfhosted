@@ -41,7 +41,8 @@
     _container_image: "{{ container_image if container_image | length > 0 else 'localhost/' ~ container_name ~ ':latest' }}"
 
 # The slice applies to the user's whole systemd, so every call for one user in a run must ask for the same one;
-# _container_user_slices remembers each user's from the calls before
+# _container_user_slices remembers each user's from the calls before, and the first call's container, which the
+# drop-in names. Only within one run: a later run that asks for another slice moves the user (with a warning)
 - name: Set the slice for this container's user
   ansible.builtin.set_fact:
     _container_slice: >-
@@ -51,16 +52,22 @@
 - name: Check the user's other containers asked for the same slice
   ansible.builtin.assert:
     that:
-      - (_container_user_slices | default({})).get(container_user, _container_slice) == _container_slice
+      - __container_earlier.slice == _container_slice
     fail_msg: >-
-      {{ container_name }} asks for slice '{{ _container_slice }}', but another container of {{ container_user }} asked
-      for '{{ (_container_user_slices | default({})).get(container_user, '') }}' in this run. The slice holds the
+      {{ container_name }} asks for slice '{{ _container_slice }}', but {{ __container_earlier.container }}, another
+      container of {{ container_user }}, asked for '{{ __container_earlier.slice }}' in this run. The slice holds the
       user's whole systemd, so every container of the user must pass the same container_systemd_slice.
     quiet: true
+  vars:
+    __container_earlier: >-
+      {{ (_container_user_slices | default({})).get(container_user,
+         {'slice': _container_slice, 'container': container_name}) }}
 
 - name: Remember the user's slice
   ansible.builtin.set_fact:
-    _container_user_slices: "{{ _container_user_slices | default({}) | combine({container_user: _container_slice}) }}"
+    _container_user_slices: >-
+      {{ _container_user_slices | default({}) | combine({container_user: (_container_user_slices | default({})).get(
+         container_user, {'slice': _container_slice, 'container': container_name})}) }}
 
 # systemd runs a unit whose slice has no unit file in an implicit slice without limits, so the slice must exist
 # (afmigoo.selfhosted.systemd_slice writes it). Read-only, so it also runs in check mode

@@ -1,6 +1,30 @@
 ---
 # The containers run under the service user's systemd, user@<uid>.service, a system unit: Slice= in a root-owned
-# drop-in on it puts the whole user, and so every container of it, in the slice. Slice= belongs in [Service]
+# drop-in on it puts the whole user, and so every container of it, in the slice. Slice= belongs in [Service].
+# Read-only, so it also runs in check mode
+- name: Read the user's slice drop-in
+  ansible.builtin.command: cat /etc/systemd/system/user@{{ _container_uid }}.service.d/50-selfhosted-slice.conf
+  register: __container_slice_dropin_old
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+# Another run (another playbook, say) put the user in another slice; the user moves now, with all its containers
+- name: Warn when the user moves to another slice
+  ansible.builtin.debug:
+    msg: >-
+      Warning: {{ container_user }}'s systemd is in {{ __container_old_slice }}, set by
+      {{ __container_slice_dropin_old.stdout | regex_findall('written for ([^:\s]+)') | first
+      | default('another container') }}; {{ container_name }} moves it, and every container of the user, to
+      {{ _container_slice if _container_slice | length > 0 else 'user.slice' }}. Containers of one user must pass the
+      same container_systemd_slice, in every playbook.
+  vars:
+    __container_old_slice: >-
+      {{ __container_slice_dropin_old.stdout | regex_findall('(?m)^Slice=(\S+)') | first | default('') }}
+  when:
+    - __container_slice_dropin_old.rc == 0
+    - __container_old_slice != _container_slice
+
 - name: Create the drop-in directory of the user's systemd
   ansible.builtin.file:
     path: /etc/systemd/system/user@{{ _container_uid }}.service.d
@@ -10,10 +34,12 @@
     mode: "0755"
   when: _container_slice | length > 0
 
+# Named after the run's first container of the user, so the other calls in the run leave it as it is
 - name: Put the user's systemd in the slice
   ansible.builtin.copy:
     content: |
-      # Managed by Ansible (afmigoo.selfhosted.container): {{ container_user }}'s containers run in this slice
+      # Managed by Ansible (afmigoo.selfhosted.container), written for {{ _container_user_slices[container_user].container }}:
+      # every container of {{ container_user }} runs in this slice
       [Service]
       Slice={{ _container_slice }}
     dest: /etc/systemd/system/user@{{ _container_uid }}.service.d/50-selfhosted-slice.conf
@@ -30,19 +56,20 @@
   register: __container_slice_dropin_removed
   when: _container_slice | length == 0
 
-# A running unit moves to another slice only when it restarts, and with the user's systemd every container of the user
-# restarts. Not a handler: it has to happen before anything else runs as the user
-- name: Restart the user's systemd in its slice
+# Where the user's systemd runs now, from its cgroup (/<slices>/user@<uid>.service), not from the drop-in: a run that
+# stopped between writing the drop-in and restarting still moves it on the next run. Without a drop-in it belongs in
+# user-<uid>.slice
+- name: Read where the user's systemd runs
   ansible.builtin.systemd_service:
     name: user@{{ _container_uid }}.service
-    state: restarted
-    daemon_reload: true
-  when: __container_slice_dropin is changed or __container_slice_dropin_removed is changed  # noqa: no-handler
+  register: __container_user_manager
 
-- name: Wait for the user's systemd again
-  ansible.builtin.wait_for:
-    path: "{{ _container_runtime_dir }}/bus"
-    timeout: 60
-  when:
-    - __container_slice_dropin is changed or __container_slice_dropin_removed is changed
-    - not ansible_check_mode
+- name: Remember whether the user's systemd has to move
+  vars:
+    __container_cgroup: "{{ (__container_user_manager.status.ControlGroup | default('')).split('/') }}"
+  ansible.builtin.set_fact:
+    _container_slice_moves: >-
+      {{ __container_cgroup | length > 2 and __container_cgroup[-2]
+         != (_container_slice if _container_slice | length > 0 else 'user-' ~ _container_uid ~ '.slice') }}
+    _container_slice_reload: >-
+      {{ __container_slice_dropin is changed or __container_slice_dropin_removed is changed }}
