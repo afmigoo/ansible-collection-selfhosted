@@ -10,15 +10,15 @@ container a Quadlet unit in that user's systemd.
 
 | Role | What it does |
 |------|--------------|
-| `afmigoo.selfhosted.container` | Library role for the app roles: one container per call; several calls may share one account (`container_home`), a private Quadlet network and unit ordering. Creates the service account `container_user` (default `selfhosted-<name>`, home `container_home`, default `container_base_dir/<name>`, default base dir `/var/lib/selfhosted`) with a subuid/subgid range and lingering, pulls or builds the image as that user, writes the Quadlet unit and starts it |
-| `afmigoo.selfhosted.systemd_service` | Library role for services that run on the host: one systemd system unit per call, under its own system account (default `selfhosted-<name>`), from the caller's raw `[Unit]` and `[Service]` lines, with secrets in a root-only EnvironmentFile; `state: absent` removes it |
-| `afmigoo.selfhosted.systemd_slice` | Systemd slices with resource limits: a unit file `selfhosted-<name>.slice` per slice of its own (children of `selfhosted.slice`), a drop-in for slices systemd already has (`system.slice`, `user.slice`, `selfhosted.slice`); changed limits reach running slices without a restart. Containers and host services join one with `container_systemd_slice`, `systemd_service_slice`, `s3_mount_systemd_slice` or an app role's `<app>_systemd_slice` |
-| `afmigoo.selfhosted.s3_mount` | Mounts S3 buckets (any S3-compatible backend, e.g. Cloudflare R2) on the host at `/srv/s3/<name>` with the distro's rclone and a full VFS cache, one systemd unit per bucket via `systemd_service`, for containers to use through `container_host_mounts` |
-| `afmigoo.selfhosted.dufs` | dufs file server (web UI and WebDAV) on `127.0.0.1:8080` for a reverse proxy, run with `container`; one root per instance, such as an `s3_mount` bucket, accounts with SHA-512 crypt password hashes in a 0600 config file, upload on, delete, search and zip off by default |
-| `afmigoo.selfhosted.immich` | Immich photo server: server, machine learning, Postgres and Valkey as four containers of one account on a private network, server on `127.0.0.1:2283` for a reverse proxy; media in `/srv/<name>`, any folder movable elsewhere; system config rendered from variables |
-| `afmigoo.selfhosted.caddy` | Caddy as the host's only reverse proxy and TLS terminator (automatic HTTPS), rootless on the host network via `container`: HTTP on 80, HTTPS on `caddy_https_port`, one site per `caddy_sites` entry proxying to 127.0.0.1; checks, never sets, the unprivileged port sysctl |
-| `afmigoo.selfhosted.wireguard` | WireGuard VPN on the host (`wg-quick@wg0`, UDP 51820): its peers reach only the listed ports of the server's VPN address, where Caddy (or another service) binds, enforced by the role's own nftables table; the server key is generated or given, and the role prints each peer's client config |
-| `afmigoo.selfhosted.minecraft` | Paper or Fabric Minecraft server. Builds its image on the host (mcrcon from source, Eclipse Temurin 25 JRE; the Paper jar or the Fabric installer checked against its sha256), downloads Fabric mods, manages `eula.txt` and chosen `server.properties` keys, runs it with `container` |
+| [`afmigoo.selfhosted.container`](#container-for-app-roles) | Library role for the app roles: one rootless podman container as a Quadlet unit under its own service account |
+| [`afmigoo.selfhosted.systemd_service`](#systemd-service-for-host-services) | Library role for host services: one systemd system unit under its own system account |
+| [`afmigoo.selfhosted.systemd_slice`](#systemd-slices) | Systemd slices with resource limits, for containers and host services to run in |
+| [`afmigoo.selfhosted.s3_mount`](#s3-mounts) | S3 buckets mounted on the host with rclone, for containers to use |
+| [`afmigoo.selfhosted.dufs`](#dufs) | dufs file server (web UI and WebDAV) |
+| [`afmigoo.selfhosted.immich`](#immich) | Immich photo server |
+| [`afmigoo.selfhosted.caddy`](#caddy) | Caddy reverse proxy with automatic HTTPS |
+| [`afmigoo.selfhosted.wireguard`](#wireguard) | WireGuard VPN that lets its peers reach chosen ports on the server |
+| [`afmigoo.selfhosted.minecraft`](#minecraft) | Paper or Fabric Minecraft server |
 
 Every role is opt-in: it does nothing unless `<role>_enable: true`. Options are
 documented in each role's `meta/argument_specs.yml` (`ansible-doc -t role
@@ -985,8 +985,10 @@ with its inputs as `vars:` and `apply: tags:` so the app's tags reach it:
 ```
 
 The service account is `container_user` (default `selfhosted-<name>`), home
-`container_base_dir/<name>` (default `/var/lib/selfhosted/<name>`); the
-container and unit keep the plain `container_name`. If that account already
+`container_base_dir/<name>` (default `/var/lib/selfhosted/<name>`), with a
+subuid/subgid range and lingering; the role pulls or builds the image as that
+user, writes the Quadlet unit and starts it. The container and unit keep the
+plain `container_name`. If that account already
 exists with a different home (e.g. a package's own `myapp` user), the role
 fails instead of touching it — pick another `container_user` or
 `container_name`. The unit lands in
