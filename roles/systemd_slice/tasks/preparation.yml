@@ -12,9 +12,9 @@
 - name: Fill in the slices' defaults
   ansible.builtin.import_tasks: _shared/slices.yml
 
-# systemd derives a slice's parent from the dashes in its name, so a name may not start or end with one or hold two in
-# a row. Each line ends up in the unit file, so none may span lines, neither with a newline nor with a trailing
-# backslash, which systemd reads as a line continuation
+# The types come from meta/argument_specs.yml. systemd derives a slice's parent from the dashes in its name, so a name
+# may not start or end with one or hold two in a row. Each line ends up in the unit file, so none may span lines,
+# neither with a newline nor with a trailing backslash, which systemd reads as a line continuation
 - name: Check the slices
   ansible.builtin.assert:
     that:
@@ -22,21 +22,14 @@
       - __systemd_slice_slice.name | default('x') is match('^[a-z0-9_]+(-[a-z0-9_]+)*$')
       - __systemd_slice_slice.unit is match('^[a-z0-9_]+(-[a-z0-9_]+)*[.]slice$')
       - __systemd_slice_slice.unit | length <= 255
-      - __systemd_slice_slice.state in ['present', 'absent']
-      - __systemd_slice_slice.resources is mapping
-      - __systemd_slice_slice.resources.keys() | reject('match', '^[A-Z][A-Za-z0-9]*$') | list | length == 0
       - >-
-        __systemd_slice_slice.resources.values() | reject('string') | reject('number') | reject('boolean') | list
-        | length == 0
-      - __systemd_slice_slice.resources.values() | map('string') | select('search', '\n|\\\\\s*$') | list | length == 0
-      - __systemd_slice_slice.extra is sequence and __systemd_slice_slice.extra is not string
-      - __systemd_slice_slice.extra | map('string') | select('search', '\n|\\\\\s*$') | list | length == 0
+        (__systemd_slice_slice.resources.values() | list + __systemd_slice_slice.extra) | map('string')
+        | select('search', '\n|\\\\\s*$') | list | length == 0
     fail_msg: >-
       Slice '{{ __systemd_slice_slice.name | default(__systemd_slice_slice.unit | default('')) }}': give either name
       (lowercase letters, digits and _, with single dashes between them, without .slice: the role puts
-      systemd_slice_prefix before it and .slice after it) or unit (a slice systemd already has, e.g. user.slice), and
-      state present or absent. resources must be a dict of directive names (e.g. MemoryMax) to strings, numbers or
-      booleans, extra a list of lines; neither may hold a newline or end in a backslash.
+      systemd_slice_prefix before it and .slice after it) or unit (a slice systemd already has, e.g. user.slice). No
+      resources value or extra line may hold a newline or end in a backslash.
     quiet: true
   loop: "{{ _systemd_slice_slices }}"
   loop_control:
@@ -100,24 +93,12 @@
       instead of name, so the role writes a drop-in rather than a unit file that hides systemd's.
     quiet: true
   vars:
+    # Built into systemd, or loaded from a file other than the role's own path (the paths of named slices are
+    # /etc/systemd/system/<unit>, so a fragment at one of them is the slice's own)
     __systemd_slice_vendor: >-
-      {% set vendor = [] %}{% for result in __systemd_slice_fragments.results %}{% set fragment =
-      result.status.FragmentPath | default('') %}{% if result.__systemd_slice_slice.unit in _systemd_slice_builtin or
-      (fragment and fragment != result.__systemd_slice_slice.path) %}{% set _ =
-      vendor.append(result.__systemd_slice_slice.unit) %}{% endif %}{% endfor %}{{ vendor }}
-
-# A child slice (<name>-<child>) of a slice this run removes would go on in an implicit parent without limits
-- name: Check no slice this run keeps is a child of one it removes
-  ansible.builtin.assert:
-    that:
-      - __systemd_slice_orphans | length == 0
-    fail_msg: >-
-      {{ __systemd_slice_orphans | join(', ') }} would lose their parent slice: remove them too (state absent), or keep
-      the parent.
-    quiet: true
-  vars:
-    __systemd_slice_orphans: >-
-      {% set orphans = [] %}{% for parent in _systemd_slice_slices | selectattr('state', '==', 'absent')
-      | rejectattr('dropin') %}{% for child in _systemd_slice_slices | selectattr('state', '==', 'present') %}{% if
-      child.unit.startswith(parent.unit[:-6] ~ '-') %}{% set _ = orphans.append(child.unit) %}{% endif %}{% endfor %}{%
-      endfor %}{{ orphans | unique }}
+      {{ (__systemd_slice_fragments.results | selectattr('__systemd_slice_slice.unit', 'in', _systemd_slice_builtin)
+         | list
+         + __systemd_slice_fragments.results | selectattr('status.FragmentPath', 'defined')
+         | rejectattr('status.FragmentPath', 'in', [''] + _systemd_slice_slices | map(attribute='path') | list)
+         | list)
+         | map(attribute='__systemd_slice_slice.unit') | unique | list }}

@@ -935,10 +935,9 @@ anything would end up in an implicit slice without limits: a unit systemd
 has loaded in it (`SliceOf=`: one that runs there or has `Slice=<unit>`,
 child slices included), or the unit file of a child slice
 (`/etc/systemd/system/<name>-*.slice`), unless the same run removes that
-child too. It also fails while an entry the run keeps is a child of one it
-removes. A unit file that sets `Slice=<unit>` but isn't loaded (disabled,
-never started) isn't seen. Move those units to another slice (or none)
-first.
+child too. A unit file that sets `Slice=<unit>` but isn't loaded
+(disabled, never started) isn't seen, nor is a child slice the same run
+adds. Move those units to another slice (or none) first.
 For a `unit` it removes only the role's drop-in, and the slice's limits go
 back to systemd's defaults.
 
