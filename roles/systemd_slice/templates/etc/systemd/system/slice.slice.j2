@@ -1,5 +1,6 @@
 #jinja2: lstrip_blocks: True
 # {{ ansible_managed }}
+{{ _systemd_slice_marker }}
 {% if not __systemd_slice_slice.dropin %}
 [Unit]
 Description=Slice {{ __systemd_slice_slice.name }} (afmigoo.selfhosted)

@@ -43,7 +43,8 @@ argument_specs:
                 between them, without the .slice suffix.
               - A dash makes it a child of the slice named by what comes before it (media-photos is a child of media),
                 systemd's slice hierarchy; a child counts towards its parent's limits as well as its own.
-              - A name whose unit systemd already has (e.g. with prefix '' the name user) fails; give it as unit.
+              - A name whose unit systemd already has (e.g. with prefix '' the name user, or the built-in init.slice and
+                system.slice) fails; give it as unit.
           unit:
             type: str
             description:
@@ -66,16 +67,20 @@ argument_specs:
             default: present
             choices: [present, absent]
             description:
-              - absent stops and removes a name's unit, and fails while a unit still runs in the slice or a unit file
-                or drop-in under /etc/systemd/system names it (systemd would run those in an implicit slice without
-                limits); for a unit it removes only the role's drop-in.
+              - absent stops and removes a name's unit, and fails while a unit still runs in the slice or systemd has
+                one loaded in it, a unit file or drop-in (under /etc, /run or /usr/lib/systemd/system) sets Slice= to
+                it, or a child slice has a unit file or stays in this run (systemd would run those in an implicit
+                slice without limits); for a unit it removes only the role's drop-in.
+              - The role replaces or removes a file at one of its paths only when it carries its marker line
+                (C(# Managed by afmigoo.selfhosted.systemd_slice)); someone else's file there makes it fail.
   verification:
     short_description: Verify the systemd slices
     description:
       - Checks that systemd has loaded the unit file or drop-in of every present entry and of no absent one.
       - For running slices, checks that the cgroup files the kernel enforces (memory.min, memory.low, memory.high,
         memory.max, memory.swap.max, pids.max, cpu.weight) match the limits systemd reports, for the directives
-        among MemoryMin, MemoryLow, MemoryHigh, MemoryMax, MemorySwapMax, TasksMax and CPUWeight an entry sets.
+        among MemoryMin, MemoryLow, MemoryHigh, MemoryMax, MemorySwapMax, TasksMax and CPUWeight an entry sets. A
+        file the kernel doesn't have (memory.swap.max without swap accounting) and CPUWeight=idle are skipped.
     author: afmigoo
     options:
       systemd_slice_prefix:

@@ -863,7 +863,12 @@ itself as `selfhosted.slice` (it has no unit file, so it limits nothing until
 an entry `unit: selfhosted.slice` gives it limits). The role writes
 `/etc/systemd/system/<unit>.d/50-selfhosted-resources.conf` for it and never
 touches the slice's own unit. A `name` whose unit systemd already has (with
-prefix `''`, `name: user`) fails; give it as `unit` instead.
+prefix `''`, `name: user`, or one of the built-in `-.slice`, `init.slice`
+and `system.slice`) fails; give it as `unit` instead. Every file the role
+writes carries the line `# Managed by afmigoo.selfhosted.systemd_slice`,
+and the role replaces or removes a file at one of its paths only when it
+has that line: an admin's own unit file there (a `systemctl edit --full`
+copy, say) makes it fail instead.
 
 The example above is a profile for a host that runs apps next to its own
 services: `system.slice` gets more CPU than its siblings when the CPU is
@@ -897,8 +902,13 @@ for `MemoryMin`, `MemoryLow`, `MemoryHigh`, `MemoryMax`, `MemorySwapMax`,
 `TasksMax` and `CPUWeight`.
 
 `state: absent` stops a `name`'s slice and removes its unit, but fails while
-a unit still runs in it or a unit file or drop-in under `/etc/systemd/system`
-names it (`Slice=<unit>`): move those to another slice (or none) first.
+anything would end up in an implicit slice without limits: a unit that runs
+in it, a unit systemd has loaded with `Slice=<unit>` (child slices
+included), a unit file or drop-in under `/etc/systemd/system`,
+`/run/systemd/system` or `/usr/lib/systemd/system` that sets `Slice=<unit>`,
+or the unit file of a child slice (`<name>-*.slice`), unless the same run
+removes that child too. It also fails while an entry the run keeps is a
+child of one it removes. Move those units to another slice (or none) first.
 For a `unit` it removes only the role's drop-in, and the slice's limits go
 back to systemd's defaults.
 
