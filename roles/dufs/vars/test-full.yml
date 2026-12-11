@@ -36,5 +36,8 @@ dufs_allow_archive: true
 dufs_allow_symlink: true
 dufs_hidden: [.cache, "*.tmp"]
 dufs_log_format: ""
-# selfhosted-molecule.slice, which prepare.yml writes; the verification entry point checks the container runs in it
+# verify.yml reads this back with systemctl --user show -p MemoryMax
+dufs_resources:
+  MemoryMax: 512M
+# selfhosted-molecule.slice, which prepare.yml writes; verify.yml checks the user's systemd runs in it
 dufs_systemd_slice: molecule

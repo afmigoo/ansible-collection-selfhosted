@@ -32,12 +32,14 @@
   check. `systemd_service-full` runs its unit in a slice.
 - `caddy`, `dufs`, `minecraft`, `immich`: `caddy_systemd_slice`, `dufs_systemd_slice`, `minecraft_systemd_slice` and
   `immich_systemd_slice` (one for all four Immich containers, which share an account), passed through to
-  `container_systemd_slice`. Their `-full` scenarios run in a slice.
+  `container_systemd_slice`. Their `-full` scenarios run in a slice; `dufs-full` checks it.
   `wireguard` gets none: WireGuard runs in the kernel, and `wg-quick@` is a oneshot that leaves no process in its
   cgroup, so a slice would limit nothing.
 - `s3_mount`: `s3_mount_systemd_slice`, a `systemd_slice` slice for every mount's unit, passed through to
   `systemd_service_slice` (`Slice=` in the units, the same prefix and the same check that the slice exists). Changing
   it restarts the mounts. `s3_mount-full` runs its mounts in a slice and checks they are in it.
+- `dufs`: `dufs_resources`, passed through to the container's `container_resources`, as in the other app roles.
+  `dufs-full` sets `MemoryMax` and checks it took effect.
 
 ## 0.3.0
 

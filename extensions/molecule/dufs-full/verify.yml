@@ -28,3 +28,33 @@
       loop_control:
         loop_var: __dufs_account
         label: "{{ __dufs_account.name }}"
+
+    # dufs_resources and dufs_systemd_slice (test-full.yml): MemoryMax=512M on the unit, and molecule-files' systemd in
+    # selfhosted-molecule.slice (prepare.yml). The verification entry point above already looked up molecule-files
+    - name: Read dufs' unit
+      become: true
+      become_user: molecule-files
+      environment:
+        XDG_RUNTIME_DIR: /run/user/{{ ansible_facts.getent_passwd['molecule-files'][1] }}
+      ansible.builtin.systemd_service:
+        name: molecule-files.service
+        scope: user
+      register: __dufs_unit
+
+    - name: Read molecule-files' systemd
+      ansible.builtin.systemd_service:
+        name: user@{{ ansible_facts.getent_passwd['molecule-files'][1] }}.service
+      register: __dufs_user_manager
+
+    - name: Check the resource limit and the slice took effect
+      ansible.builtin.assert:
+        that:
+          - __dufs_unit.status.MemoryMax == '536870912'
+          - __dufs_user_manager.status.Slice == 'selfhosted-molecule.slice'
+          - >-
+            __dufs_user_manager.status.ControlGroup == '/selfhosted.slice/selfhosted-molecule.slice/user@'
+            ~ ansible_facts.getent_passwd['molecule-files'][1] ~ '.service'
+        fail_msg: >-
+          MemoryMax {{ __dufs_unit.status.MemoryMax | default('unknown') }}; molecule-files' systemd: Slice
+          {{ __dufs_user_manager.status.Slice }}, cgroup {{ __dufs_user_manager.status.ControlGroup | default('') }}.
+        quiet: true

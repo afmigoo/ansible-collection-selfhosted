@@ -290,6 +290,7 @@ containers that use them.
     # dufs_allow_search: false              # default; walks the whole tree per search
     # dufs_allow_archive: false             # default; zip downloads read every file
     # dufs_hidden: [".cache", "*.tmp"]      # names left out of listings
+    # dufs_resources: {MemoryMax: 512M}     # systemd resource limits for the container (container_resources)
     # dufs_systemd_slice: media             # run in selfhosted-media.slice (see Systemd slices)
   roles:
     - role: afmigoo.selfhosted.s3_mount
