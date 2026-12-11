@@ -182,7 +182,3 @@ argument_specs:
         elements: str
         default: []
         description: Modules built into the image, checked in the running Caddy.
-      caddy_systemd_slice:
-        type: str
-        default: ""
-        description: The slice the container should run in, as main takes it; not checked when empty.

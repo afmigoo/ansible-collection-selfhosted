@@ -254,9 +254,8 @@ argument_specs:
   verification:
     short_description: Verify a container
     description:
-      - Checks that the container's user service is active and its container is running, that the user's systemd runs
-        in container_systemd_slice (if set), and that the system units that provide its host mounts have loaded its
-        drop-in.
+      - Checks that the container's user service is active and its container is running, and that the system units
+        that provide its host mounts have loaded its drop-in.
     author: afmigoo
     options:
       container_name:
@@ -274,11 +273,3 @@ argument_specs:
         description:
           - The container's host mounts, as main takes them; checks that the unit of each (see main) has loaded the
             container's drop-in.
-      container_systemd_slice:
-        type: str
-        default: ""
-        description: The slice the user's systemd should run in, as main takes it; not checked when empty.
-      container_systemd_slice_prefix:
-        type: str
-        default: "{{ systemd_slice_prefix | default('selfhosted-') }}"
-        description: Put before container_systemd_slice to make the slice's unit.

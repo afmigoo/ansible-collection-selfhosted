@@ -39,5 +39,5 @@ immich_redis_env:
 # verify.yml reads this back with systemctl --user show -p MemoryMax
 immich_server_resources:
   MemoryMax: 2G
-# selfhosted-molecule.slice, which prepare.yml writes; the verification entry point checks the container runs in it
+# selfhosted-molecule.slice, which prepare.yml writes
 immich_systemd_slice: molecule

@@ -32,12 +32,3 @@ _systemd_slice_slice_defaults:
 _systemd_slice_marker: "# Managed by afmigoo.selfhosted.systemd_slice"
 # Private: slices built into systemd, without a unit file the role could see
 _systemd_slice_builtin: [-.slice, init.slice, system.slice]
-# Private: the resources verification compares between systemd and the cgroup file the kernel enforces
-_systemd_slice_cgroup_files:
-  MemoryMin: memory.min
-  MemoryLow: memory.low
-  MemoryHigh: memory.high
-  MemoryMax: memory.max
-  MemorySwapMax: memory.swap.max
-  TasksMax: pids.max
-  CPUWeight: cpu.weight

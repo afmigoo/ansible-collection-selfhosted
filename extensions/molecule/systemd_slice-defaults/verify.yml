@@ -4,7 +4,7 @@
   gather_facts: false
   become: true
   tasks:
-    - name: Check systemd has loaded the slices and the running ones enforce their limits
+    - name: Check systemd has loaded the slices
       ansible.builtin.import_role:
         name: afmigoo.selfhosted.systemd_slice
         tasks_from: verification

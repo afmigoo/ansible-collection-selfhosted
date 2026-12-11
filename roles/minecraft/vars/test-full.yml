@@ -24,5 +24,5 @@ minecraft_backend_spec:
       sha256: e8acacc7836f39237c83c2a664b039647ee36f93822797acc40cda44666002ea
     # Without one, so idempotence keeps the existing file
     - url: https://cdn.modrinth.com/data/gvQqBUqZ/versions/fWv5bnZk/lithium-fabric-0.26.3%2Bmc26.3.jar
-# selfhosted-molecule.slice, which prepare.yml writes; the verification entry point checks the container runs in it
+# selfhosted-molecule.slice, which prepare.yml writes
 minecraft_systemd_slice: molecule

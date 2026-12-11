@@ -183,7 +183,3 @@ argument_specs:
         type: int
         default: 8080
         description: Host port to check.
-      dufs_systemd_slice:
-        type: str
-        default: ""
-        description: The slice the container should run in, as main takes it; not checked when empty.

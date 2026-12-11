@@ -8,7 +8,6 @@
   vars:
     container_name: "{{ dufs_name }}"
     container_user: "{{ dufs_user }}"
-    container_systemd_slice: "{{ dufs_systemd_slice }}"
   tags: [dufs, dufs_verify]
 
 - name: Probe dufs

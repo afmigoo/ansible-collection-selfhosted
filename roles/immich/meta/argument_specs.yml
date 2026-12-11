@@ -256,7 +256,3 @@ argument_specs:
         type: int
         default: 2283
         description: Host port to check.
-      immich_systemd_slice:
-        type: str
-        default: ""
-        description: The slice the containers should run in, as main takes it; not checked when empty.

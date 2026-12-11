@@ -4,8 +4,57 @@
   gather_facts: false
   become: true
   tasks:
-    - name: Check systemd has loaded the slices and the running ones enforce their limits
+    - name: Check systemd has loaded the slices
       ansible.builtin.import_role:
         name: afmigoo.selfhosted.systemd_slice
         tasks_from: verification
         vars_from: test-full
+
+    # The limits of roles/systemd_slice/vars/test-full.yml, as systemd reports them
+    - name: Read the slices
+      ansible.builtin.systemd_service:
+        name: "{{ __systemd_slice_unit }}"
+      register: __systemd_slice_read
+      loop: [molecule.slice, molecule-media.slice, molecule-media-photos.slice]
+      loop_control:
+        loop_var: __systemd_slice_unit
+
+    - name: Check systemd has the slices' limits
+      vars:
+        __molecule: "{{ __systemd_slice_read.results[0].status }}"
+        __media: "{{ __systemd_slice_read.results[1].status }}"
+        __photos: "{{ __systemd_slice_read.results[2].status }}"
+      ansible.builtin.assert:
+        that:
+          - __molecule.MemoryHigh == '943718400'
+          - __media.MemoryMax == '536870912'
+          - __media.CPUQuotaPerSecUSec == '500ms'
+          - __media.IOWeight == '50'
+          - __media.TasksMax == '100'
+          - __photos.MemoryMax == '268435456'
+        fail_msg: >-
+          molecule.slice MemoryHigh={{ __molecule.MemoryHigh }}; molecule-media.slice MemoryMax={{ __media.MemoryMax }}
+          CPUQuotaPerSecUSec={{ __media.CPUQuotaPerSecUSec }} IOWeight={{ __media.IOWeight }}
+          TasksMax={{ __media.TasksMax }}; molecule-media-photos.slice MemoryMax={{ __photos.MemoryMax }}.
+        quiet: true
+
+    # system.slice was running before converge: the kernel enforces its new limits only if the role's handler made
+    # systemd write them to its cgroup (CPUWeight=400, MemoryLow=64M)
+    - name: Read system.slice's cgroup files
+      ansible.builtin.slurp:
+        src: /sys/fs/cgroup/system.slice/{{ __systemd_slice_file }}
+      register: __systemd_slice_cgroup
+      loop: [cpu.weight, memory.low]
+      loop_control:
+        loop_var: __systemd_slice_file
+
+    - name: Check the kernel enforces system.slice's new limits
+      vars:
+        __cpu_weight: "{{ __systemd_slice_cgroup.results[0].content | b64decode | trim }}"
+        __memory_low: "{{ __systemd_slice_cgroup.results[1].content | b64decode | trim }}"
+      ansible.builtin.assert:
+        that:
+          - __cpu_weight == '400'
+          - __memory_low == '67108864'
+        fail_msg: "system.slice: cpu.weight {{ __cpu_weight }}, memory.low {{ __memory_low }}."
+        quiet: true

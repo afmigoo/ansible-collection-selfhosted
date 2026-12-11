@@ -8,7 +8,6 @@
   vars:
     container_name: "{{ minecraft_name }}"
     container_user: "{{ minecraft_user }}"
-    container_systemd_slice: "{{ minecraft_systemd_slice }}"
   tags: [minecraft, minecraft_verify]
 
 - name: Probe the server

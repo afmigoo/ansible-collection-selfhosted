@@ -123,7 +123,3 @@ argument_specs:
         type: int
         default: 600
         description: Seconds to wait for the server to listen; its first start downloads and patches the server.
-      minecraft_systemd_slice:
-        type: str
-        default: ""
-        description: The slice the container should run in, as main takes it; not checked when empty.

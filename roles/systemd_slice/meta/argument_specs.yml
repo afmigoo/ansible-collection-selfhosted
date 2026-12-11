@@ -77,10 +77,7 @@ argument_specs:
     short_description: Verify the systemd slices
     description:
       - Checks that systemd has loaded the unit file or drop-in of every present entry and of no absent one.
-      - For running slices, checks that the cgroup files the kernel enforces (memory.min, memory.low, memory.high,
-        memory.max, memory.swap.max, pids.max, cpu.weight) match the limits systemd reports, for the directives
-        among MemoryMin, MemoryLow, MemoryHigh, MemoryMax, MemorySwapMax, TasksMax and CPUWeight an entry sets. A
-        file the kernel doesn't have (memory.swap.max without swap accounting) and CPUWeight=idle are skipped.
+      - It checks only that systemd was configured, not the limits it enforces.
     author: afmigoo
     options:
       systemd_slice_prefix:

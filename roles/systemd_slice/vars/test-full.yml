@@ -3,7 +3,7 @@
 systemd_slice_enable: true
 systemd_slice_prefix: molecule-
 systemd_slice_slices:
-  # Running already: the role applies the limits to its cgroup, and verify reads them back from there
+  # Running already: the role applies the limits to its cgroup, and verify.yml reads them back from there
   - unit: system.slice
     resources:
       CPUWeight: 400
