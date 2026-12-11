@@ -254,9 +254,8 @@ directories (Ubuntu 26.04), the role allows `/srv/s3/*` in
 
 The units run in `system.slice`. `s3_mount_systemd_slice` puts all of them
 in a slice from `systemd_slice` instead (`Slice=` in each unit, through
-`systemd_service_slice`, so the same prefix applies). The role fails
-before it changes anything while the slice has no unit file (in check mode
-it only says so). Changing it restarts the mounts, and with them the
+`systemd_service_slice`, so the same prefix and the same check that the
+slice exists apply); changing it restarts the mounts, and with them the
 containers that use them.
 
 ### dufs
