@@ -31,60 +31,55 @@
   register: __systemd_slice_absent
 
 # systemd runs a unit whose Slice= names a slice without a unit file in an implicit slice without limits, so a slice
-# goes only once nothing is in it or names it: a running unit (a child cgroup with processes), a unit systemd has
-# loaded with Slice= on it (child slices too), a unit file or drop-in that sets Slice= to it (such as
-# afmigoo.selfhosted.container's on a user manager), or the unit file of a child slice. Slices this run removes as well
-# don't count. Prints one line per unit found
-- name: Look for units still in the removed slices
-  ansible.builtin.shell:
-    cmd: |
-      set -euo pipefail
-      unit={{ __systemd_slice_file.__systemd_slice_slice.unit | quote }}
-      removed=" {{ _systemd_slice_slices | selectattr('state', '==', 'absent') | rejectattr('dropin') | map(attribute='unit') | join(' ') }} "
-      dirs="/etc/systemd/system.control /run/systemd/system.control /etc/systemd/system /run/systemd/system
-        /usr/local/lib/systemd/system /usr/lib/systemd/system"
-      cgroup=/sys/fs/cgroup$(systemctl show -p ControlGroup --value "$unit")
-      if [ "$cgroup" != /sys/fs/cgroup ] && [ -d "$cgroup" ]; then
-        for child in "$cgroup"/*/; do
-          if [ -n "$(find "$child" -name cgroup.procs -exec cat {} +)" ]; then echo "running: $(basename "$child")"; fi
-        done
-      fi
-      # One blank-line separated record per unit; systemctl prints Slice= before Id= whatever the -p order
-      in_slice='{ id = ""; s = ""; n = split($0, line, "\n")
-        for (i = 1; i <= n; i++) {
-          if (line[i] ~ /^Id=/) id = substr(line[i], 4); if (line[i] ~ /^Slice=/) s = substr(line[i], 7) }
-        if (s == slice) print id }'
-      for id in $(systemctl show -p Id -p Slice '*' | awk -v RS= -v slice="$unit" "$in_slice"); do
-        case "$removed" in *" $id "*) ;; *) echo "loaded: $id" ;; esac
-      done
-      sets_slice="^[[:space:]]*Slice[[:space:]]*=[[:space:]]*${unit//./\\.}[[:space:]]*$"
-      # shellcheck disable=SC2086
-      grep -RlsE "$sets_slice" $dirs | sed 's/^/configured: /' || true
-      for dir in $dirs; do
-        for child in "$dir/${unit%.slice}"-*.slice; do
-          if [ -e "$child" ]; then
-            case "$removed" in *" $(basename "$child") "*) ;; *) echo "child: $child" ;; esac
-          fi
-        done
-      done
-    executable: /bin/bash
-  register: __systemd_slice_members
-  changed_when: false
-  check_mode: false
+# goes only once nothing is in it. SliceOf lists the units systemd has loaded in it: running ones, ones with Slice= on
+# them (such as afmigoo.selfhosted.container's user@<uid>.service) and child slices. Read-only, so it also runs in
+# check mode
+- name: Read the removed slices
+  ansible.builtin.systemd_service:
+    name: "{{ __systemd_slice_file.__systemd_slice_slice.unit }}"
+  register: __systemd_slice_loaded
   loop: "{{ __systemd_slice_absent.results | selectattr('stat.exists') }}"
   loop_control:
     loop_var: __systemd_slice_file
     label: "{{ __systemd_slice_file.__systemd_slice_slice.unit }}"
 
+# A child slice's unit file that systemd hasn't loaded, so it isn't in SliceOf
+- name: Look for unit files of the removed slices' children
+  ansible.builtin.find:
+    paths: /etc/systemd/system
+    patterns: "{{ __systemd_slice_file.__systemd_slice_slice.unit[:-6] }}-*.slice"
+    file_type: any
+  register: __systemd_slice_children
+  loop: "{{ __systemd_slice_absent.results | selectattr('stat.exists') }}"
+  loop_control:
+    loop_var: __systemd_slice_file
+    label: "{{ __systemd_slice_file.__systemd_slice_slice.unit }}"
+
+# Slices this run removes as well don't count. The find results are in the same order as the slices
 - name: Check the removed slices are empty
   ansible.builtin.assert:
     that:
-      - __systemd_slice_members.results | selectattr('stdout') | list | length == 0
+      - __systemd_slice_units | length == 0
     fail_msg: >-
-      {% for result in __systemd_slice_members.results | selectattr('stdout') %}{{
-      result.__systemd_slice_file.__systemd_slice_slice.unit }} still holds {{ result.stdout_lines | join(', ') }}. {%
-      endfor %}Move those units to another slice (or none), or remove the child slices too, then remove the slice.
+      {{ __systemd_slice_unit }} still holds {{ __systemd_slice_units | join(', ') }}. Move those units to another slice
+      (or none), or remove the child slices too, then remove the slice.
     quiet: true
+  vars:
+    __systemd_slice_unit: "{{ __systemd_slice_read.__systemd_slice_file.__systemd_slice_slice.unit }}"
+    __systemd_slice_removed: >-
+      {{ _systemd_slice_slices | selectattr('state', '==', 'absent') | rejectattr('dropin') | map(attribute='unit')
+         | list }}
+    __systemd_slice_child_files: >-
+      {{ __systemd_slice_children.results[__systemd_slice_index].files | map(attribute='path') | map('basename')
+         | list }}
+    __systemd_slice_units: >-
+      {{ ((__systemd_slice_read.status.SliceOf | default('')).split() + __systemd_slice_child_files)
+         | reject('in', __systemd_slice_removed) | unique | list }}
+  loop: "{{ __systemd_slice_loaded.results }}"
+  loop_control:
+    loop_var: __systemd_slice_read
+    index_var: __systemd_slice_index
+    label: "{{ __systemd_slice_read.__systemd_slice_file.__systemd_slice_slice.unit }}"
 
 - name: Stop the removed slices
   ansible.builtin.systemd_service:

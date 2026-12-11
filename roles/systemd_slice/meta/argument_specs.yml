@@ -67,10 +67,10 @@ argument_specs:
             default: present
             choices: [present, absent]
             description:
-              - absent stops and removes a name's unit, and fails while a unit still runs in the slice or systemd has
-                one loaded in it, a unit file or drop-in (under /etc, /run or /usr/lib/systemd/system) sets Slice= to
-                it, or a child slice has a unit file or stays in this run (systemd would run those in an implicit
-                slice without limits); for a unit it removes only the role's drop-in.
+              - absent stops and removes a name's unit, and fails while systemd has a unit loaded in the slice (running,
+                or with Slice= on it; child slices included), a child slice has a unit file in /etc/systemd/system
+                that this run doesn't remove too, or an entry this run keeps is a child (systemd would run those in an
+                implicit slice without limits); for a unit it removes only the role's drop-in.
               - The role replaces or removes a file at one of its paths only when it carries its marker line
                 (C(# Managed by afmigoo.selfhosted.systemd_slice)); someone else's file there makes it fail.
   verification:

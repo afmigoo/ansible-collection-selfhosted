@@ -917,18 +917,18 @@ systemd reports for a slice that is already running, but not the cgroup
 files the kernel enforces, so the role then starts a throwaway unit
 (`systemd-run --slice=<unit> /bin/true`) in each running slice whose file
 changed, which makes systemd write them; nothing in the slice restarts. The
-`verification` entry point compares those files with what systemd reports
-for `MemoryMin`, `MemoryLow`, `MemoryHigh`, `MemoryMax`, `MemorySwapMax`,
-`TasksMax` and `CPUWeight`.
+`verification` entry point checks only that systemd has loaded the role's
+files, not the limits the kernel enforces.
 
 `state: absent` stops a `name`'s slice and removes its unit, but fails while
-anything would end up in an implicit slice without limits: a unit that runs
-in it, a unit systemd has loaded with `Slice=<unit>` (child slices
-included), a unit file or drop-in under `/etc/systemd/system`,
-`/run/systemd/system` or `/usr/lib/systemd/system` that sets `Slice=<unit>`,
-or the unit file of a child slice (`<name>-*.slice`), unless the same run
-removes that child too. It also fails while an entry the run keeps is a
-child of one it removes. Move those units to another slice (or none) first.
+anything would end up in an implicit slice without limits: a unit systemd
+has loaded in it (`SliceOf=`: one that runs there or has `Slice=<unit>`,
+child slices included), or the unit file of a child slice
+(`/etc/systemd/system/<name>-*.slice`), unless the same run removes that
+child too. It also fails while an entry the run keeps is a child of one it
+removes. A unit file that sets `Slice=<unit>` but isn't loaded (disabled,
+never started) isn't seen. Move those units to another slice (or none)
+first.
 For a `unit` it removes only the role's drop-in, and the slice's limits go
 back to systemd's defaults.
 

@@ -11,12 +11,13 @@
   `[Slice]` lines. One daemon-reload for the whole list; since that doesn't rewrite a running slice's cgroup files,
   the role then starts a throwaway unit in each running slice whose limits changed, so they take effect without
   restarting anything. The role replaces or removes a file at one of its paths only when it carries its marker line,
-  so an admin's own unit file there makes it fail. `state: absent` removes a `name`'s unit and fails while a unit
-  still runs in the slice or is loaded in it, a unit file or drop-in sets `Slice=` to it, or a child slice remains;
-  for a `unit` it removes only the drop-in. The `verification` entry point checks
-  systemd loaded the files and compares running slices' cgroup files with the limits systemd reports. Playbook
+  so an admin's own unit file there makes it fail. `state: absent` removes a `name`'s unit and fails while systemd
+  has a unit loaded in the slice (`SliceOf=`: running ones, ones with `Slice=` on them, child slices) or a child
+  slice's unit file remains in `/etc/systemd/system`; for a `unit` it removes only the drop-in. The `verification`
+  entry point checks only that systemd loaded the files. Playbook
   `afmigoo.selfhosted.systemd_slice`, checked by `afmigoo.selfhosted.verify`; Molecule scenarios
-  `systemd_slice-defaults`, `systemd_slice-full` and `playbook-systemd_slice`.
+  `systemd_slice-defaults`, `systemd_slice-full` and `playbook-systemd_slice`; `systemd_slice-full` checks the limits
+  systemd reports and that a running slice's cgroup files got the new limits.
 - `container`: `container_systemd_slice`, a `systemd_slice` slice by its name without the prefix
   (`container_systemd_slice_prefix`, by default `systemd_slice_prefix`, else `selfhosted-`). A root-owned drop-in
   `/etc/systemd/system/user@<uid>.service.d/50-selfhosted-slice.conf` puts the service user's whole systemd in the
