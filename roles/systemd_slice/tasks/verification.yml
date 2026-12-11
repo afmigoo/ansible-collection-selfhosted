@@ -40,15 +40,21 @@
 
     # The cgroup files are what the kernel enforces, and systemd writes them only when it realizes a slice (main applies
     # changed limits to running ones). Only running slices have a cgroup, and only the limits in
-    # _systemd_slice_cgroup_files can be compared this way
+    # _systemd_slice_cgroup_files can be compared this way. Prints "<file> <value>" for each file that exists
+    # (memory.swap.max doesn't without swap accounting)
     - name: Read the running slices' cgroup files
-      ansible.builtin.command:
-        argv: "{{ ['cat'] + __systemd_slice_keys | map('extract', _systemd_slice_cgroup_files) | list }}"
+      ansible.builtin.shell:
+        cmd: |
+          set -eu
+          for file in {{ __systemd_slice_files | join(' ') }}; do
+            if [ -e "$file" ]; then echo "$file $(cat "$file")"; fi
+          done
         chdir: /sys/fs/cgroup{{ __systemd_slice_result.status.ControlGroup }}
+        executable: /bin/bash
       vars:
-        __systemd_slice_keys: >-
+        __systemd_slice_files: >-
           {{ __systemd_slice_result.__systemd_slice_slice.resources.keys() | select('in', _systemd_slice_cgroup_files)
-             | sort }}
+             | map('extract', _systemd_slice_cgroup_files) | list }}
       register: __systemd_slice_cgroups
       changed_when: false
       failed_when: false
@@ -61,7 +67,8 @@
         loop_var: __systemd_slice_result
         label: "{{ __systemd_slice_result.__systemd_slice_slice.unit }}"
 
-    # Compared with the properties systemd reports: infinity is max, and memory is rounded down to whole pages
+    # Compared with the properties systemd reports: infinity is max, and memory is rounded down to whole pages.
+    # CPUWeight=idle sets cpu.idle instead of a weight, so it isn't compared
     - name: Assert the running slices' cgroups enforce the limits systemd reports
       ansible.builtin.assert:
         that:
@@ -73,12 +80,16 @@
         quiet: true
       vars:
         __systemd_slice_status_of: "{{ __systemd_slice_cgroup.__systemd_slice_result.status }}"
+        __systemd_slice_resources: "{{ __systemd_slice_cgroup.__systemd_slice_result.__systemd_slice_slice.resources }}"
+        __systemd_slice_read: >-
+          {{ dict(__systemd_slice_cgroup.stdout_lines | map('split', ' ', 1) | map('list')) }}
         __systemd_slice_mismatch: >-
-          {% set bad = [] %}{% for key, actual in __systemd_slice_cgroup.__systemd_slice_result.__systemd_slice_slice
-          .resources.keys() | select('in', _systemd_slice_cgroup_files) | sort | zip(__systemd_slice_cgroup.stdout_lines)
-          %}{% set wanted = __systemd_slice_status_of[key] %}{% if not (actual == wanted or (actual == 'max' and wanted
-          == 'infinity') or (wanted is match('^[0-9]+$') and actual is match('^[0-9]+$') and actual | int == (wanted | int
-          // 4096) * 4096)) %}{% set _ = bad.append(_systemd_slice_cgroup_files[key] ~ ' is ' ~ actual ~ ' but systemd has '
+          {% set bad = [] %}{% for key in __systemd_slice_resources.keys() | select('in', _systemd_slice_cgroup_files)
+          if _systemd_slice_cgroup_files[key] in __systemd_slice_read and __systemd_slice_resources[key] | string
+          != 'idle' %}{% set actual = __systemd_slice_read[_systemd_slice_cgroup_files[key]] %}{% set wanted =
+          __systemd_slice_status_of[key] | default('') %}{% if not (actual == wanted or (actual == 'max' and wanted ==
+          'infinity') or (wanted is match('^[0-9]+$') and actual is match('^[0-9]+$') and actual | int == (wanted | int //
+          4096) * 4096)) %}{% set _ = bad.append(_systemd_slice_cgroup_files[key] ~ ' is ' ~ actual ~ ' but systemd has '
           ~ key ~ '=' ~ wanted) %}{% endif %}{% endfor %}{{ bad }}
       loop: "{{ __systemd_slice_cgroups.results }}"
       loop_control:
