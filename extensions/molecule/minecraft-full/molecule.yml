@@ -1,7 +1,8 @@
 ---
-# The minecraft role with every option (roles/minecraft/vars/test-full.yml): the Fabric backend with two mods,
-# server properties and RCON, on the minecraft-defaults scenario's prepare.yml. Debian 13 only: minecraft-defaults
-# covers the three distros, and the backend only changes what runs inside the container. 2 vCPU and 3 GiB, as there.
+# The minecraft role with every option (roles/minecraft/vars/test-full.yml): the Fabric backend with two mods, server
+# properties and RCON. prepare.yml runs the minecraft-defaults scenario's prepare.yml and writes a slice unit for
+# minecraft_systemd_slice. Debian 13 only: minecraft-defaults covers the three distros, and the backend only changes
+# what runs inside the container. 2 vCPU and 3 GiB, as there.
 platforms:
   - name: molecule-debian-13
     box: debian/trixie64
@@ -9,5 +10,3 @@ platforms:
     memory: 3072
 provisioner:
   name: ansible
-  playbooks:
-    prepare: ../minecraft-defaults/prepare.yml

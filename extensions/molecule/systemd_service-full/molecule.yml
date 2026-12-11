@@ -1,10 +1,8 @@
 ---
-# The systemd_service role with every option (roles/systemd_service/vars/test-full.yml), its unit in the slice the
-# systemd_service-defaults scenario's prepare.yml writes. check runs converge in check mode on the fresh hosts first.
+# The systemd_service role with every option (roles/systemd_service/vars/test-full.yml), its unit in the slice
+# prepare.yml writes. check runs converge in check mode on the fresh hosts first.
 provisioner:
   name: ansible
-  playbooks:
-    prepare: ../systemd_service-defaults/prepare.yml
 scenario:
   test_sequence:
     - dependency

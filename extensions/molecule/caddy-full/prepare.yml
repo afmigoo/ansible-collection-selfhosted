@@ -1,10 +1,13 @@
 ---
-- name: Prepare
+- name: Prepare what caddy-defaults needs
+  ansible.builtin.import_playbook: ../caddy-defaults/prepare.yml
+
+- name: Prepare a slice
   hosts: all
   gather_facts: false
   become: true
   tasks:
-    # Stands in for a slice from afmigoo.selfhosted.systemd_slice, for systemd_service-full's systemd_service_slice
+    # Stands in for a slice from afmigoo.selfhosted.systemd_slice, for caddy_systemd_slice
     - name: Write a slice unit
       ansible.builtin.copy:
         content: |
@@ -12,7 +15,7 @@
           Description=Molecule stand-in for a systemd_slice slice
 
           [Slice]
-          MemoryMax=256M
+          CPUWeight=50
         dest: /etc/systemd/system/selfhosted-molecule.slice
         mode: "0644"
 

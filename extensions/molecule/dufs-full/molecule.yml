@@ -1,10 +1,9 @@
 ---
-# The dufs role with every option (roles/dufs/vars/test-full.yml), on the dufs-defaults scenario's prepare.yml. check
-# runs converge in check mode on the fresh hosts first.
+# The dufs role with every option (roles/dufs/vars/test-full.yml). prepare.yml runs the dufs-defaults scenario's
+# prepare.yml and writes a slice unit for dufs_systemd_slice. check runs converge in check mode on the fresh hosts
+# first.
 provisioner:
   name: ansible
-  playbooks:
-    prepare: ../dufs-defaults/prepare.yml
 scenario:
   test_sequence:
     - dependency

@@ -1,7 +1,6 @@
 ---
 # The container role with only what it needs (roles/container/vars/test.yml): a pulled busybox httpd.
-# prepare.yml installs podman, mounts a tmpfs that container-full uses as a host mount, writes a slice unit that
-# container-full runs its containers in, and starts molecule-addr.service, a dummy interface with an address
-# container-full publishes a port on (its daemon-reload loads the slice too).
+# prepare.yml installs podman, mounts a tmpfs that container-full uses as a host mount, and starts
+# molecule-addr.service, a dummy interface with an address container-full publishes a port on.
 provisioner:
   name: ansible
