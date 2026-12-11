@@ -12,7 +12,7 @@ container a Quadlet unit in that user's systemd.
 |------|--------------|
 | `afmigoo.selfhosted.container` | Library role for the app roles: one container per call; several calls may share one account (`container_home`), a private Quadlet network and unit ordering. Creates the service account `container_user` (default `selfhosted-<name>`, home `container_home`, default `container_base_dir/<name>`, default base dir `/var/lib/selfhosted`) with a subuid/subgid range and lingering, pulls or builds the image as that user, writes the Quadlet unit and starts it |
 | `afmigoo.selfhosted.systemd_service` | Library role for services that run on the host: one systemd system unit per call, under its own system account (default `selfhosted-<name>`), from the caller's raw `[Unit]` and `[Service]` lines, with secrets in a root-only EnvironmentFile; `state: absent` removes it |
-| `afmigoo.selfhosted.systemd_slice` | Systemd slices with resource limits: a unit file `selfhosted-<name>.slice` per slice of its own (children of `selfhosted.slice`), a drop-in for slices systemd already has (`system.slice`, `user.slice`, `selfhosted.slice`); changed limits reach running slices without a restart. Containers and host services join one with `container_systemd_slice`, `systemd_service_slice` or an app role's `<app>_systemd_slice` |
+| `afmigoo.selfhosted.systemd_slice` | Systemd slices with resource limits: a unit file `selfhosted-<name>.slice` per slice of its own (children of `selfhosted.slice`), a drop-in for slices systemd already has (`system.slice`, `user.slice`, `selfhosted.slice`); changed limits reach running slices without a restart. Containers and host services join one with `container_systemd_slice`, `systemd_service_slice`, `s3_mount_systemd_slice` or an app role's `<app>_systemd_slice` |
 | `afmigoo.selfhosted.s3_mount` | Mounts S3 buckets (any S3-compatible backend, e.g. Cloudflare R2) on the host at `/srv/s3/<name>` with the distro's rclone and a full VFS cache, one systemd unit per bucket via `systemd_service`, for containers to use through `container_host_mounts` |
 | `afmigoo.selfhosted.dufs` | dufs file server (web UI and WebDAV) on `127.0.0.1:8080` for a reverse proxy, run with `container`; one root per instance, such as an `s3_mount` bucket, accounts with SHA-512 crypt password hashes in a 0600 config file, upload on, delete, search and zip off by default |
 | `afmigoo.selfhosted.immich` | Immich photo server: server, machine learning, Postgres and Valkey as four containers of one account on a private network, server on `127.0.0.1:2283` for a reverse proxy; media in `/srv/<name>`, any folder movable elsewhere; system config rendered from variables |
@@ -189,6 +189,7 @@ password as `MCRCON_PASS`, so `mcrcon` needs no `-p`.
         #   vfs_fast_fingerprint: true  # a bare flag
         #   vfs_cache_max_age: false    # drops a default (24h)
         # state: absent                 # remove the unit, env file and cache
+    # s3_mount_systemd_slice: storage   # every mount's unit in selfhosted-storage.slice (see Systemd slices)
   roles:
     - role: afmigoo.selfhosted.s3_mount
 ```
@@ -250,6 +251,12 @@ would hide the mount from the host, and `NoNewPrivileges=` breaks the setuid
 `fusermount3`. Where an AppArmor profile confines `fusermount3` to a few
 directories (Ubuntu 26.04), the role allows `/srv/s3/*` in
 `/etc/apparmor.d/local/fusermount3` and reloads the profile.
+
+The units run in `system.slice`. `s3_mount_systemd_slice` puts all of them
+in a slice from `systemd_slice` instead (`Slice=` in each unit, through
+`systemd_service_slice`, so the same prefix and the same check that the
+slice exists apply); changing it restarts the mounts, and with them the
+containers that use them.
 
 ### dufs
 
@@ -904,8 +911,9 @@ scheduler that honours them (`IOWeight=` needs BFQ; the default for most
 disks, none or mq-deadline, ignores weights).
 
 A container joins a slice with `container_systemd_slice` (an app role's
-`<app>_systemd_slice`) and a host service with `systemd_service_slice`, each
-the slice's name without the prefix; their prefix variables default to
+`<app>_systemd_slice`) and a host service with `systemd_service_slice` (the
+S3 mounts with `s3_mount_systemd_slice`), each the slice's name without the
+prefix; their prefix variables default to
 `systemd_slice_prefix`, so set that in the inventory when you change it. A
 unit in a slice systemd has no unit file for runs in an implicit one without
 limits, so both roles fail while the slice's unit file is missing (in check
