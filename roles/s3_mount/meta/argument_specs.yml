@@ -127,8 +127,8 @@ argument_specs:
             C(storage) for selfhosted-storage.slice from afmigoo.selfhosted.systemd_slice), passed through to
             systemd_service_slice, so the prefix is systemd_service_slice_prefix (systemd_slice_prefix if set, else
             selfhosted-). "" leaves the units in system.slice.
-          - The slice's unit file must exist, or the role fails (in check mode it only says so). Changing it restarts
-            the mounts.
+          - The slice's unit file must exist, or the role fails before it changes anything (in check mode it only
+            says so). Changing it restarts the mounts.
   verification:
     short_description: Verify the S3 mounts
     description:
