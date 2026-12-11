@@ -11,8 +11,8 @@ argument_specs:
         systemd_service_slice, which take a name without the prefix.
       - Reloads systemd once for the whole list, and applies changed limits to slices that are already running
         without restarting anything in them.
-      - state absent removes a name's unit, and fails while a unit still runs in the slice or a unit file or drop-in
-        under /etc/systemd/system names it; for a unit it removes only the role's drop-in.
+      - state absent removes a name's unit, and fails while systemd has a unit loaded in the slice or a child slice
+        has a unit file in /etc/systemd/system; for a unit it removes only the role's drop-in.
     author: afmigoo
     options:
       systemd_slice_enable:
@@ -69,8 +69,9 @@ argument_specs:
             description:
               - absent stops and removes a name's unit, and fails while systemd has a unit loaded in the slice (running,
                 or with Slice= on it; child slices included) or a child slice has a unit file in /etc/systemd/system
-                that this run doesn't remove too (systemd would run those in an implicit slice without limits); for a
-                unit it removes only the role's drop-in.
+                that this run doesn't remove too (systemd would run those in an implicit slice without limits). A unit
+                file that sets Slice= but isn't loaded, and a child slice the same run adds, aren't seen. For a unit it
+                removes only the role's drop-in.
               - The role replaces or removes a file at one of its paths only when it carries its marker line
                 (C(# Managed by afmigoo.selfhosted.systemd_slice)); someone else's file there makes it fail.
   verification:

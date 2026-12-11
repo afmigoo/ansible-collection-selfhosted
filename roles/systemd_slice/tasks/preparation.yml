@@ -23,13 +23,13 @@
       - __systemd_slice_slice.unit is match('^[a-z0-9_]+(-[a-z0-9_]+)*[.]slice$')
       - __systemd_slice_slice.unit | length <= 255
       - >-
-        (__systemd_slice_slice.resources.values() | list + __systemd_slice_slice.extra) | map('string')
-        | select('search', '\n|\\\\\s*$') | list | length == 0
+        (__systemd_slice_slice.resources.keys() | list + __systemd_slice_slice.resources.values() | list
+        + __systemd_slice_slice.extra) | map('string') | select('search', '\n|\\\\\s*$') | list | length == 0
     fail_msg: >-
       Slice '{{ __systemd_slice_slice.name | default(__systemd_slice_slice.unit | default('')) }}': give either name
       (lowercase letters, digits and _, with single dashes between them, without .slice: the role puts
       systemd_slice_prefix before it and .slice after it) or unit (a slice systemd already has, e.g. user.slice). No
-      resources value or extra line may hold a newline or end in a backslash.
+      resources key or value and no extra line may hold a newline or end in a backslash.
     quiet: true
   loop: "{{ _systemd_slice_slices }}"
   loop_control:

@@ -131,7 +131,8 @@
           - __s3_mount_slice_unit.status.FragmentPath | default('') | length > 0
         fail_msg: >-
           s3_mount_systemd_slice: {{ __s3_mount_slice }} has no unit file. Create it first (e.g. with
-          afmigoo.selfhosted.systemd_slice), or check the name and systemd_slice_prefix.
+          afmigoo.selfhosted.systemd_slice), or check the name and systemd_service_slice_prefix (by default
+          systemd_slice_prefix).
         quiet: true
       when: not ansible_check_mode
 
