@@ -143,13 +143,6 @@ argument_specs:
         type: bool
         default: false
         description: Follow symlinks that point outside dufs_serve_path.
-      dufs_systemd_slice:
-        type: str
-        default: ""
-        description:
-          - The systemd slice to run the container in, by its name without the prefix and .slice (e.g. C(web) for
-            selfhosted-web.slice from afmigoo.selfhosted.systemd_slice), passed through to container_systemd_slice.
-            The slice's unit file must exist.
       dufs_hidden:
         type: list
         elements: str
@@ -160,6 +153,13 @@ argument_specs:
         description:
           - dufs' access log format (e.g. C($remote_addr "$request" $status)); unset keeps dufs' default, an empty
             string turns the log off.
+      dufs_systemd_slice:
+        type: str
+        default: ""
+        description:
+          - The systemd slice to run the container in, by its name without the prefix and .slice (e.g. C(media) for
+            selfhosted-media.slice from afmigoo.selfhosted.systemd_slice), passed through to container_systemd_slice.
+            The slice's unit file must exist.
   verification:
     short_description: Verify dufs
     description:
