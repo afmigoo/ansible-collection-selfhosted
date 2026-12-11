@@ -151,6 +151,10 @@ argument_specs:
         description:
           - "Systemd resource-control directives for the unit's [Service] section (e.g. C({MemoryMax: 2G, CPUQuota:
             200%})), each written as \"<key>=<value>\" exactly as given, before container_service_extra."
+          - A rootless container's user only gets the pids, memory and cpu controllers delegated, so IO directives
+            (IOWeight=, IOReadBandwidthMax=, ...) here do nothing; put them on the container's slice instead
+            (afmigoo.selfhosted.systemd_slice), which they cover only with an IO scheduler that honours them (e.g.
+            IOWeight= needs BFQ).
       container_service_extra:
         type: list
         elements: str
@@ -176,6 +180,9 @@ argument_specs:
             network must pass the same lines, or the calls rewrite each other's file.
           - podman creates the network once (podman network create --ignore); a change takes effect only after
             the network is removed, with its containers stopped.
+          - The role creates /var/lib/cni if it's missing, since podman 4 otherwise hides all of /var/lib from a
+            rootless network, and with it the account's network configs, so containers would fail with
+            "network not found".
       container_restart:
         type: bool
         default: false

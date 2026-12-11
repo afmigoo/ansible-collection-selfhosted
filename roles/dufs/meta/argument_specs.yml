@@ -9,6 +9,8 @@ argument_specs:
       - One instance serves one root, dufs_serve_path, inside which the host mounts of dufs_host_mounts (e.g.
         afmigoo.selfhosted.s3_mount buckets) appear. For another root, run the role again with another dufs_name and
         dufs_port.
+      - The image has no USER, so dufs runs as the container's root, which is dufs_user on the host; give a mount's
+        group to dufs_host_mounts' own group key for it to write there (e.g. selfhosted-s3 for an s3_mount bucket).
       - Everything, the accounts' password hashes included, goes into a 0600 config.yaml in
         /var/lib/selfhosted/<name>/config, never on a command line; a changed config.yaml restarts the service.
         dufs_users is required, since dufs without accounts lets everyone read and write. Passwords are checked with
