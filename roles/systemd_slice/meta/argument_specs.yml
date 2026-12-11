@@ -58,6 +58,9 @@ argument_specs:
               - "Systemd resource-control directives for [Slice] (e.g. C({MemoryMax: 6G, CPUQuota: 400%, IOWeight: 50})),
                 each written as \"<key>=<value>\" exactly as given (booleans as yes and no); see man
                 systemd.resource-control for the directive names."
+              - IO directives (IOWeight=, IOReadBandwidthMax=, ...) work on a slice (unlike inside a rootless
+                container's own container_resources) only with an IO scheduler that honours them; most disks default
+                to none or mq-deadline, which ignore weights, so IOWeight= needs BFQ.
           extra:
             type: list
             elements: str

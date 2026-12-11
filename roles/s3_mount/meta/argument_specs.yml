@@ -15,6 +15,11 @@ argument_specs:
         the bucket isn't mounted.
       - Credentials live only in the unit's root-only env file, as rclone RCLONE_CONFIG_S3_* variables. The bucket
         must already exist (no_check_bucket).
+      - Stopping a unit unmounts it, waiting up to 5 minutes for pending uploads; a crash instead clears the dead
+        mount at once (ExecStopPost=) and the unit restarts after 5 seconds. The unit has no systemd sandboxing (a
+        private mount namespace would hide the mount from the host, and NoNewPrivileges= breaks the setuid
+        fusermount3); where AppArmor confines fusermount3 (Ubuntu 26.04), the role allows /srv/s3/* in a local
+        override and reloads the profile.
     author: afmigoo
     options:
       s3_mount_enable:
