@@ -1021,8 +1021,9 @@ itself in the slice with a root-owned drop-in,
 calls that share a `container_user` must pass the same slice, and the role
 fails when two calls in one run disagree. It can only check that within one
 run: a later run (another playbook, say) that passes another slice for the
-same account moves it there, with a warning that names the container whose
-run wrote the drop-in before (its comment says so). Moving a running unit to
+same account moves it there, with a warning. The role also fails when
+another drop-in on `user@<uid>.service` (e.g. from `systemctl edit`) sets
+`Slice=` to something else, since that one wins. Moving a running unit to
 another slice takes a restart, so when the user's systemd doesn't run where
 it should (in the slice, or in `user-<uid>.slice` for `""`, which removes the
 drop-in) the role restarts it, and with it all of the account's containers;

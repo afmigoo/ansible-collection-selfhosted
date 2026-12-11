@@ -10,3 +10,7 @@
     append: true
   register: __container_groups
   when: _container_host_groups | length > 0
+
+- name: Remember whether the service user got new groups
+  ansible.builtin.set_fact:
+    _container_groups_changed: "{{ __container_groups is changed }}"

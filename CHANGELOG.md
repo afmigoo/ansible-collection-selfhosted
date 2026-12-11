@@ -23,7 +23,8 @@
   slice, so every container of the account runs in it; calls that share a user and disagree in one run fail, and a
   later run that moves the user warns. Whenever the user's systemd doesn't run in the wanted slice the role restarts
   it, with all its containers (one restart together with new host mount groups). The role fails while the slice has
-  no unit file. Out of `user-<uid>.slice` the account loses systemd's per-user `TasksMax=33%`.
+  no unit file, or when another drop-in on `user@<uid>.service` sets `Slice=`. Out of `user-<uid>.slice` the account
+  loses systemd's per-user `TasksMax=33%`.
   `container-full` runs its containers in a slice and checks the container's process is in its cgroup.
 - `systemd_service`: `systemd_service_slice` (and `systemd_service_slice_prefix`), `Slice=` in the unit, with the same
   check. `systemd_service-full` runs its unit in a slice.

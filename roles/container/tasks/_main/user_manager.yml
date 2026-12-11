@@ -8,15 +8,7 @@
     state: restarted
     daemon_reload: true
   register: __container_user_manager_restart
-  when: __container_groups | default({}) is changed or _container_slice_moves | default(false) | bool
-
-# A changed drop-in that needs no move (the user's systemd isn't running, or only its comment changed)
-- name: Reload systemd for the slice drop-in
-  ansible.builtin.systemd_service:
-    daemon_reload: true
-  when:
-    - _container_slice_reload | default(false) | bool
-    - __container_user_manager_restart is skipped
+  when: _container_groups_changed | default(false) | bool or _container_slice_moves | default(false) | bool
 
 - name: Wait for the user's systemd again
   ansible.builtin.wait_for:

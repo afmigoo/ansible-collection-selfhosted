@@ -40,8 +40,9 @@
     cmd: |
       set -euo pipefail
       unit={{ __systemd_slice_file.__systemd_slice_slice.unit | quote }}
-      removed=" {{ _systemd_slice_slices | selectattr('state', '==', 'absent') | map(attribute='unit') | join(' ') }} "
-      dirs="/etc/systemd/system /run/systemd/system /usr/lib/systemd/system"
+      removed=" {{ _systemd_slice_slices | selectattr('state', '==', 'absent') | rejectattr('dropin') | map(attribute='unit') | join(' ') }} "
+      dirs="/etc/systemd/system.control /run/systemd/system.control /etc/systemd/system /run/systemd/system
+        /usr/local/lib/systemd/system /usr/lib/systemd/system"
       cgroup=/sys/fs/cgroup$(systemctl show -p ControlGroup --value "$unit")
       if [ "$cgroup" != /sys/fs/cgroup ] && [ -d "$cgroup" ]; then
         for child in "$cgroup"/*/; do

@@ -13,11 +13,10 @@
 - name: Warn when the user moves to another slice
   ansible.builtin.debug:
     msg: >-
-      Warning: {{ container_user }}'s systemd is in {{ __container_old_slice }}, set by
-      {{ __container_slice_dropin_old.stdout | regex_findall('written for ([^:\s]+)') | first
-      | default('another container') }}; {{ container_name }} moves it, and every container of the user, to
-      {{ _container_slice if _container_slice | length > 0 else 'user.slice' }}. Containers of one user must pass the
-      same container_systemd_slice, in every playbook.
+      Warning: {{ container_user }}'s systemd is in {{ __container_old_slice }}, set by another run;
+      {{ container_name }} moves it, and every container of the user, to
+      {{ _container_slice if _container_slice | length > 0 else 'user-' ~ _container_uid ~ '.slice' }}. Containers of
+      one user must pass the same container_systemd_slice, in every playbook.
   vars:
     __container_old_slice: >-
       {{ __container_slice_dropin_old.stdout | regex_findall('(?m)^Slice=(\S+)') | first | default('') }}
@@ -34,12 +33,11 @@
     mode: "0755"
   when: _container_slice | length > 0
 
-# Named after the run's first container of the user, so the other calls in the run leave it as it is
+# The same for every container of the user, so runs of different playbooks leave it as it is
 - name: Put the user's systemd in the slice
   ansible.builtin.copy:
     content: |
-      # Managed by Ansible (afmigoo.selfhosted.container), written for {{ _container_user_slices[container_user].container }}:
-      # every container of {{ container_user }} runs in this slice
+      # Managed by Ansible (afmigoo.selfhosted.container): every container of {{ container_user }} runs in this slice
       [Service]
       Slice={{ _container_slice }}
     dest: /etc/systemd/system/user@{{ _container_uid }}.service.d/50-selfhosted-slice.conf
@@ -56,13 +54,34 @@
   register: __container_slice_dropin_removed
   when: _container_slice | length == 0
 
-# Where the user's systemd runs now, from its cgroup (/<slices>/user@<uid>.service), not from the drop-in: a run that
-# stopped between writing the drop-in and restarting still moves it on the next run. Without a drop-in it belongs in
-# user-<uid>.slice
+# systemd reads the drop-in now, so the Slice property below is the one the user's systemd gets on its next start
+- name: Reload systemd for the slice drop-in
+  ansible.builtin.systemd_service:
+    daemon_reload: true
+  when: __container_slice_dropin is changed or __container_slice_dropin_removed is changed  # noqa: no-handler
+
+# Where the user's systemd runs now, from its cgroup (/<slices>/user@<uid>.service), against where systemd puts it
+# (Slice): a run that stopped between writing the drop-in and restarting still moves it on the next run
 - name: Read where the user's systemd runs
   ansible.builtin.systemd_service:
     name: user@{{ _container_uid }}.service
   register: __container_user_manager
+
+# Another drop-in on user@<uid>.service (systemctl edit) that sets Slice= wins over the role's; restarting would never
+# move the user there. Skipped in check mode after a change, when systemd hasn't read the drop-in
+- name: Check no other drop-in sets the user's slice
+  ansible.builtin.assert:
+    that:
+      - __container_user_manager.status.Slice | default('') == __container_wanted_slice
+    fail_msg: >-
+      systemd puts user@{{ _container_uid }}.service ({{ container_user }}) in
+      {{ __container_user_manager.status.Slice | default('') }}, not {{ __container_wanted_slice }}: another drop-in
+      sets Slice= (systemctl cat user@{{ _container_uid }}.service). Remove its Slice= line, or set
+      container_systemd_slice to match.
+    quiet: true
+  vars:
+    __container_wanted_slice: "{{ _container_slice if _container_slice | length > 0 else 'user-' ~ _container_uid ~ '.slice' }}"
+  when: not (ansible_check_mode and (__container_slice_dropin is changed or __container_slice_dropin_removed is changed))
 
 - name: Remember whether the user's systemd has to move
   vars:
@@ -71,5 +90,3 @@
     _container_slice_moves: >-
       {{ __container_cgroup | length > 2 and __container_cgroup[-2]
          != (_container_slice if _container_slice | length > 0 else 'user-' ~ _container_uid ~ '.slice') }}
-    _container_slice_reload: >-
-      {{ __container_slice_dropin is changed or __container_slice_dropin_removed is changed }}
