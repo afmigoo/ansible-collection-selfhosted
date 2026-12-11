@@ -48,8 +48,12 @@
           if [ -n "$(find "$child" -name cgroup.procs -exec cat {} +)" ]; then echo "running: $(basename "$child")"; fi
         done
       fi
-      in_slice='$1 == "Id" { id = $2 } $1 == "Slice" && $2 == slice { print id }'
-      for id in $(systemctl show -p Id -p Slice '*' | awk -F= -v slice="$unit" "$in_slice"); do
+      # One blank-line separated record per unit; systemctl prints Slice= before Id= whatever the -p order
+      in_slice='{ id = ""; s = ""; n = split($0, line, "\n")
+        for (i = 1; i <= n; i++) {
+          if (line[i] ~ /^Id=/) id = substr(line[i], 4); if (line[i] ~ /^Slice=/) s = substr(line[i], 7) }
+        if (s == slice) print id }'
+      for id in $(systemctl show -p Id -p Slice '*' | awk -v RS= -v slice="$unit" "$in_slice"); do
         case "$removed" in *" $id "*) ;; *) echo "loaded: $id" ;; esac
       done
       sets_slice="^[[:space:]]*Slice[[:space:]]*=[[:space:]]*${unit//./\\.}[[:space:]]*$"
