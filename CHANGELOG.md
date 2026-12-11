@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.4.0
 
 - New role `systemd_slice`: systemd slices with resource limits, from `systemd_slice_slices`. An entry with `name`
   gets a unit file `/etc/systemd/system/<systemd_slice_prefix><name>.slice` (prefix `selfhosted-` by default, so every
