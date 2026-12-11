@@ -1,7 +1,8 @@
 ---
-# The caddy role with every option (roles/caddy/vars/test-full.yml), on the caddy-defaults scenario's prepare.yml.
-# Caddy binds loopback and the dummy address of prepare.yml's molecule-addr.service; verify.yml checks it listens on
-# nothing else. check runs converge in check mode on the fresh hosts first.
+# The caddy role with every option (roles/caddy/vars/test-full.yml). prepare.yml runs the caddy-defaults scenario's
+# prepare.yml and writes a slice unit for caddy_systemd_slice. Caddy binds loopback and the dummy address of
+# prepare.yml's molecule-addr.service; verify.yml checks it listens on nothing else. check runs converge in check mode
+# on the fresh hosts first.
 # Compiling Caddy with the DNS module and caddy-ratelimit needs about 1 GiB, more than the shared Debian platform
 # has: 1 vCPU and 2 GiB per VM. Same boxes as ../config.yml.
 platforms:
@@ -21,8 +22,6 @@ platforms:
     memory: 2048
 provisioner:
   name: ansible
-  playbooks:
-    prepare: ../caddy-defaults/prepare.yml
 scenario:
   test_sequence:
     - dependency

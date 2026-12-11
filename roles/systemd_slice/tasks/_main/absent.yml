@@ -1,0 +1,103 @@
+---
+# Read-only, so it also runs in check mode
+- name: Look for the units of the removed slices
+  ansible.builtin.stat:
+    path: "{{ __systemd_slice_slice.path }}"
+  loop: "{{ _systemd_slice_slices | selectattr('state', '==', 'absent') | rejectattr('dropin') }}"
+  loop_control:
+    loop_var: __systemd_slice_slice
+    label: "{{ __systemd_slice_slice.unit }}"
+  register: __systemd_slice_absent
+
+# systemd runs a unit whose Slice= names a slice without a unit file in an implicit slice without limits, so a slice
+# goes only once nothing is in it. SliceOf lists the units systemd has loaded in it: running ones, ones with Slice= on
+# them (such as afmigoo.selfhosted.container's user@<uid>.service) and child slices. Read-only, so it also runs in
+# check mode
+- name: Read the removed slices
+  ansible.builtin.systemd_service:
+    name: "{{ __systemd_slice_file.__systemd_slice_slice.unit }}"
+  register: __systemd_slice_removed_status
+  loop: "{{ __systemd_slice_absent.results | selectattr('stat.exists') }}"
+  loop_control:
+    loop_var: __systemd_slice_file
+    label: "{{ __systemd_slice_file.__systemd_slice_slice.unit }}"
+
+# A child slice's unit file that systemd hasn't loaded, so it isn't in SliceOf
+- name: Look for unit files of the removed slices' children
+  ansible.builtin.find:
+    paths: /etc/systemd/system
+    patterns: "{{ __systemd_slice_file.__systemd_slice_slice.unit[:-6] }}-*.slice"
+    file_type: any
+  register: __systemd_slice_children
+  loop: "{{ __systemd_slice_absent.results | selectattr('stat.exists') }}"
+  loop_control:
+    loop_var: __systemd_slice_file
+    label: "{{ __systemd_slice_file.__systemd_slice_slice.unit }}"
+
+# Slices this run removes and checks as well don't count; one without a unit file isn't checked, so it does. The find
+# results are in the same order as the slices
+- name: Check the removed slices are empty
+  ansible.builtin.assert:
+    that:
+      - __systemd_slice_occupants | length == 0
+    fail_msg: >-
+      {{ __systemd_slice_unit }} still holds {{ __systemd_slice_occupants | join(', ') }}. Move those units to another slice
+      (or none), or remove the child slices too, then remove the slice.
+    quiet: true
+  vars:
+    __systemd_slice_unit: "{{ __systemd_slice_read.__systemd_slice_file.__systemd_slice_slice.unit }}"
+    __systemd_slice_removed: >-
+      {{ __systemd_slice_absent.results | selectattr('stat.exists') | map(attribute='__systemd_slice_slice.unit')
+         | list }}
+    __systemd_slice_child_files: >-
+      {{ __systemd_slice_children.results[__systemd_slice_index].files | map(attribute='path') | map('basename')
+         | list }}
+    __systemd_slice_occupants: >-
+      {{ ((__systemd_slice_read.status.SliceOf | default('')).split() + __systemd_slice_child_files)
+         | reject('in', __systemd_slice_removed) | unique | list }}
+  loop: "{{ __systemd_slice_removed_status.results }}"
+  loop_control:
+    loop_var: __systemd_slice_read
+    index_var: __systemd_slice_index
+    label: "{{ __systemd_slice_read.__systemd_slice_file.__systemd_slice_slice.unit }}"
+
+# Only the role's own drop-in; the slice itself stays, and so may other drop-ins. After the checks above, so a refused
+# removal changes nothing
+- name: Remove the drop-ins from the slices systemd already has
+  ansible.builtin.file:
+    path: "{{ __systemd_slice_slice.path }}"
+    state: absent
+  loop: "{{ _systemd_slice_slices | selectattr('state', '==', 'absent') | selectattr('dropin') }}"
+  loop_control:
+    loop_var: __systemd_slice_slice
+    label: "{{ __systemd_slice_slice.unit }}"
+  register: __systemd_slice_dropins
+  notify:
+    - Reload systemd for the slices
+    - Apply the limits to the running slices
+
+# Their limits go back to the defaults
+- name: Remember the slices whose limits changed
+  ansible.builtin.set_fact:
+    _systemd_slice_changed: >-
+      {{ _systemd_slice_changed + __systemd_slice_dropins.results | select('changed')
+         | map(attribute='__systemd_slice_slice.unit') | list }}
+
+- name: Stop the removed slices
+  ansible.builtin.systemd_service:
+    name: "{{ __systemd_slice_file.__systemd_slice_slice.unit }}"
+    state: stopped
+  loop: "{{ __systemd_slice_absent.results | selectattr('stat.exists') }}"
+  loop_control:
+    loop_var: __systemd_slice_file
+    label: "{{ __systemd_slice_file.__systemd_slice_slice.unit }}"
+
+- name: Remove the units of the removed slices
+  ansible.builtin.file:
+    path: "{{ __systemd_slice_file.__systemd_slice_slice.path }}"
+    state: absent
+  loop: "{{ __systemd_slice_absent.results | selectattr('stat.exists') }}"
+  loop_control:
+    loop_var: __systemd_slice_file
+    label: "{{ __systemd_slice_file.__systemd_slice_slice.unit }}"
+  notify: Reload systemd for the slices

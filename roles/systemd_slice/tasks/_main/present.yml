@@ -1,0 +1,35 @@
+---
+- name: Create the drop-in directories of the slices systemd already has
+  ansible.builtin.file:
+    path: "{{ __systemd_slice_slice.path | dirname }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  loop: "{{ _systemd_slice_slices | selectattr('state', '==', 'present') | selectattr('dropin') }}"
+  loop_control:
+    loop_var: __systemd_slice_slice
+    label: "{{ __systemd_slice_slice.unit }}"
+
+- name: Write the slices' units and drop-ins
+  ansible.builtin.template:
+    src: etc/systemd/system/slice.slice.j2
+    dest: "{{ __systemd_slice_slice.path }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop: "{{ _systemd_slice_slices | selectattr('state', '==', 'present') }}"
+  loop_control:
+    loop_var: __systemd_slice_slice
+    label: "{{ __systemd_slice_slice.unit }}"
+  register: __systemd_slice_units
+  notify:
+    - Reload systemd for the slices
+    - Apply the limits to the running slices
+
+# For the handler that applies the new limits to the slices that are already running
+- name: Remember the slices whose limits changed
+  ansible.builtin.set_fact:
+    _systemd_slice_changed: >-
+      {{ _systemd_slice_changed + __systemd_slice_units.results | select('changed')
+         | map(attribute='__systemd_slice_slice.unit') | list }}

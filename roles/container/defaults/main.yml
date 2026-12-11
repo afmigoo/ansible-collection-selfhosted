@@ -63,6 +63,16 @@ container_network: ""
 # network once; later changes need it removed first (podman network rm, with its containers stopped)
 container_network_extra: []
 
+# The slice to run the container in, by its name without the prefix, e.g. media for selfhosted-media.slice from
+# afmigoo.selfhosted.systemd_slice, whose unit file must exist. A root-owned drop-in puts the service user's whole
+# systemd (user@<uid>.service) in it, so every container of the user moves along, and containers that share a user must
+# pass the same value (checked within a run only; a later run that differs moves the user, with a warning). Moving
+# restarts them all. Out of user-<uid>.slice the user loses systemd's per-user TasksMax=33%. "" leaves the user's
+# systemd in user.slice
+container_systemd_slice: ""
+# Put before container_systemd_slice to make the slice's unit; afmigoo.selfhosted.systemd_slice's prefix, if set
+container_systemd_slice_prefix: "{{ systemd_slice_prefix | default('selfhosted-') }}"
+
 # Subordinate id ranges are handed out from here when the service user has none
 container_subid_start: 100000
 container_subid_count: 65536

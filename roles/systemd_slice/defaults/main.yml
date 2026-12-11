@@ -1,0 +1,34 @@
+---
+# Master gate, the role does nothing unless enabled
+systemd_slice_enable: false
+
+# Put before every entry's name to make its unit, <prefix><name>.slice. A dash in a unit name makes a child slice, so
+# with the default every slice sits under selfhosted.slice (selfhosted-media.slice). '' for bare names (media.slice).
+# afmigoo.selfhosted.container and systemd_service take a slice's name without the prefix and default their own
+# prefix variables to this one, so set it in the inventory if you change it
+systemd_slice_prefix: selfhosted-
+
+# One slice per entry. Entries (see meta/argument_specs.yml) give either of:
+#   name: a slice of the role's own, the unit file /etc/systemd/system/<prefix><name>.slice. Lowercase letters, digits
+#     and _, with single dashes between them; a dash makes it a child of the slice named by what comes before it
+#     (media-photos is a child of media), which counts towards the parent's limits as well as its own
+#   unit: a slice systemd already has or makes up itself, e.g. system.slice, user.slice, machine.slice or the
+#     selfhosted.slice above the role's own; the role writes /etc/systemd/system/<unit>.d/50-selfhosted-resources.conf
+#     and never touches its unit
+#   resources: systemd resource-control directives for [Slice], written as <key>=<value> lines, e.g. {MemoryMax: 6G,
+#     CPUQuota: 400%, IOWeight: 50} (man systemd.resource-control)
+#   extra: raw lines for [Slice], after resources
+#   state: present (default) or absent, which removes a name's unit (failing while units are still in the slice) or a
+#     unit's drop-in
+systemd_slice_slices: []
+
+# Private, not meant to be overridden: defaults of the optional entry keys
+_systemd_slice_slice_defaults:
+  resources: {}
+  extra: []
+  state: present
+# Private: the line that marks a unit file or drop-in as the role's own. The role changes or removes a file at one of
+# its paths only when it carries this line
+_systemd_slice_marker: "# Managed by afmigoo.selfhosted.systemd_slice"
+# Private: slices built into systemd, without a unit file the role could see
+_systemd_slice_builtin: [-.slice, init.slice, system.slice]

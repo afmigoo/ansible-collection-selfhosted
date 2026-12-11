@@ -1,0 +1,102 @@
+---
+# The containers run under the service user's systemd, user@<uid>.service, a system unit: Slice= in a root-owned
+# drop-in on it puts the whole user, and so every container of it, in the slice. Slice= belongs in [Service].
+# Read-only, so it also runs in check mode
+- name: Read the user's slice drop-in
+  ansible.builtin.command: cat /etc/systemd/system/user@{{ _container_uid }}.service.d/50-selfhosted-slice.conf
+  register: __container_slice_dropin_old
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+# Another run (another playbook, say) put the user in another slice; the user moves now, with all its containers
+- name: Warn when the user moves to another slice
+  ansible.builtin.debug:
+    msg: >-
+      Warning: {{ container_user }}'s systemd is in {{ __container_old_slice }}, set by another run;
+      {{ container_name }} moves it, and every container of the user, to
+      {{ _container_slice if _container_slice | length > 0 else 'user-' ~ _container_uid ~ '.slice' }}. Containers of
+      one user must pass the same container_systemd_slice, in every playbook.
+  vars:
+    __container_old_slice: >-
+      {{ __container_slice_dropin_old.stdout | regex_findall('(?m)^Slice=(\S+)') | first | default('') }}
+  when:
+    - __container_slice_dropin_old.rc == 0
+    - __container_old_slice != _container_slice
+
+- name: Create the drop-in directory of the user's systemd
+  ansible.builtin.file:
+    path: /etc/systemd/system/user@{{ _container_uid }}.service.d
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  when: _container_slice | length > 0
+
+# The same for every container of the user, so runs of different playbooks leave it as it is
+- name: Put the user's systemd in the slice
+  ansible.builtin.copy:
+    content: |
+      # Managed by Ansible (afmigoo.selfhosted.container): every container of {{ container_user }} runs in this slice
+      [Service]
+      Slice={{ _container_slice }}
+    dest: /etc/systemd/system/user@{{ _container_uid }}.service.d/50-selfhosted-slice.conf
+    owner: root
+    group: root
+    mode: "0644"
+  register: __container_slice_dropin
+  when: _container_slice | length > 0
+
+- name: Take the user's systemd out of its slice
+  ansible.builtin.file:
+    path: /etc/systemd/system/user@{{ _container_uid }}.service.d/50-selfhosted-slice.conf
+    state: absent
+  register: __container_slice_dropin_removed
+  when: _container_slice | length == 0
+
+# Read-only, so it also runs in check mode
+- name: Read whether systemd has read the user's drop-ins
+  ansible.builtin.systemd_service:
+    name: user@{{ _container_uid }}.service
+  register: __container_user_manager_loaded
+
+# systemd reads the drop-in now, also one that an interrupted run wrote, so the Slice property below is the one the
+# user's systemd gets on its next start
+- name: Reload systemd for the slice drop-in
+  ansible.builtin.systemd_service:
+    daemon_reload: true
+  when: >-
+    __container_slice_dropin is changed or __container_slice_dropin_removed is changed
+    or __container_user_manager_loaded.status.NeedDaemonReload | default('no') == 'yes'
+  register: __container_slice_reload
+
+# Where the user's systemd runs now, from its cgroup (/<slices>/user@<uid>.service), against where systemd puts it
+# (Slice): a run that stopped between writing the drop-in and reloading or restarting still moves it on the next run
+- name: Read where the user's systemd runs
+  ansible.builtin.systemd_service:
+    name: user@{{ _container_uid }}.service
+  register: __container_user_manager
+
+# Another drop-in on user@<uid>.service (systemctl edit) that sets Slice= wins over the role's; restarting would never
+# move the user there. Skipped in check mode when a reload is due, since systemd hasn't read the drop-in then
+- name: Check no other drop-in sets the user's slice
+  ansible.builtin.assert:
+    that:
+      - __container_user_manager.status.Slice | default('') == __container_wanted_slice
+    fail_msg: >-
+      systemd puts user@{{ _container_uid }}.service ({{ container_user }}) in
+      {{ __container_user_manager.status.Slice | default('') }}, not {{ __container_wanted_slice }}: another drop-in
+      sets Slice= (systemctl cat user@{{ _container_uid }}.service). Remove its Slice= line, or set
+      container_systemd_slice to match.
+    quiet: true
+  vars:
+    __container_wanted_slice: "{{ _container_slice if _container_slice | length > 0 else 'user-' ~ _container_uid ~ '.slice' }}"
+  when: not (ansible_check_mode and __container_slice_reload is not skipped)
+
+- name: Remember whether the user's systemd has to move
+  vars:
+    __container_cgroup: "{{ (__container_user_manager.status.ControlGroup | default('')).split('/') }}"
+  ansible.builtin.set_fact:
+    _container_slice_moves: >-
+      {{ __container_cgroup | length > 2 and __container_cgroup[-2]
+         != (_container_slice if _container_slice | length > 0 else 'user-' ~ _container_uid ~ '.slice') }}

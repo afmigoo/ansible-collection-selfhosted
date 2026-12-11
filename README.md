@@ -12,6 +12,7 @@ container a Quadlet unit in that user's systemd.
 |------|--------------|
 | `afmigoo.selfhosted.container` | Library role for the app roles: one container per call; several calls may share one account (`container_home`), a private Quadlet network and unit ordering. Creates the service account `container_user` (default `selfhosted-<name>`, home `container_home`, default `container_base_dir/<name>`, default base dir `/var/lib/selfhosted`) with a subuid/subgid range and lingering, pulls or builds the image as that user, writes the Quadlet unit and starts it |
 | `afmigoo.selfhosted.systemd_service` | Library role for services that run on the host: one systemd system unit per call, under its own system account (default `selfhosted-<name>`), from the caller's raw `[Unit]` and `[Service]` lines, with secrets in a root-only EnvironmentFile; `state: absent` removes it |
+| `afmigoo.selfhosted.systemd_slice` | Systemd slices with resource limits: a unit file `selfhosted-<name>.slice` per slice of its own (children of `selfhosted.slice`), a drop-in for slices systemd already has (`system.slice`, `user.slice`, `selfhosted.slice`); changed limits reach running slices without a restart. Containers and host services join one with `container_systemd_slice`, `systemd_service_slice`, `s3_mount_systemd_slice` or an app role's `<app>_systemd_slice` |
 | `afmigoo.selfhosted.s3_mount` | Mounts S3 buckets (any S3-compatible backend, e.g. Cloudflare R2) on the host at `/srv/s3/<name>` with the distro's rclone and a full VFS cache, one systemd unit per bucket via `systemd_service`, for containers to use through `container_host_mounts` |
 | `afmigoo.selfhosted.dufs` | dufs file server (web UI and WebDAV) on `127.0.0.1:8080` for a reverse proxy, run with `container`; one root per instance, such as an `s3_mount` bucket, accounts with SHA-512 crypt password hashes in a 0600 config file, upload on, delete, search and zip off by default |
 | `afmigoo.selfhosted.immich` | Immich photo server: server, machine learning, Postgres and Valkey as four containers of one account on a private network, server on `127.0.0.1:2283` for a reverse proxy; media in `/srv/<name>`, any folder movable elsewhere; system config rendered from variables |
@@ -39,6 +40,7 @@ you (e.g. `harden_ufw_allowed_ports` in `afmigoo.provision.harden`); the
 |----------|-------|
 | `afmigoo.selfhosted.minecraft` | `minecraft` |
 | `afmigoo.selfhosted.minecraft_from_scratch` | `afmigoo.provision.base`, `harden` and `podman`, then `minecraft` |
+| `afmigoo.selfhosted.systemd_slice` | `systemd_slice` |
 | `afmigoo.selfhosted.s3_mount` | `s3_mount` |
 | `afmigoo.selfhosted.dufs` | `dufs` |
 | `afmigoo.selfhosted.dufs_from_scratch` | `afmigoo.provision.base`, `harden` and `podman`, then `dufs` |
@@ -46,7 +48,7 @@ you (e.g. `harden_ufw_allowed_ports` in `afmigoo.provision.harden`); the
 | `afmigoo.selfhosted.immich_from_scratch` | `afmigoo.provision.base`, `harden` and `podman`, then `immich` |
 | `afmigoo.selfhosted.caddy` | `caddy` |
 | `afmigoo.selfhosted.wireguard` | `wireguard` |
-| `afmigoo.selfhosted.verify` | the `verification` entry point of every app role whose `<role>_enable` is true |
+| `afmigoo.selfhosted.verify` | the `verification` entry point of every role but the library roles (`container`, `systemd_service`) whose `<role>_enable` is true |
 
 Each app has two playbooks: `<app>` applies only its role and expects podman
 on the host already, and `<app>_from_scratch` installs what the role needs first (with
@@ -113,6 +115,7 @@ Install podman with `afmigoo.provision`, then run the server:
     minecraft_enable_rcon: true
     minecraft_rcon_password: "{{ vault_minecraft_rcon_password }}"
     minecraft_resources: {MemoryMax: 4G}   # passed through to the container's container_resources
+    # minecraft_systemd_slice: games        # run in selfhosted-games.slice (see Systemd slices)
   roles:
     - role: afmigoo.provision.podman
     - role: afmigoo.selfhosted.minecraft
@@ -186,6 +189,7 @@ password as `MCRCON_PASS`, so `mcrcon` needs no `-p`.
         #   vfs_fast_fingerprint: true  # a bare flag
         #   vfs_cache_max_age: false    # drops a default (24h)
         # state: absent                 # remove the unit, env file and cache
+    # s3_mount_systemd_slice: storage   # every mount's unit in selfhosted-storage.slice (see Systemd slices)
   roles:
     - role: afmigoo.selfhosted.s3_mount
 ```
@@ -248,6 +252,12 @@ would hide the mount from the host, and `NoNewPrivileges=` breaks the setuid
 directories (Ubuntu 26.04), the role allows `/srv/s3/*` in
 `/etc/apparmor.d/local/fusermount3` and reloads the profile.
 
+The units run in `system.slice`. `s3_mount_systemd_slice` puts all of them
+in a slice from `systemd_slice` instead (`Slice=` in each unit, through
+`systemd_service_slice`, so the same prefix and the same check that the
+slice exists apply); changing it restarts the mounts, and with them the
+containers that use them.
+
 ### dufs
 
 ```yaml
@@ -280,6 +290,8 @@ directories (Ubuntu 26.04), the role allows `/srv/s3/*` in
     # dufs_allow_search: false              # default; walks the whole tree per search
     # dufs_allow_archive: false             # default; zip downloads read every file
     # dufs_hidden: [".cache", "*.tmp"]      # names left out of listings
+    # dufs_resources: {MemoryMax: 512M}     # systemd resource limits for the container (container_resources)
+    # dufs_systemd_slice: media             # run in selfhosted-media.slice (see Systemd slices)
   roles:
     - role: afmigoo.selfhosted.s3_mount
     - role: afmigoo.selfhosted.dufs
@@ -437,6 +449,7 @@ unaffected.
     # immich_user_groups: [selfhosted-s3]   # existing host groups selfhosted-immich also joins
     # immich_server_env: {TZ: Europe/Berlin}   # also immich_ml_env, immich_postgres_env, immich_redis_env
     # immich_server_resources: {MemoryMax: 2G}   # also immich_ml_resources, immich_db_resources, immich_redis_resources
+    # immich_systemd_slice: media           # all four containers in selfhosted-media.slice (see Systemd slices)
   roles:
     - role: afmigoo.selfhosted.immich
 ```
@@ -490,6 +503,8 @@ leaves it, and the private network has only IPv4 anyway.
 Postgres container) and `immich_redis_resources` each pass systemd
 resource-control directives through to that container's `container_resources`,
 e.g. `{MemoryMax: 2G}`.
+`immich_systemd_slice` puts all four in one slice (`container_systemd_slice`):
+they share `selfhosted-immich`, and a slice holds the account's whole systemd.
 
 `immich_external_libraries` mounts host directories read-only into the server,
 each `{host, path}` with `path` outside `/data`, `/config` and `/usr/src`
@@ -583,6 +598,7 @@ very first run.
     #   CLOUDFLARE_API_TOKEN: "{{ vault_cloudflare_token }}"
     # caddy_modules: [github.com/caddyserver/replace-response]  # built in with xcaddy
     # caddy_resources: {MemoryMax: 1G}      # passed through to the container's container_resources
+    # caddy_systemd_slice: web              # run in selfhosted-web.slice (see Systemd slices)
   roles:
     - role: afmigoo.selfhosted.caddy
 ```
@@ -794,6 +810,136 @@ the server's address through the tunnel); fill in the device's own private key
 preshared key if it has one, which the output leaves out. Keep the VPN subnet
 clear of the host's LAN.
 
+### Systemd slices
+
+```yaml
+- name: Systemd slices
+  hosts: storage
+  gather_facts: false
+  become: true
+  vars:
+    systemd_slice_enable: true
+    # systemd_slice_prefix: selfhosted-     # default; '' for bare names
+    systemd_slice_slices:
+      # Slices systemd already has get a drop-in (unit: the full unit name)
+      - unit: system.slice                  # sshd, journald, s3_mount and the other host services
+        resources: {CPUWeight: 400, MemoryLow: 512M}
+      - unit: user.slice                    # logins, and rootless containers without a slice
+        resources: {MemoryHigh: 2G, MemoryMax: 3G}
+      - unit: selfhosted.slice              # the parent of every selfhosted-<name>.slice below
+        resources: {MemoryHigh: 10G, MemoryMax: 12G, TasksMax: 4096}
+      # Slices of the role's own get a unit file, selfhosted-<name>.slice
+      - name: media                         # selfhosted-media.slice
+        resources: {MemoryMax: 6G, IOWeight: 50}   # IOWeight only with an IO scheduler that honours it (BFQ)
+        # extra: []                         # raw [Slice] lines, after resources
+      - name: media-photos                  # selfhosted-media-photos.slice, a child of media
+        resources: {MemoryMax: 4G}
+      - name: web
+        resources: {MemoryMax: 1G}
+      # - name: old
+      #   state: absent                     # removes the unit; fails while anything is still in the slice
+    # Then, in the app roles' vars (the name without the prefix):
+    immich_systemd_slice: media-photos
+    dufs_systemd_slice: media
+    caddy_systemd_slice: web
+  roles:
+    - role: afmigoo.selfhosted.systemd_slice   # first: the app roles check their slice exists
+    - role: afmigoo.selfhosted.immich
+    - role: afmigoo.selfhosted.dufs
+    - role: afmigoo.selfhosted.caddy
+```
+
+A slice is a node in the kernel's cgroup tree whose limits cover everything
+under it. An entry with `name` gets a unit file of its own,
+`/etc/systemd/system/<prefix><name>.slice`, holding `resources` as
+`<key>=<value>` lines (`man systemd.resource-control` for the directives)
+and then the `extra` lines. A dash in a unit name makes it a child of the
+slice named by what comes before it, so `media-photos` sits under `media`,
+counts towards its limits as well as its own, and every slice of the
+role's own sits under `selfhosted.slice`:
+
+```
+-.slice
+├── system.slice                    host services (sshd, s3_mount, systemd_service units)
+├── user.slice                      logins, and rootless containers without a slice
+└── selfhosted.slice                made up by systemd; no limits until an entry gives it some
+    ├── selfhosted-media.slice
+    │   └── selfhosted-media-photos.slice
+    └── selfhosted-web.slice
+```
+
+An entry with `unit` instead names a slice systemd already has, or makes up
+itself as `selfhosted.slice` (it has no unit file, so it limits nothing until
+an entry `unit: selfhosted.slice` gives it limits). The role writes
+`/etc/systemd/system/<unit>.d/50-selfhosted-resources.conf` for it and never
+touches the slice's own unit. A `name` whose unit systemd already has (with
+prefix `''`, `name: user`, or one of the built-in `-.slice`, `init.slice`
+and `system.slice`) fails; give it as `unit` instead. Every file the role
+writes carries the line `# Managed by afmigoo.selfhosted.systemd_slice`,
+and the role replaces or removes a file at one of its paths only when it
+has that line: an admin's own unit file there (a `systemctl edit --full`
+copy, say) makes it fail instead.
+
+The example above is a profile for a host that runs apps next to its own
+services: `system.slice` gets more CPU than its siblings when the CPU is
+busy (`CPUWeight=400`, the default is 100) and keeps 512 MiB the kernel
+reclaims only when nothing else is left (`MemoryLow=`), so sshd and the
+S3 mounts stay responsive while the apps are under pressure; the apps
+together are throttled above 10 GiB and killed above 12 GiB, and each slice
+has its own cap. Weights only share a busy CPU, they never idle it, which
+is why the profile has no `CPUQuota=`. cgroup v2 caps a child's effective
+`MemoryLow=` (and `MemoryMin=`) at its parent's, so protection given to
+`selfhosted-media.slice` counts only once `selfhosted.slice` has at least as
+much. Rootless containers outside a slice of their own run in `user.slice`,
+so limits there cover them and logins together; `user.slice` above caps
+both at 3 GiB.
+
+A user's systemd that moves out of `user-<uid>.slice` also leaves that
+slice's limits behind: systemd's `TasksMax=33%` of the kernel's task limit
+for each user (`user-.slice.d/10-defaults.conf`) and any cap on
+`user.slice`. Containers in a slice of the role's own are limited only by
+that slice and its parents, so give `selfhosted.slice` a `TasksMax=` (the
+profile's 4096) besides its memory caps, against a fork bomb in one
+container taking the host's task limit.
+
+IO limits (`IOWeight=`, `IOReadBandwidthMax=`, ...) work only on
+system-level slices and units, such as the slices here and
+`systemd_service` units: a user's systemd gets only the pids, memory and
+cpu controllers delegated, so IO directives in `container_resources` or an
+app role's `<app>_resources` do nothing for a rootless container. On a
+slice they cover everything in it, containers included, and only with an IO
+scheduler that honours them (`IOWeight=` needs BFQ; the default for most
+disks, none or mq-deadline, ignores weights).
+
+A container joins a slice with `container_systemd_slice` (an app role's
+`<app>_systemd_slice`) and a host service with `systemd_service_slice` (the
+S3 mounts with `s3_mount_systemd_slice`), each the slice's name without the
+prefix; their prefix variables default to
+`systemd_slice_prefix`, so set that in the inventory when you change it. A
+unit in a slice systemd has no unit file for runs in an implicit one without
+limits, so both roles fail while the slice's unit file is missing (in check
+mode they only say so): run `systemd_slice` first. A container's slice moves
+its user's whole systemd (see Container below).
+
+The role reloads systemd once for the whole list. That updates the limits
+systemd reports for a slice that is already running, but not the cgroup
+files the kernel enforces, so the role then starts a throwaway unit
+(`systemd-run --slice=<unit> /bin/true`) in each running slice whose file
+changed, which makes systemd write them; nothing in the slice restarts. The
+`verification` entry point checks only that systemd has loaded the role's
+files, not the limits the kernel enforces.
+
+`state: absent` stops a `name`'s slice and removes its unit, but fails while
+anything would end up in an implicit slice without limits: a unit systemd
+has loaded in it (`SliceOf=`: one that runs there or has `Slice=<unit>`,
+child slices included), or the unit file of a child slice
+(`/etc/systemd/system/<name>-*.slice`), unless the same run removes that
+child too. A unit file that sets `Slice=<unit>` but isn't loaded
+(disabled, never started) isn't seen, nor is a child slice the same run
+adds. Move those units to another slice (or none) first.
+For a `unit` it removes only the role's drop-in, and the slice's limits go
+back to systemd's defaults.
+
 ### Container (for app roles)
 
 `container` does nothing alone. An app role includes it once per container,
@@ -833,6 +979,7 @@ with its inputs as `vars:` and `apply: tags:` so the app's tags reach it:
     # container_service_extra: []               # raw [Service] lines, after (and overriding) the role's
     # container_network: ""                     # private Quadlet network shared by the user's containers
     # container_network_extra: []               # raw [Network] lines, e.g. [Subnet=10.89.0.0/24]
+    # container_systemd_slice: ""               # e.g. media: the user's systemd in selfhosted-media.slice (below)
     container_restart: "{{ __myapp_config is changed }}"           # restart for the app's own config files
   tags: [myapp]
 ```
@@ -870,6 +1017,32 @@ creates `/var/lib/cni` if it's missing: podman 4 otherwise hides all of
 configs, so the containers fail with "network not found". The account's comment is
 taken from its home's name, and a build context is `~/build-<name>` when the
 home isn't named after the container.
+
+`container_systemd_slice` puts the container in a slice from
+`afmigoo.selfhosted.systemd_slice`, by its name without the prefix
+(`container_systemd_slice_prefix`, by default `systemd_slice_prefix`, else
+`selfhosted-`). A rootless container runs under its user's systemd,
+`user@<uid>.service`, which sits in `user.slice`; the role puts that unit
+itself in the slice with a root-owned drop-in,
+`/etc/systemd/system/user@<uid>.service.d/50-selfhosted-slice.conf`
+(`[Service]` `Slice=`). So the slice holds every container of the account:
+calls that share a `container_user` must pass the same slice, and the role
+fails when two calls in one run disagree. It can only check that within one
+run: a later run (another playbook, say) that passes another slice for the
+same account moves it there, with a warning. The role also fails when
+another drop-in on `user@<uid>.service` (e.g. from `systemctl edit`) sets
+`Slice=` to something else, since that one wins. Moving a running unit to
+another slice takes a restart, so when the user's systemd doesn't run where
+it should (in the slice, or in `user-<uid>.slice` for `""`, which removes the
+drop-in) the role restarts it, and with it all of the account's containers;
+a run interrupted before that restart catches up on the next run. A change
+of the account's groups (`container_host_mounts`' `group`) in the same call
+shares that one restart. The role fails while the slice has no unit file,
+since systemd would quietly make up one without limits; run `systemd_slice`
+first. Out of `user-<uid>.slice`, the account loses systemd's per-user
+`TasksMax=33%` and any limits on `user.slice` (see Systemd slices).
+`container_resources` still limits each container on its own, inside the
+slice.
 
 One `include_role` per container, not a loop: the handlers of a looped
 `include_role` see only the last item's variables, so they would restart the
@@ -965,6 +1138,7 @@ once per unit:
       - Type=notify
       - ExecStart=/usr/bin/myservice --listen 127.0.0.1:9000
     systemd_service_secret_env: {API_TOKEN: "{{ vault_myservice_token }}"}   # /etc/selfhosted/myservice.env, 0600
+    # systemd_service_slice: media                      # run in selfhosted-media.slice (see Systemd slices)
     # systemd_service_state: absent                     # stop, disable, remove the unit and env file
   tags: [myservice]
 ```
@@ -975,6 +1149,10 @@ overrides the role's default. systemd reads the env file as root before it
 drops to `User=`, so the service user can't read it. A changed unit or env
 file restarts the service. `absent` keeps the user and its home, since other
 units may share them (they must then also share `systemd_service_home`).
+`systemd_service_slice` writes `Slice=<prefix><name>.slice` into `[Service]`,
+the prefix from `systemd_service_slice_prefix` (by default
+`systemd_slice_prefix`, else `selfhosted-`); the role fails while that slice
+has no unit file (see Systemd slices).
 
 ## Development
 
@@ -990,21 +1168,24 @@ make build      # collection tarball
 
 ### Molecule tests
 
-`extensions/molecule/` has two scenarios per role (`container`, `systemd_service`, `s3_mount`, `caddy`,
+`extensions/molecule/` has two scenarios per role (`container`, `systemd_service`, `systemd_slice`, `s3_mount`, `caddy`,
 `minecraft`, `dufs`, `immich`, `wireguard`): `<role>-defaults` runs it with only the variables it requires, from `roles/<role>/vars/test.yml`
 (`import_role` with `vars_from: test`), and `<role>-full` with every feature at once, from
 `roles/<role>/vars/test-full.yml` (the role never loads these files itself). Each boots its VMs with
 vagrant-libvirt (Debian 13, Ubuntu 24.04 and 26.04 unless noted), runs prepare, converge, idempotence and verify
-on all of them at once, and destroys them. The `caddy`, `s3_mount`, `systemd_service`, `dufs` and `wireguard` scenarios and `immich-defaults` also run
-converge in check mode on the fresh hosts first.
+on all of them at once, and destroys them. The `caddy`, `s3_mount`, `systemd_service`, `systemd_slice`, `dufs` and `wireguard` scenarios, `immich-defaults` and
+`playbook-systemd_slice` also run converge in check mode on the fresh hosts first.
 
 Keep the tests small. `prepare.yml` only provides what the role needs on a fresh host (podman, the Garage S3
 server for `s3_mount`, a tmpfs with a file for `dufs`, a backend, the lowered `net.ipv4.ip_unprivileged_port_start` and a dummy interface's address for `caddy`, the same
 address for `container`, `wireguard-tools`, HTTP servers on every address and WireGuard clients in network namespaces
-for `wireguard`), and a
-`-full` scenario reuses its `<role>-defaults` scenario's `prepare.yml`. `verify.yml` is a read-only smoke test from the
+for `wireguard`). When a
+`-full` scenario needs more on the host, its own `prepare.yml` imports its `<role>-defaults` scenario's (if there is
+one) and adds it, such as the slice unit that stands in for one from `systemd_slice`. `verify.yml` is a read-only smoke test from the
 outside: the role's `verification` entry point (unit active, container running, bucket mounted, port open), plus
 an HTTP request or a file the role writes where that's quick. It never restarts, reconfigures or re-runs the role.
+Whether systemd did its job (a unit runs in its slice, a limit reached the cgroup) is checked only there, against the
+literal values in the test vars; the roles' `verification` entry points check that systemd was configured.
 
 - `caddy-full` compiles Caddy with the Cloudflare DNS module and `caddy-ratelimit` (`caddy_modules`), and checks that
   the 4th request a minute to a site's raw `rate_limit` block gets 429, so it needs 1 vCPU and 2 GiB per VM (6 GiB);
@@ -1015,6 +1196,10 @@ an HTTP request or a file the role writes where that's quick. It never restarts,
 - `immich-defaults` runs Immich without machine learning, `immich-full` runs it
   with machine learning (smart search, faces and OCR off, so no models are downloaded), a folder off the media dir
   and an external library; both need 2 vCPU and 3 GiB each (9 GiB, so usually `SERIAL=1`).
+- `systemd_slice-full` puts drop-ins on `system.slice`, which is running, so verify reads its new limits back from
+  its cgroup files, and on the parent systemd makes up for the role's own slices; `systemd_slice-defaults` and
+  `systemd_slice-full` need nothing on the host and have no `prepare.yml`. `playbook-systemd_slice` runs the
+  `systemd_slice` playbook with the role's `vars/test.yml`.
 - `playbook-minecraft_from_scratch` tests the `minecraft_from_scratch` playbook with the roles
   it pulls in from `afmigoo.provision`: no `prepare.yml`, so the playbook sets up
   and hardens bare hosts and installs podman, then the verify playbooks of both collections check

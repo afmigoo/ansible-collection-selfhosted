@@ -7,15 +7,54 @@
       - systemd_service_home is match('^/.+[^/]$')
       - systemd_service_state in ['present', 'absent']
       - systemd_service_secret_env.keys() | reject('match', '^[A-Za-z_][A-Za-z0-9_]*$') | list | length == 0
+      - systemd_service_slice is match('^([a-z0-9_]+(-[a-z0-9_]+)*)?$')
+      - systemd_service_slice_prefix is match('^([a-z0-9_]+-)*$')
     fail_msg: >-
       systemd_service_name must be lowercase letters, digits, _ and - (up to 64 characters), systemd_service_user a
       valid user name (up to 32 characters), systemd_service_home an absolute path, systemd_service_state present
-      or absent, and the systemd_service_secret_env keys environment variable names. Got name
-      '{{ systemd_service_name }}', user '{{ systemd_service_user }}', home '{{ systemd_service_home }}', state
-      '{{ systemd_service_state }}', secret keys {{ systemd_service_secret_env.keys() | list }}.
+      or absent, the systemd_service_secret_env keys environment variable names, systemd_service_slice empty or a
+      slice's name without the prefix and .slice (lowercase letters, digits and _, with single dashes between them),
+      and systemd_service_slice_prefix '' or ending in a dash. Got name '{{ systemd_service_name }}', user
+      '{{ systemd_service_user }}', home '{{ systemd_service_home }}', state '{{ systemd_service_state }}', secret keys
+      {{ systemd_service_secret_env.keys() | list }}, slice '{{ systemd_service_slice }}', prefix
+      '{{ systemd_service_slice_prefix }}'.
     quiet: true
 
 - name: Remember the unit's paths
   ansible.builtin.set_fact:
     _systemd_service_unit_path: /etc/systemd/system/{{ systemd_service_name }}.service
     _systemd_service_env_path: /etc/selfhosted/{{ systemd_service_name }}.env
+    _systemd_service_slice: >-
+      {{ (systemd_service_slice_prefix ~ systemd_service_slice ~ '.slice') if systemd_service_slice | length > 0 else '' }}
+
+# systemd runs a unit whose slice has no unit file in an implicit slice without limits, so the slice must exist
+# (afmigoo.selfhosted.systemd_slice writes it). Read-only, so it also runs in check mode
+- name: Slice
+  when:
+    - systemd_service_state == 'present'
+    - _systemd_service_slice | length > 0
+  block:
+    - name: Look up the slice
+      ansible.builtin.systemd_service:
+        name: "{{ _systemd_service_slice }}"
+      register: __systemd_service_slice
+
+    - name: Check the slice exists
+      ansible.builtin.assert:
+        that:
+          - __systemd_service_slice.status.FragmentPath | default('') | length > 0
+        fail_msg: >-
+          systemd_service_slice: {{ _systemd_service_slice }} has no unit file. Create it first (e.g. with
+          afmigoo.selfhosted.systemd_slice), or check the name and systemd_service_slice_prefix.
+        quiet: true
+      when: not ansible_check_mode
+
+    # In check mode the slice the same run would create doesn't exist yet
+    - name: Note a slice that doesn't exist yet
+      ansible.builtin.debug:
+        msg: >-
+          Check mode: {{ _systemd_service_slice }} has no unit file yet. A real run fails unless something creates it
+          first.
+      when:
+        - ansible_check_mode
+        - __systemd_service_slice.status.FragmentPath | default('') | length == 0

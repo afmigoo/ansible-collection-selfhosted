@@ -1,0 +1,20 @@
+---
+- name: Systemd slices
+  when: systemd_slice_enable | bool
+  block:
+    - name: Preparation
+      ansible.builtin.import_tasks: preparation.yml
+      tags: [systemd_slice, always]
+
+    - name: Removed slices
+      ansible.builtin.import_tasks: _main/absent.yml
+      tags: [systemd_slice, systemd_slice_units]
+
+    - name: Present slices
+      ansible.builtin.import_tasks: _main/present.yml
+      tags: [systemd_slice, systemd_slice_units]
+
+# Roles later in the play (afmigoo.selfhosted.container, systemd_service) check that the slice they are given is loaded
+- name: Load the slices
+  ansible.builtin.meta: flush_handlers
+  tags: [always]

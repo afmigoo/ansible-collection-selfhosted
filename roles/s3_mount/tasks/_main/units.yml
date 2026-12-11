@@ -27,6 +27,7 @@
     systemd_service_state: "{{ __s3_mount_bucket.state }}"
     systemd_service_user: "{{ _s3_mount_user }}"
     systemd_service_home: "{{ _s3_mount_home }}"
+    systemd_service_slice: "{{ s3_mount_systemd_slice }}"
     systemd_service_unit:
       - Description=S3 mount {{ __s3_mount_bucket.name }} (afmigoo.selfhosted)
       - Wants=network-online.target

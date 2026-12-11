@@ -52,3 +52,7 @@ minecraft_verify_timeout: 600
 # Systemd resource-control directives for the container's unit, passed through to container_resources (e.g.
 # {MemoryMax: 3G})
 minecraft_resources: {}
+
+# The systemd slice to run the container in, by its name without the prefix (e.g. web for selfhosted-web.slice from
+# afmigoo.selfhosted.systemd_slice), passed through to container_systemd_slice; "" for none
+minecraft_systemd_slice: ""

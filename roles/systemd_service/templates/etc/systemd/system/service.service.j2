@@ -11,6 +11,9 @@ User={{ systemd_service_user }}
 Group={{ systemd_service_user }}
 Restart=on-failure
 RestartSec=5
+{% if _systemd_service_slice | length > 0 %}
+Slice={{ _systemd_service_slice }}
+{% endif %}
 {% if systemd_service_secret_env | length > 0 %}
 EnvironmentFile={{ _systemd_service_env_path }}
 {% endif %}

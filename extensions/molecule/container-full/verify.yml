@@ -29,6 +29,44 @@
         fail_msg: "MemoryMax: {{ __container_unit.status.MemoryMax | default('unknown') }}."
         quiet: true
 
+    # container_systemd_slice (test-full.yml) put the user's systemd in selfhosted-molecule.slice (prepare.yml), and
+    # with it the container's process
+    - name: Read busybox-web's user's systemd
+      ansible.builtin.systemd_service:
+        name: user@{{ ansible_facts.getent_passwd['selfhosted-busybox-web'][1] }}.service
+      register: __container_user_manager
+
+    - name: Read the container's main process id
+      become: true
+      become_user: selfhosted-busybox-web
+      environment:
+        XDG_RUNTIME_DIR: /run/user/{{ ansible_facts.getent_passwd['selfhosted-busybox-web'][1] }}
+      ansible.builtin.command: podman container inspect --format {{ '{{' }}.State.Pid{{ '}}' }} busybox-web
+      register: __container_pid
+      changed_when: false
+      check_mode: false
+
+    - name: Read the process's cgroup
+      ansible.builtin.slurp:
+        src: /proc/{{ __container_pid.stdout | trim }}/cgroup
+      register: __container_cgroup
+
+    - name: Check the user's systemd and the container run in the slice
+      vars:
+        __container_user_cgroup: >-
+          /selfhosted.slice/selfhosted-molecule.slice/user@{{ ansible_facts.getent_passwd['selfhosted-busybox-web'][1]
+          }}.service
+        __container_cgroup_path: "{{ (__container_cgroup.content | b64decode).splitlines() | first }}"
+      ansible.builtin.assert:
+        that:
+          - __container_user_manager.status.Slice == 'selfhosted-molecule.slice'
+          - __container_user_manager.status.ControlGroup == __container_user_cgroup
+          - __container_cgroup_path.startswith('0::' ~ __container_user_cgroup ~ '/')
+        fail_msg: >-
+          User's systemd: Slice {{ __container_user_manager.status.Slice }}, cgroup
+          {{ __container_user_manager.status.ControlGroup }}; container: {{ __container_cgroup_path }}.
+        quiet: true
+
     # The restart backoff every container gets (RestartSteps= needs systemd 254 or newer, which every platform has)
     - name: Check the restart backoff took effect
       ansible.builtin.assert:

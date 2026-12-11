@@ -1,0 +1,15 @@
+#jinja2: lstrip_blocks: True
+# {{ ansible_managed }}
+{{ _systemd_slice_marker }}
+{% if not __systemd_slice_slice.dropin %}
+[Unit]
+Description=Slice {{ __systemd_slice_slice.name }} (afmigoo.selfhosted)
+
+{% endif %}
+[Slice]
+{% for key, value in __systemd_slice_slice.resources | dictsort %}
+{{ key }}={{ ('yes' if value else 'no') if value is boolean else value }}
+{% endfor %}
+{% for line in __systemd_slice_slice.extra %}
+{{ line }}
+{% endfor %}

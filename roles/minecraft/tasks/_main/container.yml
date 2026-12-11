@@ -26,6 +26,7 @@
     container_extra:
       - PodmanArgs=--stop-timeout=60
     container_resources: "{{ minecraft_resources }}"
+    container_systemd_slice: "{{ minecraft_systemd_slice }}"
     container_restart: >-
       {{ __minecraft_eula is changed or __minecraft_properties is changed or __minecraft_rcon is changed
          or __minecraft_mods is changed }}

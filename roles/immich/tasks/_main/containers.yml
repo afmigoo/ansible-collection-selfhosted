@@ -28,6 +28,7 @@
     container_extra:
       - PodmanArgs=--shm-size=128m --stop-timeout=60
     container_resources: "{{ immich_db_resources }}"
+    container_systemd_slice: "{{ immich_systemd_slice }}"
   tags: [immich, immich_containers]
 
 # No password and no volume, as in Immich's docker-compose.yml: only the network reaches it, and it holds only the job
@@ -47,6 +48,7 @@
     container_network_extra: ["Subnet={{ immich_network_subnet }}"]
     container_env: "{{ immich_redis_env }}"
     container_resources: "{{ immich_redis_resources }}"
+    container_systemd_slice: "{{ immich_systemd_slice }}"
   tags: [immich, immich_containers]
 
 # Reads the previews in thumbs through the server's API, never the originals; models are downloaded into the local
@@ -69,6 +71,7 @@
     container_volumes: ["{{ immich_ml_cache_dir }}:/cache"]
     container_env: "{{ {'MACHINE_LEARNING_MODEL_REVISION': 'v2', 'IMMICH_HOST': '0.0.0.0'} | combine(immich_ml_env) }}"
     container_resources: "{{ immich_ml_resources }}"
+    container_systemd_slice: "{{ immich_systemd_slice }}"
   when: immich_ml_enable | bool
   tags: [immich, immich_containers]
 
@@ -109,5 +112,6 @@
            if immich_ml_enable | bool else []) }}
     container_service_extra: [TimeoutStartSec=900]
     container_resources: "{{ immich_server_resources }}"
+    container_systemd_slice: "{{ immich_systemd_slice }}"
     container_restart: "{{ __immich_config_file | default({}) is changed }}"
   tags: [immich, immich_containers]

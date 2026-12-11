@@ -9,6 +9,11 @@ s3_mount_enable: false
 # rclone_args ({}), state (present; absent removes the unit, env file and cache, keeps the empty mountpoint)
 s3_mount_buckets: []
 
+# The systemd slice to run every mount's unit in, by its name without the prefix (e.g. storage for
+# selfhosted-storage.slice from afmigoo.selfhosted.systemd_slice), passed through to systemd_service_slice; "" leaves
+# the units in system.slice
+s3_mount_systemd_slice: ""
+
 # Private, not meant to be overridden: one account and group for every mount, and where mounts and caches live
 _s3_mount_user: selfhosted-s3
 _s3_mount_home: /var/lib/selfhosted/s3

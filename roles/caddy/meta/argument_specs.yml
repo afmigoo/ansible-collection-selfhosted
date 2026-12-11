@@ -141,6 +141,13 @@ argument_specs:
         type: dict
         default: {}
         description: Systemd resource-control directives for the container's unit, passed through to container_resources.
+      caddy_systemd_slice:
+        type: str
+        default: ""
+        description:
+          - The systemd slice to run the container in, by its name without the prefix and .slice (e.g. C(web) for
+            selfhosted-web.slice from afmigoo.selfhosted.systemd_slice), passed through to container_systemd_slice.
+            The slice's unit file must exist.
   verification:
     short_description: Verify Caddy
     description:

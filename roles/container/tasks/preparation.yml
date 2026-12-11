@@ -6,11 +6,16 @@
       - (container_image | length > 0) != (container_build | length > 0)
       - container_build | length == 0 or (container_build.containerfile | default('') | length > 0)
       - container_network is match('^([a-z0-9][a-z0-9_-]{0,62})?$')
+      - container_systemd_slice is match('^([a-z0-9_]+(-[a-z0-9_]+)*)?$')
+      - container_systemd_slice_prefix is match('^([a-z0-9_]+-)*$')
     fail_msg: >-
       container_name must be a valid user name (lowercase, up to 32 characters), exactly one of container_image and
-      container_build (with its containerfile) must be set, and container_network empty or a name of lowercase
-      letters, digits, _ and -. Got name {{ container_name }}, image '{{ container_image }}', build keys
-      {{ container_build.keys() | list }}, network '{{ container_network }}'.
+      container_build (with its containerfile) must be set, container_network empty or a name of lowercase
+      letters, digits, _ and -, container_systemd_slice empty or a slice's name without the prefix and .slice
+      (lowercase letters, digits and _, with single dashes between them), and container_systemd_slice_prefix '' or
+      ending in a dash. Got name {{ container_name }}, image '{{ container_image }}', build keys
+      {{ container_build.keys() | list }}, network '{{ container_network }}', slice '{{ container_systemd_slice }}',
+      prefix '{{ container_systemd_slice_prefix }}'.
     quiet: true
 
 # Quadlet arrived in podman 4.4; the role doesn't install podman, afmigoo.provision.podman does
@@ -34,6 +39,64 @@
 - name: Set the image for this container
   ansible.builtin.set_fact:
     _container_image: "{{ container_image if container_image | length > 0 else 'localhost/' ~ container_name ~ ':latest' }}"
+
+# The slice applies to the user's whole systemd, so every call for one user in a run must ask for the same one;
+# _container_user_slices remembers each user's from the calls before, and the first call's container, for the error.
+# Only within one run: a later run that asks for another slice moves the user (with a warning)
+- name: Set the slice for this container's user
+  ansible.builtin.set_fact:
+    _container_slice: >-
+      {{ (container_systemd_slice_prefix ~ container_systemd_slice ~ '.slice') if container_systemd_slice | length > 0
+         else '' }}
+
+- name: Check the user's other containers asked for the same slice
+  ansible.builtin.assert:
+    that:
+      - __container_earlier.slice == _container_slice
+    fail_msg: >-
+      {{ container_name }} asks for slice '{{ _container_slice }}', but {{ __container_earlier.container }}, another
+      container of {{ container_user }}, asked for '{{ __container_earlier.slice }}' in this run. The slice holds the
+      user's whole systemd, so every container of the user must pass the same container_systemd_slice.
+    quiet: true
+  vars:
+    __container_earlier: >-
+      {{ (_container_user_slices | default({})).get(container_user,
+         {'slice': _container_slice, 'container': container_name}) }}
+
+- name: Remember the user's slice
+  ansible.builtin.set_fact:
+    _container_user_slices: >-
+      {{ _container_user_slices | default({}) | combine({container_user: (_container_user_slices | default({})).get(
+         container_user, {'slice': _container_slice, 'container': container_name})}) }}
+
+# systemd runs a unit whose slice has no unit file in an implicit slice without limits, so the slice must exist
+# (afmigoo.selfhosted.systemd_slice writes it). Read-only, so it also runs in check mode
+- name: Slice
+  when: _container_slice | length > 0
+  block:
+    - name: Look up the slice
+      ansible.builtin.systemd_service:
+        name: "{{ _container_slice }}"
+      register: __container_slice
+
+    - name: Check the slice exists
+      ansible.builtin.assert:
+        that:
+          - __container_slice.status.FragmentPath | default('') | length > 0
+        fail_msg: >-
+          container_systemd_slice: {{ _container_slice }} has no unit file. Create it first (e.g. with
+          afmigoo.selfhosted.systemd_slice), or check the name and container_systemd_slice_prefix.
+        quiet: true
+      when: not ansible_check_mode
+
+    # In check mode the slice the same run would create doesn't exist yet
+    - name: Note a slice that doesn't exist yet
+      ansible.builtin.debug:
+        msg: >-
+          Check mode: {{ _container_slice }} has no unit file yet. A real run fails unless something creates it first.
+      when:
+        - ansible_check_mode
+        - __container_slice.status.FragmentPath | default('') | length == 0
 
 # A Volume= value is split on : and its options on ,
 - name: Check container_host_mounts

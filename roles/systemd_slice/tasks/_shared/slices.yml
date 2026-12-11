@@ -1,0 +1,12 @@
+---
+# unit: the entry's unit name; dropin: whether it names a slice systemd already has (unit, e.g. system.slice or
+# user.slice), whose own unit stays untouched; path: the file the role writes, a drop-in for those and a unit file for
+# a slice of its own (name). Shared by main and verification
+- name: Fill in the slices' defaults
+  ansible.builtin.set_fact:
+    _systemd_slice_slices: >-
+      {% set slices = [] %}{% for slice in systemd_slice_slices %}{% set unit = slice.unit if slice.unit is defined
+      else systemd_slice_prefix ~ slice.name | default('') ~ '.slice' %}{% set _ = slices.append(
+      _systemd_slice_slice_defaults | combine(slice, {'unit': unit, 'dropin': slice.unit is defined,
+      'path': '/etc/systemd/system/' ~ unit ~ ('.d/50-selfhosted-resources.conf' if slice.unit is defined else '')}))
+      %}{% endfor %}{{ slices }}

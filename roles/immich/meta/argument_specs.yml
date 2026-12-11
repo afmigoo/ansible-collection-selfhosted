@@ -220,6 +220,14 @@ argument_specs:
         type: dict
         default: {}
         description: Systemd resource-control directives for the Valkey container's (<name>-redis) unit.
+      immich_systemd_slice:
+        type: str
+        default: ""
+        description:
+          - The systemd slice to run the containers in, by its name without the prefix and .slice (e.g. C(media) for
+            selfhosted-media.slice from afmigoo.selfhosted.systemd_slice), passed through to container_systemd_slice.
+          - One for all four containers, since they share immich_user and the slice holds the account's whole systemd.
+            The slice's unit file must exist.
   verification:
     short_description: Verify Immich
     description:

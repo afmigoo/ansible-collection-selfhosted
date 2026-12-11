@@ -180,6 +180,28 @@ argument_specs:
         type: bool
         default: false
         description: Restart the service even if nothing of this role changed; callers set it when their own config files changed.
+      container_systemd_slice:
+        type: str
+        default: ""
+        description:
+          - The systemd slice to run the container in, by its name without the prefix and .slice, e.g. C(media) for
+            selfhosted-media.slice from afmigoo.selfhosted.systemd_slice. "" leaves it in user.slice.
+          - The slice holds the service user's whole systemd (user@<uid>.service), through a root-owned drop-in,
+            /etc/systemd/system/user@<uid>.service.d/50-selfhosted-slice.conf, so every container of the user runs in
+            it. Calls that share a container_user must pass the same value; the role fails when two calls in one run
+            disagree, and only warns when a later run moves the user to another slice.
+          - The role restarts the user's systemd, and with it every container of the user, whenever it doesn't run in
+            the slice (or in user-<uid>.slice for ""), also after an interrupted run; one restart covers new groups
+            from container_host_mounts too. Out of user-<uid>.slice the user loses systemd's per-user TasksMax=33%
+            and any limits on user.slice.
+          - The slice's unit file must exist, or the role fails (in check mode it only says so), since systemd would
+            run the user's systemd in an implicit slice without limits.
+      container_systemd_slice_prefix:
+        type: str
+        default: "{{ systemd_slice_prefix | default('selfhosted-') }}"
+        description:
+          - Put before container_systemd_slice to make the slice's unit; afmigoo.selfhosted.systemd_slice's
+            systemd_slice_prefix if that is set (e.g. in the inventory), else selfhosted-.
       container_subid_start:
         type: int
         default: 100000

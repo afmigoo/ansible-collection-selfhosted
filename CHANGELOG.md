@@ -1,5 +1,46 @@
 # Changelog
 
+## Unreleased
+
+- New role `systemd_slice`: systemd slices with resource limits, from `systemd_slice_slices`. An entry with `name`
+  gets a unit file `/etc/systemd/system/<systemd_slice_prefix><name>.slice` (prefix `selfhosted-` by default, so every
+  slice of the role's own is a child of `selfhosted.slice`; a dash in the name makes a child slice); an entry with
+  `unit` (`system.slice`, `user.slice`, `selfhosted.slice`, ...) gets a drop-in
+  `/etc/systemd/system/<unit>.d/50-selfhosted-resources.conf`, and the slice's own unit stays untouched. `resources`
+  are raw resource-control directives (`{MemoryMax: 6G, CPUWeight: 400}`), as in `container_resources`, `extra` raw
+  `[Slice]` lines. One daemon-reload for the whole list; since that doesn't rewrite a running slice's cgroup files,
+  the role then starts a throwaway unit in each running slice whose limits changed, so they take effect without
+  restarting anything. The role replaces or removes a file at one of its paths only when it carries its marker line,
+  so an admin's own unit file there makes it fail. `state: absent` removes a `name`'s unit and fails while systemd
+  has a unit loaded in the slice (`SliceOf=`: running ones, ones with `Slice=` on them, child slices) or a child
+  slice's unit file remains in `/etc/systemd/system`, unless the same run removes that child too; for a `unit` it
+  removes only the drop-in. The `verification` entry point checks only that systemd loaded the files. Playbook
+  `afmigoo.selfhosted.systemd_slice`, checked by `afmigoo.selfhosted.verify`; Molecule scenarios
+  `systemd_slice-defaults`, `systemd_slice-full` and `playbook-systemd_slice`; `systemd_slice-full` checks the limits
+  systemd reports and that a running slice's cgroup files got the new limits.
+- `container`: `container_systemd_slice`, a `systemd_slice` slice by its name without the prefix
+  (`container_systemd_slice_prefix`, by default `systemd_slice_prefix`, else `selfhosted-`). A root-owned drop-in
+  `/etc/systemd/system/user@<uid>.service.d/50-selfhosted-slice.conf` puts the service user's whole systemd in the
+  slice, so every container of the account runs in it; calls that share a user and disagree in one run fail, and a
+  later run that moves the user warns. Whenever the user's systemd doesn't run in the wanted slice the role restarts
+  it, with all its containers (one restart together with new host mount groups). The role fails while the slice has
+  no unit file, or when another drop-in on `user@<uid>.service` sets `Slice=`. Out of `user-<uid>.slice` the account
+  loses systemd's per-user `TasksMax=33%`.
+  `container-full` runs its containers in a slice and checks the user's systemd and the container's process are in
+  it.
+- `systemd_service`: `systemd_service_slice` (and `systemd_service_slice_prefix`), `Slice=` in the unit, with the same
+  check. `systemd_service-full` runs its unit in a slice.
+- `caddy`, `dufs`, `minecraft`, `immich`: `caddy_systemd_slice`, `dufs_systemd_slice`, `minecraft_systemd_slice` and
+  `immich_systemd_slice` (one for all four Immich containers, which share an account), passed through to
+  `container_systemd_slice`. Their `-full` scenarios run in a slice and check that the user's systemd is in it.
+  `wireguard` gets none: WireGuard runs in the kernel, and `wg-quick@` is a oneshot that leaves no process in its
+  cgroup, so a slice would limit nothing.
+- `s3_mount`: `s3_mount_systemd_slice`, a `systemd_slice` slice for every mount's unit, passed through to
+  `systemd_service_slice` (`Slice=` in the units, the same prefix and the same check that the slice exists). Changing
+  it restarts the mounts. `s3_mount-full` runs its mounts in a slice and checks the `data` mount's unit is in it.
+- `dufs`: `dufs_resources`, passed through to the container's `container_resources`, as in the other app roles.
+  `dufs-full` sets `MemoryMax` and checks it took effect.
+
 ## 0.3.0
 
 - New role `wireguard`: WireGuard on the host with wg-quick (`wg-quick@<wireguard_interface>`, default `wg0`, UDP

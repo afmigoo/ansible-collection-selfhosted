@@ -1,0 +1,32 @@
+---
+# Vars of the systemd_slice-full Molecule scenario (vars_from: test-full): every option at once
+systemd_slice_enable: true
+systemd_slice_prefix: molecule-
+systemd_slice_slices:
+  # Running already: the role applies the limits to its cgroup, and verify.yml reads them back from there
+  - unit: system.slice
+    resources:
+      CPUWeight: 400
+      MemoryLow: 64M
+  # The parent systemd makes up for the two below, which have no unit file of their own
+  - unit: molecule.slice
+    resources:
+      MemoryHigh: 900M
+  - name: media
+    resources:
+      MemoryMax: 512M
+      CPUQuota: 50%
+      IOWeight: 50
+      MemoryAccounting: true
+    extra:
+      - TasksMax=100
+    state: present
+  # A child of media
+  - name: media-photos
+    resources:
+      MemoryMax: 256M
+  # Never written; absent removes nothing then
+  - name: gone
+    state: absent
+  - unit: machine.slice
+    state: absent

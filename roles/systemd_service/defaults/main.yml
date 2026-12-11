@@ -20,3 +20,9 @@ systemd_service_unit: []
 systemd_service_service: []
 # Secret environment, written to a root-only 0600 EnvironmentFile and never logged
 systemd_service_secret_env: {}
+
+# The slice to run the unit in (Slice=), by its name without the prefix, e.g. media for selfhosted-media.slice from
+# afmigoo.selfhosted.systemd_slice, whose unit file must exist. "" leaves the unit in system.slice
+systemd_service_slice: ""
+# Put before systemd_service_slice to make the slice's unit; afmigoo.selfhosted.systemd_slice's prefix, if set
+systemd_service_slice_prefix: "{{ systemd_slice_prefix | default('selfhosted-') }}"

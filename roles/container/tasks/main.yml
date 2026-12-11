@@ -18,9 +18,17 @@
     - name: Image, unit and service
       when: _container_uid | length > 0
       block:
+        - name: Slice
+          ansible.builtin.import_tasks: _main/slice.yml
+          tags: [container, container_slice]
+
         - name: Host mounts
           ansible.builtin.import_tasks: _main/host_mounts.yml
           tags: [container, container_host_mounts]
+
+        - name: Restart the user's systemd for its groups and slice
+          ansible.builtin.import_tasks: _main/user_manager.yml
+          tags: [container, container_slice, container_host_mounts]
 
         - name: Image
           ansible.builtin.import_tasks: _main/image.yml

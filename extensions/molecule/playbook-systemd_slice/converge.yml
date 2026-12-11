@@ -1,0 +1,12 @@
+---
+# The systemd_slice role's vars/test.yml; include_vars keeps them for the rest of the run
+- name: Load the systemd_slice test vars
+  hosts: all
+  gather_facts: false
+  tasks:
+    - name: Load roles/systemd_slice/vars/test.yml
+      ansible.builtin.include_vars:
+        file: "{{ lookup('ansible.builtin.env', 'MOLECULE_PROJECT_DIRECTORY') }}/roles/systemd_slice/vars/test.yml"
+
+- name: Converge
+  ansible.builtin.import_playbook: afmigoo.selfhosted.systemd_slice

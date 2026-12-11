@@ -30,6 +30,15 @@
         fail_msg: "ExecStopPost: '{{ __s3_data_unit.status.ExecStopPost | default('') }}'"
         quiet: true
 
+    # s3_mount_systemd_slice (test-full.yml): the unit in selfhosted-molecule.slice (prepare.yml)
+    - name: Check the unit runs in the slice
+      ansible.builtin.assert:
+        that:
+          - __s3_data_unit.status.Slice == 'selfhosted-molecule.slice'
+          - __s3_data_unit.status.ControlGroup == '/selfhosted.slice/selfhosted-molecule.slice/selfhosted-s3-data.service'
+        fail_msg: "Slice {{ __s3_data_unit.status.Slice }}, cgroup {{ __s3_data_unit.status.ControlGroup | default('') }}."
+        quiet: true
+
     - name: Look at the mounts' roots
       ansible.builtin.stat:
         path: /srv/s3/{{ __s3_mount_name }}

@@ -1,8 +1,9 @@
 ---
-# The immich role with every option (roles/immich/vars/test-full.yml), on the immich-defaults scenario's prepare.yml:
-# machine learning on (no models), a folder off the media dir, an external library, all environment overrides, on
-# 0.0.0.0 and another port and name. With machine learning it needs 2 vCPU and 3 GiB per VM, 6 vCPU and 9 GiB for the
-# three VMs, so run it with make test-immich-full SERIAL=1 on a smaller host. Same boxes as ../config.yml.
+# The immich role with every option (roles/immich/vars/test-full.yml); prepare.yml runs the immich-defaults scenario's
+# prepare.yml and writes a slice unit for immich_systemd_slice. Machine learning on (no models), a folder off the media
+# dir, an external library, all environment overrides, on 0.0.0.0 and another port and name. With machine learning it
+# needs 2 vCPU and 3 GiB per VM, 6 vCPU and 9 GiB for the three VMs, so run it with make test-immich-full SERIAL=1 on a
+# smaller host. Same boxes as ../config.yml.
 platforms:
   - name: molecule-debian-13
     box: debian/trixie64
@@ -20,5 +21,3 @@ platforms:
     memory: 3072
 provisioner:
   name: ansible
-  playbooks:
-    prepare: ../immich-defaults/prepare.yml

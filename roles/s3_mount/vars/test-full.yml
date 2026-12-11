@@ -40,3 +40,5 @@ s3_mount_buckets:
   # Never mounted; absent removes nothing then
   - name: gone
     state: absent
+# selfhosted-molecule.slice, which prepare.yml writes; verify.yml checks the mounts run in it
+s3_mount_systemd_slice: molecule
