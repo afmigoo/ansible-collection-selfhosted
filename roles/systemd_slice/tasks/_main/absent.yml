@@ -37,7 +37,7 @@
 - name: Read the removed slices
   ansible.builtin.systemd_service:
     name: "{{ __systemd_slice_file.__systemd_slice_slice.unit }}"
-  register: __systemd_slice_loaded
+  register: __systemd_slice_removed_status
   loop: "{{ __systemd_slice_absent.results | selectattr('stat.exists') }}"
   loop_control:
     loop_var: __systemd_slice_file
@@ -59,9 +59,9 @@
 - name: Check the removed slices are empty
   ansible.builtin.assert:
     that:
-      - __systemd_slice_units | length == 0
+      - __systemd_slice_occupants | length == 0
     fail_msg: >-
-      {{ __systemd_slice_unit }} still holds {{ __systemd_slice_units | join(', ') }}. Move those units to another slice
+      {{ __systemd_slice_unit }} still holds {{ __systemd_slice_occupants | join(', ') }}. Move those units to another slice
       (or none), or remove the child slices too, then remove the slice.
     quiet: true
   vars:
@@ -72,10 +72,10 @@
     __systemd_slice_child_files: >-
       {{ __systemd_slice_children.results[__systemd_slice_index].files | map(attribute='path') | map('basename')
          | list }}
-    __systemd_slice_units: >-
+    __systemd_slice_occupants: >-
       {{ ((__systemd_slice_read.status.SliceOf | default('')).split() + __systemd_slice_child_files)
          | reject('in', __systemd_slice_removed) | unique | list }}
-  loop: "{{ __systemd_slice_loaded.results }}"
+  loop: "{{ __systemd_slice_removed_status.results }}"
   loop_control:
     loop_var: __systemd_slice_read
     index_var: __systemd_slice_index

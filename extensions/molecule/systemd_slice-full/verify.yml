@@ -14,16 +14,16 @@
     - name: Read the slices
       ansible.builtin.systemd_service:
         name: "{{ __systemd_slice_unit }}"
-      register: __systemd_slice_read
+      register: __systemd_slice_limits
       loop: [molecule.slice, molecule-media.slice, molecule-media-photos.slice]
       loop_control:
         loop_var: __systemd_slice_unit
 
     - name: Check systemd has the slices' limits
       vars:
-        __molecule: "{{ __systemd_slice_read.results[0].status }}"
-        __media: "{{ __systemd_slice_read.results[1].status }}"
-        __photos: "{{ __systemd_slice_read.results[2].status }}"
+        __molecule: "{{ __systemd_slice_limits.results[0].status }}"
+        __media: "{{ __systemd_slice_limits.results[1].status }}"
+        __photos: "{{ __systemd_slice_limits.results[2].status }}"
       ansible.builtin.assert:
         that:
           - __molecule.MemoryHigh == '943718400'
