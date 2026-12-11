@@ -10,8 +10,10 @@
   are raw resource-control directives (`{MemoryMax: 6G, CPUWeight: 400}`), as in `container_resources`, `extra` raw
   `[Slice]` lines. One daemon-reload for the whole list; since that doesn't rewrite a running slice's cgroup files,
   the role then starts a throwaway unit in each running slice whose limits changed, so they take effect without
-  restarting anything. `state: absent` removes a `name`'s unit and fails while a unit still runs in the slice or a
-  unit file or drop-in names it; for a `unit` it removes only the drop-in. The `verification` entry point checks
+  restarting anything. The role replaces or removes a file at one of its paths only when it carries its marker line,
+  so an admin's own unit file there makes it fail. `state: absent` removes a `name`'s unit and fails while a unit
+  still runs in the slice or is loaded in it, a unit file or drop-in sets `Slice=` to it, or a child slice remains;
+  for a `unit` it removes only the drop-in. The `verification` entry point checks
   systemd loaded the files and compares running slices' cgroup files with the limits systemd reports. Playbook
   `afmigoo.selfhosted.systemd_slice`, checked by `afmigoo.selfhosted.verify`; Molecule scenarios
   `systemd_slice-defaults`, `systemd_slice-full` and `playbook-systemd_slice`.
@@ -19,7 +21,9 @@
   (`container_systemd_slice_prefix`, by default `systemd_slice_prefix`, else `selfhosted-`). A root-owned drop-in
   `/etc/systemd/system/user@<uid>.service.d/50-selfhosted-slice.conf` puts the service user's whole systemd in the
   slice, so every container of the account runs in it; calls that share a user and disagree in one run fail, and a
-  change restarts the user's systemd with all its containers. The role fails while the slice has no unit file.
+  later run that moves the user warns. Whenever the user's systemd doesn't run in the wanted slice the role restarts
+  it, with all its containers (one restart together with new host mount groups). The role fails while the slice has
+  no unit file. Out of `user-<uid>.slice` the account loses systemd's per-user `TasksMax=33%`.
   `container-full` runs its containers in a slice and checks the container's process is in its cgroup.
 - `systemd_service`: `systemd_service_slice` (and `systemd_service_slice_prefix`), `Slice=` in the unit, with the same
   check. `systemd_service-full` runs its unit in a slice.
