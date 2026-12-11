@@ -54,21 +54,31 @@
   register: __container_slice_dropin_removed
   when: _container_slice | length == 0
 
-# systemd reads the drop-in now, so the Slice property below is the one the user's systemd gets on its next start
+# Read-only, so it also runs in check mode
+- name: Read whether systemd has read the user's drop-ins
+  ansible.builtin.systemd_service:
+    name: user@{{ _container_uid }}.service
+  register: __container_user_manager_loaded
+
+# systemd reads the drop-in now, also one that an interrupted run wrote, so the Slice property below is the one the
+# user's systemd gets on its next start
 - name: Reload systemd for the slice drop-in
   ansible.builtin.systemd_service:
     daemon_reload: true
-  when: __container_slice_dropin is changed or __container_slice_dropin_removed is changed  # noqa: no-handler
+  when: >-
+    __container_slice_dropin is changed or __container_slice_dropin_removed is changed
+    or __container_user_manager_loaded.status.NeedDaemonReload | default('no') == 'yes'
+  register: __container_slice_reload
 
 # Where the user's systemd runs now, from its cgroup (/<slices>/user@<uid>.service), against where systemd puts it
-# (Slice): a run that stopped between writing the drop-in and restarting still moves it on the next run
+# (Slice): a run that stopped between writing the drop-in and reloading or restarting still moves it on the next run
 - name: Read where the user's systemd runs
   ansible.builtin.systemd_service:
     name: user@{{ _container_uid }}.service
   register: __container_user_manager
 
 # Another drop-in on user@<uid>.service (systemctl edit) that sets Slice= wins over the role's; restarting would never
-# move the user there. Skipped in check mode after a change, when systemd hasn't read the drop-in
+# move the user there. Skipped in check mode when a reload is due, since systemd hasn't read the drop-in then
 - name: Check no other drop-in sets the user's slice
   ansible.builtin.assert:
     that:
@@ -81,7 +91,7 @@
     quiet: true
   vars:
     __container_wanted_slice: "{{ _container_slice if _container_slice | length > 0 else 'user-' ~ _container_uid ~ '.slice' }}"
-  when: not (ansible_check_mode and (__container_slice_dropin is changed or __container_slice_dropin_removed is changed))
+  when: not (ansible_check_mode and __container_slice_reload is not skipped)
 
 - name: Remember whether the user's systemd has to move
   vars:

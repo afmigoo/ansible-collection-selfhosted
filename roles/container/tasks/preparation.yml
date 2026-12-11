@@ -41,8 +41,8 @@
     _container_image: "{{ container_image if container_image | length > 0 else 'localhost/' ~ container_name ~ ':latest' }}"
 
 # The slice applies to the user's whole systemd, so every call for one user in a run must ask for the same one;
-# _container_user_slices remembers each user's from the calls before, and the first call's container, which the
-# drop-in names. Only within one run: a later run that asks for another slice moves the user (with a warning)
+# _container_user_slices remembers each user's from the calls before, and the first call's container, for the error.
+# Only within one run: a later run that asks for another slice moves the user (with a warning)
 - name: Set the slice for this container's user
   ansible.builtin.set_fact:
     _container_slice: >-
