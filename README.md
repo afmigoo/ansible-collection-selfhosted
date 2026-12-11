@@ -4,7 +4,29 @@ Ansible collection to run self-hosted services on Debian 13 and Ubuntu (24.04,
 26.04) as rootless podman containers: one system user per service, each
 container a Quadlet unit in that user's systemd.
 
-## Contents
+## Table of contents
+
+- [Overview](#overview)
+  - [Roles](#roles)
+  - [Playbooks](#playbooks)
+- [Install](#install)
+- [Usage](#usage)
+  - [Minecraft](#minecraft)
+  - [S3 mounts](#s3-mounts)
+  - [dufs](#dufs)
+    - [Sharing a bucket with Immich](#sharing-a-bucket-with-immich)
+  - [Immich](#immich)
+    - [Folders and external libraries on S3](#folders-and-external-libraries-on-s3)
+  - [Caddy](#caddy)
+    - [Recipes](#recipes)
+  - [WireGuard](#wireguard)
+  - [Systemd slices](#systemd-slices)
+  - [Container (for app roles)](#container-for-app-roles)
+  - [Systemd service (for host services)](#systemd-service-for-host-services)
+- [Development](#development)
+  - [Molecule tests](#molecule-tests)
+
+## Overview
 
 ### Roles
 
