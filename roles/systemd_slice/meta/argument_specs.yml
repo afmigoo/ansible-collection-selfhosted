@@ -12,7 +12,8 @@ argument_specs:
       - Reloads systemd once for the whole list, and applies changed limits to slices that are already running
         without restarting anything in them.
       - state absent removes a name's unit, and fails while systemd has a unit loaded in the slice or a child slice
-        has a unit file in /etc/systemd/system; for a unit it removes only the role's drop-in.
+        has a unit file in /etc/systemd/system that the run doesn't also remove; for a unit it removes only the role's
+        drop-in.
     author: afmigoo
     options:
       systemd_slice_enable:
