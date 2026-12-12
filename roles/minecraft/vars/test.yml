@@ -1,9 +1,0 @@
----
-# Vars of the minecraft Molecule scenario (vars_from: test), also loaded by the playbook-minecraft_from_scratch
-# scenario with include_vars; the role itself never loads them
-minecraft_enable: true
-minecraft_eula: true
-# Small enough for the test VMs
-minecraft_memory: 1G
-# The first start downloads and patches the server on small VMs
-minecraft_verify_timeout: 900

@@ -11,7 +11,7 @@
 
 # systemd runs a unit whose Slice= names a slice without a unit file in an implicit slice without limits, so a slice
 # goes only once nothing is in it. SliceOf lists the units systemd has loaded in it: running ones, ones with Slice= on
-# them (such as afmigoo.selfhosted.container's user@<uid>.service) and child slices. Read-only, so it also runs in
+# them (such as afmigoo.selfhosted.app's user@<uid>.service) and child slices. Read-only, so it also runs in
 # check mode
 - name: Read the removed slices
   ansible.builtin.systemd_service:

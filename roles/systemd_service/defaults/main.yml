@@ -1,7 +1,4 @@
 ---
-# Master gate, the role does nothing unless enabled. Roles that run a host service turn it on when they include it
-systemd_service_enable: false
-
 # systemd_service_name has no default: it is required, and names the unit (<name>.service) and its secret env file
 
 # present writes, enables and starts the unit; absent stops and disables it and removes the unit and its env file
@@ -21,8 +18,26 @@ systemd_service_service: []
 # Secret environment, written to a root-only 0600 EnvironmentFile and never logged
 systemd_service_secret_env: {}
 
+# Directories the service user owns, created when missing; an existing one keeps its owner and mode, since it may hold
+# data or be a mountpoint. Missing parents are the user's (0750) inside systemd_service_home, root's (0755) elsewhere.
+# Entries: path (relative to systemd_service_home, or absolute), mode (default "0750")
+systemd_service_directories: []
+# Files the service user owns, written before the service starts. Entries: path (relative to systemd_service_home, or
+# absolute; a missing parent is created 0750), content or template (a template file, looked up like
+# ansible.builtin.template's src, so a playbook's templates/ dir works), mode (default "0600"), restart (whether a
+# change restarts the service, default true). Each call sets systemd_service_changed_files to the paths it changed
+systemd_service_files: []
+
 # The slice to run the unit in (Slice=), by its name without the prefix, e.g. media for selfhosted-media.slice from
 # afmigoo.selfhosted.systemd_slice, whose unit file must exist. "" leaves the unit in system.slice
 systemd_service_slice: ""
 # Put before systemd_service_slice to make the slice's unit; afmigoo.selfhosted.systemd_slice's prefix, if set
 systemd_service_slice_prefix: "{{ systemd_slice_prefix | default('selfhosted-') }}"
+
+# Private, not meant to be overridden: defaults of the optional keys of systemd_service_directories and
+# systemd_service_files entries
+_systemd_service_directory_defaults:
+  mode: "0750"
+_systemd_service_file_defaults:
+  mode: "0600"
+  restart: true

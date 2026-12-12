@@ -1,0 +1,78 @@
+---
+# Read-only, so it also runs in check mode
+- name: Look up the service user
+  ansible.builtin.getent:
+    database: passwd
+    key: "{{ app_user }}"
+    fail_key: false
+
+# Empty when the account doesn't exist, and then there is nothing to remove
+- name: Remember the service user's uid
+  ansible.builtin.set_fact:
+    _app_uid: "{{ (ansible_facts.getent_passwd | default({}))[app_user][1] | default('', true) }}"
+    _app_runtime_dir: /run/user/{{ (ansible_facts.getent_passwd | default({}))[app_user][1] | default('', true) }}
+
+- name: Remove the app
+  when: _app_uid | length > 0
+  block:
+    - name: Find the account's Quadlet units, env files and drop-ins
+      ansible.builtin.find:
+        paths:
+          - "{{ app_home }}/.config/containers/systemd"
+          - "{{ app_home }}/.config/containers"
+        patterns: ["*.container", "*.network", "*.env"]
+      register: __app_absent_files
+
+    - name: Find the drop-ins on the host mounts' units
+      ansible.builtin.find:
+        paths: /etc/systemd/system
+        patterns: 50-{{ app_user }}.*.conf
+        recurse: true
+        depth: 2
+      register: __app_absent_dropins
+
+    # Quadlet runs containers with --rm, so stopping removes the container; its image and data stay. 5: not loaded
+    - name: Stop the containers
+      ansible.builtin.command:
+        argv: >-
+          {{ ['systemctl', '--user', 'stop'] + __app_absent_files.files | map(attribute='path') | map('basename')
+             | select('match', '.*[.]container$') | map('regex_replace', '[.]container$', '.service') | list }}
+      become: true
+      become_user: "{{ app_user }}"
+      environment:
+        XDG_RUNTIME_DIR: "{{ _app_runtime_dir }}"
+      register: __app_absent_stop
+      changed_when: true
+      failed_when: __app_absent_stop.rc not in [0, 5]
+      when: __app_absent_files.files | map(attribute='path') | select('match', '.*[.]container$') | list | length > 0
+
+    # A container that exits non-zero on SIGTERM leaves its unit failed, and systemd keeps listing a failed unit even
+    # after its file is gone. 1: none of them failed or loaded
+    - name: Forget the containers' failed state
+      ansible.builtin.command:
+        argv: >-
+          {{ ['systemctl', '--user', 'reset-failed'] + __app_absent_files.files | map(attribute='path')
+             | map('basename') | select('match', '.*[.]container$') | map('regex_replace', '[.]container$', '.service')
+             | list }}
+      become: true
+      become_user: "{{ app_user }}"
+      environment:
+        XDG_RUNTIME_DIR: "{{ _app_runtime_dir }}"
+      register: __app_absent_reset
+      changed_when: false
+      failed_when: __app_absent_reset.rc not in [0, 1]
+      when: __app_absent_files.files | map(attribute='path') | select('match', '.*[.]container$') | list | length > 0
+
+    - name: Remove the units, env files and drop-ins
+      ansible.builtin.file:
+        path: "{{ __app_absent_path }}"
+        state: absent
+      loop: >-
+        {{ __app_absent_files.files | map(attribute='path') | list
+           + __app_absent_dropins.files | map(attribute='path') | list
+           + ['/etc/systemd/system/user@' ~ _app_uid ~ '.service.d/50-selfhosted-slice.conf'] }}
+      loop_control:
+        loop_var: __app_absent_path
+      notify:
+        - Reload the app's user systemd
+        - Reload the system's systemd for the drop-ins

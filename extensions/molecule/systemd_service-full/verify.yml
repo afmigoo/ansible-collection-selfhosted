@@ -22,3 +22,40 @@
       until: __demo_env is not failed
       retries: 5
       delay: 2
+
+    - name: Look at the service's directory and files
+      ansible.builtin.stat:
+        path: "{{ __demo_path }}"
+      register: __demo_stats
+      loop:
+        - /var/lib/molecule-demo/data
+        - /var/lib/molecule-demo/data/config.txt
+        - /var/lib/molecule-demo-conf
+        - /var/lib/molecule-demo-conf/greeting.txt
+      loop_control:
+        loop_var: __demo_path
+
+    - name: Read the files
+      ansible.builtin.slurp:
+        src: "{{ __demo_path }}"
+      register: __demo_files
+      loop:
+        - /var/lib/molecule-demo/data/config.txt
+        - /var/lib/molecule-demo-conf/greeting.txt
+      loop_control:
+        loop_var: __demo_path
+
+    - name: Check their owners, modes and contents
+      vars:
+        __demo_stat: "{{ __demo_stats.results | map(attribute='stat') | list }}"
+      ansible.builtin.assert:
+        that:
+          - __demo_stat | map(attribute='pw_name') | unique | list == ['molecule-demo']
+          - __demo_stat | map(attribute='mode') | list == ['0700', '0600', '0750', '0640']
+          - __demo_files.results[0].content | b64decode == 'from content'
+          - __demo_files.results[1].content | b64decode == 'rendered for demo\n'
+        fail_msg: >-
+          {% for result in __demo_stats.results %}{{ result.__demo_path }}: {{ result.stat.pw_name | default('-') }}
+          {{ result.stat.mode | default('-') }}; {% endfor %}contents
+          {{ __demo_files.results | map(attribute='content') | map('b64decode') | list }}.
+        quiet: true

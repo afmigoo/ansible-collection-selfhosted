@@ -1,0 +1,19 @@
+---
+# Argument specs check the entries but don't fill in their defaults. A volume's relative host path is under the home;
+# _app_host_mounts lists every container's host mounts, each with its container's name. Shared by main and verification
+- name: Fill in the containers' defaults
+  ansible.builtin.set_fact:
+    _app_containers: >-
+      {% set out = [] %}{% for container in app_containers %}{% set mounts = [] %}{% for mount in
+      container.host_mounts | default([], true) %}{% set _ = mounts.append(_app_host_mount_defaults | combine(mount
+      | dict2items | rejectattr('value', 'none') | items2dict)) %}{% endfor %}{% set volumes = [] %}{% for volume in
+      container.volumes | default([], true) %}{% set _ = volumes.append(volume if volume.startswith('/') else app_home
+      ~ '/' ~ volume) %}{% endfor %}{% set _ = out.append(_app_container_defaults | combine(container | dict2items
+      | rejectattr('value', 'none') | items2dict, {'host_mounts': mounts, 'volumes': volumes})) %}{% endfor %}{{ out }}
+  no_log: true
+
+- name: List the containers' host mounts
+  ansible.builtin.set_fact:
+    _app_host_mounts: >-
+      {% set out = [] %}{% for container in _app_containers %}{% for mount in container.host_mounts %}{% set _ =
+      out.append(mount | combine({'container': container.name})) %}{% endfor %}{% endfor %}{{ out }}

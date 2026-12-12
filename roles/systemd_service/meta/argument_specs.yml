@@ -3,21 +3,17 @@ argument_specs:
   main:
     short_description: Run one host service as a systemd system unit
     description:
-      - Library role for roles that run a service on the host instead of in a container; they include it with
-        include_role and vars. It does nothing unless systemd_service_enable.
+      - Runs a service on the host instead of in a container; include it with include_role and vars, once per unit.
       - Creates systemd_service_user (and a group of the same name, home systemd_service_home) if it doesn't exist
         yet, refusing to touch an account that already exists under a different home, writes
-        /etc/systemd/system/<name>.service from the caller's raw [Unit] and [Service] lines, enables and starts it,
-        and restarts it when the unit or its secrets change.
+        writes its systemd_service_directories and systemd_service_files, writes /etc/systemd/system/<name>.service
+        from the caller's raw [Unit] and [Service] lines, enables and starts it, and restarts it when the unit, its
+        secrets or a file with restart change.
       - Secrets go to /etc/selfhosted/<name>.env (root, 0600); systemd reads it before it drops to User=.
       - With systemd_service_state absent it stops and disables the unit and removes it and its env file; the user
         and its home stay.
     author: afmigoo
     options:
-      systemd_service_enable:
-        type: bool
-        default: false
-        description: Master gate; the role does nothing unless true.
       systemd_service_name:
         type: str
         required: true
@@ -62,6 +58,55 @@ argument_specs:
           - Secret environment variables, written to /etc/selfhosted/<name>.env (root, 0600) with no_log and loaded with
             EnvironmentFile=. Values are taken literally.
           - The file is removed when this is empty.
+      systemd_service_directories:
+        type: list
+        elements: dict
+        default: []
+        description:
+          - Directories the service user owns, created before the service starts. An existing directory keeps its
+            owner and mode, since it may hold data or be a mountpoint.
+          - Missing parents are created as well, inside systemd_service_home owned by the service user with 0750,
+            elsewhere by root with 0755.
+          - The role sets systemd_service_changed_files to the paths of the systemd_service_files it changed in a
+            call, for the caller to act on.
+        options:
+          path:
+            type: str
+            required: true
+            description: Relative to systemd_service_home, or absolute.
+          mode:
+            type: str
+            default: "0750"
+            description: Mode of a directory the role creates.
+      systemd_service_files:
+        type: list
+        elements: dict
+        default: []
+        description:
+          - Files the service user owns (e.g. the service's config), written before the service starts; a missing
+            parent directory is created, 0750. Set exactly one of content and template.
+        options:
+          path:
+            type: str
+            required: true
+            description: Relative to systemd_service_home, or absolute.
+          content:
+            type: str
+            description: The file's content.
+          template:
+            type: str
+            description:
+              - A Jinja2 template, looked up like ansible.builtin.template's src, a relative path in the role's
+                templates/, then in the templates/ dir next to the calling playbook. Give an absolute path (e.g.
+                C({{ playbook_dir }}/../templates/<file>.j2)) for templates elsewhere. It sees the play's variables.
+          mode:
+            type: str
+            default: "0600"
+            description: Mode of the file.
+          restart:
+            type: bool
+            default: true
+            description: Restart the service when the file changes.
       systemd_service_slice:
         type: str
         default: ""

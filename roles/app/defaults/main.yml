@@ -1,0 +1,92 @@
+---
+# app_name has no default: it is required, and names the app's account (via app_user), home and network
+
+# present sets the app up; absent stops its containers and removes their units, network unit, env files and drop-ins.
+# The account, its home (data, images) and podman's network stay
+app_state: present
+
+# The system account that owns the app's containers. Namespaced by default so it can't collide with a distro account or
+# another app's (e.g. a plain "postgres"); the role refuses to touch an existing account under another home. One
+# account per app: the role removes containers of the account that aren't in app_containers
+app_user: selfhosted-{{ app_name }}
+
+# The role creates this base dir itself (root:root, 0755) before creating the user
+app_base_dir: /var/lib/selfhosted
+
+# Home of app_user, where its Quadlet units, env files and podman storage live. Relative paths in app_directories,
+# app_files and the containers' volumes are under it
+app_home: "{{ app_base_dir }}/{{ app_name }}"
+
+# The containers, one Quadlet unit each, named as given: names are per account, so two apps can each have a "postgres".
+# Entries (see meta/argument_specs.yml):
+#   name: container and unit name (<name>.service)
+#   image: an image to pull, or build: {containerfile, files} to build localhost/<name>:latest as the user
+#   ports: "host:container[/proto]", on app_bind unless the entry names its own address
+#   volumes: "host:container[:options]"; a relative host path is under app_home and must belong to the user
+#   host_mounts: host directories that are mountpoints of their own, see meta/argument_specs.yml
+#   env, secret_env: environment, plain in the unit, secret in a 0600 file
+#   requires: names of other containers of the app to start after and stop with (Requires= and After=)
+#   resources: systemd resource-control directives for [Service], e.g. {MemoryMax: 2G}
+#   extra, unit_extra, service_extra: raw lines for [Container], [Unit] and [Service]
+app_containers: []
+
+# Address the published ports listen on when an entry names none; 0.0.0.0 publishes on every interface
+app_bind: 127.0.0.1
+
+# Directories the account owns, created when missing; an existing one keeps its owner and mode, since it may hold data
+# or be a mountpoint. Missing parents are the account's (0750) inside app_home, root's (0755) elsewhere. Entries: path
+# (relative to app_home, or absolute), mode (default "0750")
+app_directories: []
+
+# Files the account owns, written before the containers start. Entries: path (relative to app_home, or absolute; a
+# missing parent is created 0750), content or template (a template file, looked up like ansible.builtin.template's src,
+# so a playbook's templates/ dir works), mode (default "0600"), restart (names of the containers a change restarts,
+# default all of them; [] for none). Each call sets app_changed_files to the paths it changed, e.g. for a reload
+app_files: []
+
+# A private network (podman network <app_name>) for the app's containers, which reach each other by name there; the
+# role writes the Quadlet unit <app_name>.network and joins every container to it. false: podman's default network
+app_network: false
+# Raw lines for the network's [Network] section (e.g. "Subnet=10.89.0.0/24", "Internal=true"). podman creates the
+# network once; later changes need it removed first (podman network rm, with its containers stopped)
+app_network_extra: []
+
+# The slice to run the app in, by its name without the prefix, e.g. media for selfhosted-media.slice from
+# afmigoo.selfhosted.systemd_slice, whose unit file must exist. A root-owned drop-in puts the account's whole systemd
+# (user@<uid>.service) in it, so every container of the app moves along; moving restarts them. Out of user-<uid>.slice
+# the account loses systemd's per-user TasksMax=33%. "" leaves the account's systemd in user.slice
+app_systemd_slice: ""
+# Put before app_systemd_slice to make the slice's unit; afmigoo.selfhosted.systemd_slice's prefix, if set
+app_systemd_slice_prefix: "{{ systemd_slice_prefix | default('selfhosted-') }}"
+
+# Subordinate id ranges are handed out from here when the account has none
+app_subid_start: 100000
+app_subid_count: 65536
+
+# Restart every container even if nothing here changed
+app_restart: false
+
+# Private, not meant to be overridden: defaults of the optional keys of app_containers, app_directories, app_files and
+# host_mounts entries
+_app_container_defaults:
+  image: ""
+  build: {}
+  ports: []
+  volumes: []
+  host_mounts: []
+  env: {}
+  secret_env: {}
+  requires: []
+  resources: {}
+  extra: []
+  unit_extra: []
+  service_extra: []
+_app_host_mount_defaults:
+  read_only: true
+  group: ""
+  require_mountpoint: true
+  unit: ""
+_app_directory_defaults:
+  mode: "0750"
+_app_file_defaults:
+  mode: "0600"

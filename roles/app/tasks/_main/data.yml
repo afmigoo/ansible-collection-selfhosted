@@ -1,0 +1,88 @@
+---
+# Read-only, so it also runs in check mode. A directory that exists keeps its owner and mode: it may hold data or be a
+# mountpoint. A file's missing parent is created like a listed directory, 0750. A missing parent of either is created
+# first: in the home like them, owned by the account with 0750, elsewhere root's with 0755, so that only a listed
+# directory belongs to the account, and other accounts can still get through its parents (to a mountpoint, say).
+# Sorted by path, each parent comes before what's in it
+- name: Look for the directories
+  ansible.builtin.stat:
+    path: "{{ __app_dir.path }}"
+  register: __app_dirs
+  loop: >-
+    {% set out = _app_directories | map('combine', {'owner': app_user}) | list %}{% for parent in _app_files |
+    map(attribute='path') | map('dirname') | unique if parent not in out | map(attribute='path') %}{% set _ =
+    out.append(_app_directory_defaults | combine({'path': parent, 'owner': app_user})) %}{% endfor %}{% for entry in out
+    | list %}{% set parts = entry.path.split('/') %}{% for depth in range(2, parts | length) %}{% set parent =
+    parts[:depth] | join('/') %}{% if parent not in out | map(attribute='path') %}{% set inside =
+    parent.startswith(app_home ~ '/') %}{% set _ = out.append({'path': parent, 'mode': '0750' if inside else '0755',
+    'owner': app_user if inside else 'root'}) %}{% endif %}{% endfor %}{% endfor %}{{ out | sort(attribute='path') }}
+  loop_control:
+    loop_var: __app_dir
+    label: "{{ __app_dir.path }}"
+
+- name: Create the missing directories
+  ansible.builtin.file:
+    path: "{{ __app_dir.__app_dir.path }}"
+    state: directory
+    owner: "{{ __app_dir.__app_dir.owner }}"
+    group: "{{ __app_dir.__app_dir.owner }}"
+    mode: "{{ __app_dir.__app_dir.mode }}"
+  loop: "{{ __app_dirs.results | rejectattr('stat.exists') }}"
+  loop_control:
+    loop_var: __app_dir
+    label: "{{ __app_dir.__app_dir.path }}"
+
+# In check mode a directory created above doesn't exist to write into, so the files in it are left out
+- name: Name the files whose directory check mode doesn't create
+  ansible.builtin.set_fact:
+    _app_new_files: >-
+      {% set missing = __app_dirs.results | rejectattr('stat.exists') | map(attribute='__app_dir.path') | list %}{%
+      set out = [] %}{% for file in _app_files if ansible_check_mode and file.path | dirname in missing %}{% set _ =
+      out.append(file.path) %}{% endfor %}{{ out }}
+
+- name: Write the files with content
+  ansible.builtin.copy:
+    content: "{{ __app_file.content }}"
+    dest: "{{ __app_file.path }}"
+    owner: "{{ app_user }}"
+    group: "{{ app_user }}"
+    mode: "{{ __app_file.mode }}"
+  loop: "{{ _app_files | selectattr('content', 'defined') | rejectattr('path', 'in', _app_new_files) }}"
+  loop_control:
+    loop_var: __app_file
+    label: "{{ __app_file.path }}"
+  register: __app_content_files
+  # Files often hold passwords; no_log hides the label too, so the changed paths are listed below
+  no_log: true
+  notify: Restart the changed containers
+
+# src is looked up like any template's: the role's templates/, then the calling playbook's
+- name: Write the files from templates
+  ansible.builtin.template:
+    src: "{{ __app_file.template }}"
+    dest: "{{ __app_file.path }}"
+    owner: "{{ app_user }}"
+    group: "{{ app_user }}"
+    mode: "{{ __app_file.mode }}"
+  loop: "{{ _app_files | selectattr('template', 'defined') | rejectattr('path', 'in', _app_new_files) }}"
+  loop_control:
+    loop_var: __app_file
+    label: "{{ __app_file.path }}"
+  register: __app_template_files
+  notify: Restart the changed containers
+
+# app_changed_files is for the caller, e.g. to reload a service whose file has restart: []
+- name: Remember the changed files and the containers they restart
+  vars:
+    __app_changed: >-
+      {{ (__app_content_files.results | default([]) + __app_template_files.results | default([]))
+         | selectattr('changed') | map(attribute='__app_file') | list }}
+  ansible.builtin.set_fact:
+    app_changed_files: "{{ __app_changed | map(attribute='path') | list }}"
+    _app_restart: "{{ _app_restart + __app_changed | map(attribute='restart') | flatten }}"
+  no_log: true
+
+- name: List the changed files
+  ansible.builtin.debug:
+    msg: "Changed: {{ app_changed_files | join(', ') }}"
+  when: app_changed_files | length > 0

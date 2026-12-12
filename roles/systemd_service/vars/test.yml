@@ -1,6 +1,5 @@
 ---
 # Vars of the systemd_service Molecule scenario (vars_from: test); the role itself never loads them
-systemd_service_enable: true
 systemd_service_name: demo
 systemd_service_service:
   - ExecStart=/bin/sleep infinity

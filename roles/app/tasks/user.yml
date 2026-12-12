@@ -1,0 +1,119 @@
+---
+- name: Check app_user
+  ansible.builtin.assert:
+    that:
+      - app_user is match('^[a-z_][a-z0-9_-]{0,31}$')
+      - app_home is match('^/[^:,%\\s]*[^/:,%\\s]$')
+    fail_msg: >-
+      app_user must be a valid user name (lowercase, up to 32 characters), and app_home an absolute path
+      without a trailing /, :, commas, % or spaces. Got '{{ app_user }}', '{{ app_home }}'.
+    quiet: true
+
+- name: Create the base directory
+  ansible.builtin.file:
+    path: "{{ app_base_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+# Read-only: safe before the guard below, and in check mode
+- name: Look up app_user before touching it
+  ansible.builtin.getent:
+    database: passwd
+    key: "{{ app_user }}"
+    fail_key: false
+
+# getent with fail_key: false sets the key to None (not undefined) when it's missing
+- name: Remember whether app_user already exists
+  ansible.builtin.set_fact:
+    _app_foreign: "{{ (ansible_facts.getent_passwd | default({}))[app_user] | default(none, true) }}"
+
+# Never usermod, assign subuids or enable linger for an account this role didn't create itself
+- name: Guard against a foreign account
+  ansible.builtin.assert:
+    that:
+      - _app_foreign is none or _app_foreign[4] == app_home
+    # fail_msg is rendered even when the assert passes, so this can't index _app_foreign unconditionally
+    fail_msg: >-
+      {{ app_user }} already exists with home '{{ _app_foreign[4] if _app_foreign is not none else '' }}',
+      not {{ app_home }}. It's probably a package's or another service's account; choose another
+      app_user, app_name or app_home.
+    quiet: true
+
+# Everything that runs as the service user (become_user) comes after this file, also for callers of tasks_from: user;
+# when Ansible logs in as another unprivileged user, it hands that user its temporary files with setfacl
+- name: Install acl
+  ansible.builtin.apt:
+    name: acl
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Create the service user
+  ansible.builtin.user:
+    name: "{{ app_user }}"
+    comment: "{{ app_name }} app (afmigoo.selfhosted)"
+    system: true
+    home: "{{ app_home }}"
+    create_home: true
+    shell: /usr/sbin/nologin
+  register: __app_user
+
+# In check mode a new user doesn't exist yet to own it
+- name: Restrict the service user's home
+  ansible.builtin.file:
+    path: "{{ app_home }}"
+    state: directory
+    owner: "{{ app_user }}"
+    group: "{{ app_user }}"
+    mode: "0750"
+  when: not (ansible_check_mode and __app_user is changed)
+
+# System users get no subordinate ids from useradd. Give this one the next free block past every range handed
+# out, so ranges never overlap
+- name: Assign a subordinate id range
+  ansible.builtin.shell:
+    cmd: |
+      set -eu
+      if grep -q "^{{ app_user }}:" /etc/subuid && grep -q "^{{ app_user }}:" /etc/subgid; then
+        exit 0
+      fi
+      touch /etc/subuid /etc/subgid
+      start=$(awk -F: -v m={{ app_subid_start | int }} '{ e = $2 + $3; if (e > m) m = e } END { print m }' /etc/subuid /etc/subgid)
+      end=$((start + {{ app_subid_count | int }} - 1))
+      grep -q "^{{ app_user }}:" /etc/subuid || usermod --add-subuids "$start-$end" {{ app_user }}
+      grep -q "^{{ app_user }}:" /etc/subgid || usermod --add-subgids "$start-$end" {{ app_user }}
+      echo changed
+    executable: /bin/bash
+  register: __app_subid_setup
+  changed_when: "'changed' in __app_subid_setup.stdout"
+
+# Linger keeps the user's systemd running without a login, so the service starts at boot
+- name: Enable lingering
+  ansible.builtin.command:
+    cmd: loginctl enable-linger {{ app_user }}
+    creates: /var/lib/systemd/linger/{{ app_user }}
+
+- name: Look up the service user
+  ansible.builtin.getent:
+    database: passwd
+    key: "{{ app_user }}"
+    fail_key: false
+
+# Empty in check mode when the user is new
+- name: Remember the service user's uid
+  ansible.builtin.set_fact:
+    _app_uid: "{{ (ansible_facts.getent_passwd | default({}))[app_user][1] | default('', true) }}"
+
+- name: Remember the service user's runtime dir
+  ansible.builtin.set_fact:
+    _app_runtime_dir: /run/user/{{ _app_uid }}
+
+- name: Wait for the user's systemd
+  ansible.builtin.wait_for:
+    path: "{{ _app_runtime_dir }}/bus"
+    timeout: 60
+  when:
+    - _app_uid | length > 0
+    - not ansible_check_mode

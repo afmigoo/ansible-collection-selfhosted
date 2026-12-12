@@ -20,6 +20,40 @@
       '{{ systemd_service_slice_prefix }}'.
     quiet: true
 
+- name: Check the directories and files
+  ansible.builtin.assert:
+    that:
+      - __systemd_service_entry.path | default('') is match('^[^\\s]+$')
+      - >-
+        __systemd_service_entry.kind == 'directory'
+        or (__systemd_service_entry.content is defined) != (__systemd_service_entry.template | default('') | length > 0)
+    fail_msg: >-
+      Each systemd_service_directories and systemd_service_files entry needs a path, and each systemd_service_files
+      entry exactly one of content and template. Got {{ __systemd_service_entry.path | default('') }}
+      ({{ __systemd_service_entry.kind }}).
+    quiet: true
+  loop: >-
+    {{ (systemd_service_directories | map('combine', {'kind': 'directory'}) | list
+        + systemd_service_files | map('combine', {'kind': 'file'}) | list) if systemd_service_state == 'present' else [] }}
+  loop_control:
+    loop_var: __systemd_service_entry
+    label: "{{ __systemd_service_entry.path | default('') }}"
+
+# Relative paths are under the home
+- name: Fill in the directories' and files' defaults
+  ansible.builtin.set_fact:
+    _systemd_service_directories: >-
+      {% set out = [] %}{% for entry in systemd_service_directories %}{% set _ =
+      out.append(_systemd_service_directory_defaults | combine(entry, {'path': entry.path if entry.path.startswith('/')
+      else systemd_service_home ~ '/' ~ entry.path})) %}{% endfor %}{{ out }}
+    _systemd_service_files: >-
+      {% set out = [] %}{% for entry in systemd_service_files %}{% set _ = out.append(_systemd_service_file_defaults
+      | combine(entry, {'path': entry.path if entry.path.startswith('/') else systemd_service_home ~ '/'
+      ~ entry.path})) %}{% endfor %}{{ out }}
+    # For the caller: the files of systemd_service_files this run changed, filled in by main
+    systemd_service_changed_files: []
+  no_log: true
+
 - name: Remember the unit's paths
   ansible.builtin.set_fact:
     _systemd_service_unit_path: /etc/systemd/system/{{ systemd_service_name }}.service

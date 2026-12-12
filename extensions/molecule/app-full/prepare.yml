@@ -1,0 +1,105 @@
+---
+- name: Prepare what app-defaults needs
+  ansible.builtin.import_playbook: ../app-defaults/prepare.yml
+
+- name: Prepare a host mount, an address and a slice
+  hosts: all
+  gather_facts: false
+  become: true
+  tasks:
+    # app-full's host mount: a tmpfs only group molecule-share may read
+    - name: Create the shared group
+      ansible.builtin.group:
+        name: molecule-share
+
+    - name: Mount a tmpfs only the shared group may read
+      ansible.builtin.shell:
+        cmd: >-
+          mkdir -p /srv/molecule-share && { mountpoint -q /srv/molecule-share ||
+          mount -t tmpfs molecule-share /srv/molecule-share; } && chgrp molecule-share /srv/molecule-share &&
+          chmod 0750 /srv/molecule-share
+      changed_when: true
+
+    - name: Put a file there that only the shared group can read
+      ansible.builtin.copy:
+        content: shared
+        dest: /srv/molecule-share/hello.txt
+        group: molecule-share
+        mode: "0640"
+
+    # Stands in for the system unit that provides app-full's host mount (e.g. an rclone mount's), for the role's
+    # drop-in on it; never started
+    - name: Write a unit for the shared mount
+      ansible.builtin.copy:
+        content: |
+          [Unit]
+          Description=Molecule stand-in for the shared mount's unit
+
+          [Service]
+          Type=oneshot
+          RemainAfterExit=true
+          ExecStart=/bin/true
+        dest: /etc/systemd/system/molecule-share.service
+        mode: "0644"
+
+    # Stands in for a VPN interface (e.g. wg-quick@wg0.service): a dummy interface with 10.77.0.1, an extra address
+    # app-full publishes a port on
+    - name: Write a unit that brings up an address
+      ansible.builtin.copy:
+        content: |
+          [Unit]
+          Description=Molecule stand-in for a VPN interface
+
+          [Service]
+          Type=oneshot
+          RemainAfterExit=true
+          ExecStart=ip link add molecule0 type dummy
+          ExecStart=ip address add 10.77.0.1/32 dev molecule0
+          ExecStart=ip link set molecule0 up
+          ExecStop=ip link del molecule0
+
+          [Install]
+          WantedBy=multi-user.target
+        dest: /etc/systemd/system/molecule-addr.service
+        mode: "0644"
+
+    - name: Bring the address up
+      ansible.builtin.systemd_service:
+        name: molecule-addr.service
+        state: started
+        enabled: true
+        daemon_reload: true
+
+    # Stands in for a slice from afmigoo.selfhosted.systemd_slice, for app_systemd_slice
+    - name: Write a slice unit
+      ansible.builtin.copy:
+        content: |
+          [Unit]
+          Description=Molecule stand-in for a systemd_slice slice
+
+          [Slice]
+          MemoryMax=1G
+        dest: /etc/systemd/system/selfhosted-molecule.slice
+        mode: "0644"
+
+    - name: Load it
+      ansible.builtin.systemd_service:
+        daemon_reload: true
+
+# An earlier version of the app, with a container that test-full.yml no longer lists, for converge to remove
+- name: Run the app with a container it will drop
+  hosts: all
+  gather_facts: false
+  become: true
+  tasks:
+    - name: Run the app role with only the stale container
+      ansible.builtin.import_role:
+        name: afmigoo.selfhosted.app
+      vars:
+        app_name: full
+        app_user: molecule-full
+        app_home: /var/lib/molecule-full
+        app_containers:
+          - name: stale
+            image: docker.io/library/busybox:1.37
+            extra: [Exec=sleep infinity]

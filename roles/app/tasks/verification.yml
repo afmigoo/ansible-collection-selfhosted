@@ -1,0 +1,94 @@
+---
+- name: Fill in the containers' defaults
+  ansible.builtin.import_tasks: _shared/containers.yml
+  tags: [app, app_verify]
+
+- name: Probe the containers
+  tags: [app, app_verify]
+  block:
+    - name: Look up the service user
+      ansible.builtin.getent:
+        database: passwd
+        key: "{{ app_user }}"
+
+    - name: Check the services as their user
+      become: true
+      become_user: "{{ app_user }}"
+      environment:
+        XDG_RUNTIME_DIR: /run/user/{{ ansible_facts.getent_passwd[app_user][1] }}
+      block:
+        # A service that was just (re)started may still be activating
+        - name: Read the services' states
+          ansible.builtin.systemd_service:
+            name: "{{ __app_container.name }}.service"
+            scope: user
+          register: __app_active
+          failed_when: false
+          until: (__app_active.status.ActiveState | default('')) == 'active'
+          retries: 10
+          delay: 3
+          loop: "{{ _app_containers }}"
+          loop_control:
+            loop_var: __app_container
+            label: "{{ __app_container.name }}"
+
+        - name: Read the containers' states
+          ansible.builtin.command: >-
+            podman container inspect --format {{ '{{' }}.State.Running{{ '}}' }} {{ __app_container.name }}
+          register: __app_running
+          changed_when: false
+          failed_when: false
+          check_mode: false
+          loop: "{{ _app_containers }}"
+          loop_control:
+            loop_var: __app_container
+            label: "{{ __app_container.name }}"
+
+    - name: Assert each service is active and its container running
+      ansible.builtin.assert:
+        that:
+          - (__app_result.0.status.ActiveState | default('')) == 'active'
+          - __app_result.1.rc == 0
+          - __app_result.1.stdout | trim == 'true'
+        fail_msg: >-
+          {{ __app_result.0.__app_container.name }}.service is
+          '{{ __app_result.0.status.ActiveState | default('unknown') }}', container running:
+          '{{ __app_result.1.stdout | trim }}' {{ __app_result.1.stderr | default('') }}.
+          See journalctl --user -u {{ __app_result.0.__app_container.name }} as {{ app_user }}.
+        quiet: true
+      loop: "{{ __app_active.results | zip(__app_running.results) | list }}"
+      loop_control:
+        loop_var: __app_result
+        label: "{{ __app_result.0.__app_container.name }}"
+
+# The drop-ins that restart the containers with their host mounts' units, as systemd loaded them (main's daemon-reload)
+- name: Probe the drop-ins on the host mounts' units
+  tags: [app, app_verify]
+  block:
+    - name: Read the units that provide the host mounts
+      ansible.builtin.systemd_service:
+        name: "{{ __app_mount.unit }}"
+      register: __app_mount_units
+      failed_when: false
+      loop: "{{ _app_host_mounts | selectattr('unit') }}"
+      loop_control:
+        loop_var: __app_mount
+        label: "{{ __app_mount.container }}: {{ __app_mount.unit }}"
+
+    - name: Assert each unit has loaded its container's drop-in
+      vars:
+        __app_dropin: >-
+          /etc/systemd/system/{{ __app_mount_unit.__app_mount.unit }}.d/50-{{ app_user }}.{{
+          __app_mount_unit.__app_mount.container }}.conf
+      ansible.builtin.assert:
+        that:
+          - __app_dropin in (__app_mount_unit.status.DropInPaths | default('')).split()
+        fail_msg: >-
+          {{ __app_mount_unit.__app_mount.unit }} hasn't loaded {{ __app_dropin }}, so it won't restart
+          {{ __app_mount_unit.__app_mount.container }} when it restarts; drop-ins loaded:
+          '{{ __app_mount_unit.status.DropInPaths | default('') }}'. Run the role again, or systemctl daemon-reload.
+        quiet: true
+      loop: "{{ __app_mount_units.results }}"
+      loop_control:
+        loop_var: __app_mount_unit
+        label: "{{ __app_mount_unit.__app_mount.unit }}"

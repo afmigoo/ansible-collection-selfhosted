@@ -1,0 +1,76 @@
+---
+- name: Preparation
+  ansible.builtin.import_tasks: preparation.yml
+  tags: [app, always]
+
+- name: Present
+  when: app_state == 'present'
+  block:
+    - name: Host
+      ansible.builtin.import_tasks: _main/network.yml
+      tags: [app, app_network]
+
+    - name: Service user
+      ansible.builtin.import_tasks: user.yml
+      tags: [app, app_user]
+
+    # In check mode a new user doesn't exist yet, so there is nothing to run as
+    - name: Data, images, units and services
+      when: _app_uid | length > 0
+      block:
+        - name: Slice
+          ansible.builtin.import_tasks: _main/slice.yml
+          tags: [app, app_slice]
+
+        - name: Host mounts
+          ansible.builtin.import_tasks: _main/host_mounts.yml
+          tags: [app, app_host_mounts]
+
+        - name: Restart the user's systemd for its groups and slice
+          ansible.builtin.import_tasks: _main/user_manager.yml
+          tags: [app, app_slice, app_host_mounts]
+
+        - name: Directories and files
+          ansible.builtin.import_tasks: _main/data.yml
+          tags: [app, app_data]
+
+        - name: Images
+          ansible.builtin.include_tasks:
+            file: _main/image.yml
+            apply:
+              tags: [app, app_image]
+          loop: "{{ _app_containers }}"
+          loop_control:
+            loop_var: __app_container
+            label: "{{ __app_container.name }}"
+          tags: [app, app_image]
+
+        - name: Units
+          ansible.builtin.import_tasks: _main/units.yml
+          tags: [app, app_unit]
+
+        - name: Containers no longer listed
+          ansible.builtin.import_tasks: _main/prune.yml
+          tags: [app, app_unit]
+
+        - name: Drop-ins on the host mounts' units
+          ansible.builtin.import_tasks: _main/mount_units.yml
+          tags: [app, app_host_mounts]
+
+- name: Absent
+  ansible.builtin.import_tasks: _main/absent.yml
+  when: app_state == 'absent'
+  tags: [app, app_unit]
+
+# Reload the user's systemd, restart the changed containers, reload the system's for the drop-ins; the handlers read
+# this call's facts, so they run before the next app is set up
+- name: Apply image, unit and file changes
+  ansible.builtin.meta: flush_handlers
+  tags: [always]
+
+- name: Services
+  ansible.builtin.import_tasks: _main/service.yml
+  when:
+    - app_state == 'present'
+    - _app_uid | length > 0
+  tags: [app, app_service]

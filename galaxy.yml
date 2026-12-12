@@ -1,11 +1,13 @@
 ---
 namespace: afmigoo
 name: selfhosted
-version: 0.4.0
+version: 1.0.0-rc.1
 readme: README.md
 authors:
   - afmigoo
-description: Self-hosted services as rootless podman containers (Quadlet units), one system user per service.
+description: >-
+  Building blocks for self-hosted apps: rootless podman Quadlet containers under one account per app, host systemd
+  services, and systemd slices with resource limits.
 license:
   - MIT
 tags:
@@ -15,11 +17,8 @@ tags:
   - podman
   - quadlet
   - selfhosted
-  - minecraft
 dependencies:
   containers.podman: ">=1.21.0,<2.0.0"
-  # Not on Galaxy, so a git dependency pinned to a tag; the *_from_scratch playbooks use its podman role
-  git+https://github.com/afmigoo/ansible-collection-provision.git: v0.6.0
 repository: https://github.com/afmigoo/ansible-collection-selfhosted
 build_ignore:
   - .git

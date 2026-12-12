@@ -1,8 +1,0 @@
----
-# Vars of the container Molecule scenario (vars_from: test); the role itself never loads them.
-# busybox has no server of its own, so Exec= starts one
-container_enable: true
-container_name: busybox-web
-container_image: docker.io/library/busybox:1.37
-container_extra:
-  - Exec=httpd -f -p 8080 -h /tmp

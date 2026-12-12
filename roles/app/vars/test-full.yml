@@ -1,0 +1,67 @@
+---
+# Vars of the app-full Molecule scenario (vars_from: test-full): every option at once. Three containers of one account
+# on a private network: web is built and serves the host mount and the app's files, client starts after web and
+# reaches it by name, idle has a file of its own. prepare.yml left a container "stale" of this account, which the role
+# removes
+app_name: full
+app_user: molecule-full
+app_home: /var/lib/molecule-full
+app_bind: 0.0.0.0
+app_network: true
+app_network_extra: [Subnet=10.89.42.0/24]
+# selfhosted-molecule.slice, which prepare.yml writes; verify.yml checks the account's systemd and a container's
+# process run in it
+app_systemd_slice: molecule
+app_directories:
+  - path: www
+    mode: "0755"
+  - path: /srv/molecule-full/empty
+app_files:
+  - path: www/index.html
+    content: served by app
+    mode: "0644"
+  # From the scenario's templates/ dir, next to converge.yml: the lookup a calling playbook gets
+  - path: www/template.html
+    template: templates/template.html.j2
+    mode: "0644"
+  - path: idle.conf
+    content: idle only
+    restart: [idle]
+app_containers:
+  - name: web
+    build:
+      containerfile: |
+        FROM docker.io/library/busybox:1.37
+        COPY motd /etc/motd
+      files:
+        motd: built by molecule
+    # The second port binds the address prepare.yml's molecule-addr.service brings up, the third keeps its address
+    ports: ["8080:8080/tcp", "10.77.0.1:8081:8080/tcp", "127.0.0.1:8082:8080/tcp"]
+    volumes: ["www:/srv/www:ro"]
+    # prepare.yml's molecule-share.service stands in for the system unit that provides the mount; the role puts a
+    # drop-in on it that restarts the container with it
+    host_mounts:
+      - host: /srv/molecule-share
+        path: /srv/share
+        group: molecule-share
+        unit: molecule-share.service
+    # % and $ must reach the container literally, not as systemd specifiers or variables
+    env:
+      GREETING: 100% ${HOME} %h
+    secret_env:
+      TOKEN: molecule-throwaway-token
+    # verify.yml reads this back with systemctl --user show -p MemoryMax
+    resources:
+      MemoryMax: 2G
+    extra:
+      - Exec=httpd -f -p 8080 -h /srv
+  - name: client
+    image: docker.io/library/busybox:1.37
+    requires: [web]
+    unit_extra: [Description=client of web]
+    service_extra: [TimeoutStartSec=120]
+    extra: [Exec=sleep infinity]
+  - name: idle
+    image: docker.io/library/busybox:1.37
+    volumes: ["idle.conf:/idle.conf:ro"]
+    extra: [Exec=sleep infinity]
