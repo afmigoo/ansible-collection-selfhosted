@@ -33,8 +33,13 @@
       ({{ __systemd_service_entry.kind }}).
     quiet: true
   loop: >-
-    {{ (systemd_service_directories | map('combine', {'kind': 'directory'}) | list
-        + systemd_service_files | map('combine', {'kind': 'file'}) | list) if systemd_service_state == 'present' else [] }}
+    {{ (systemd_service_directories
+          | map('combine', {'kind': 'directory'})
+          | list
+        + systemd_service_files
+          | map('combine', {'kind': 'file'})
+          | list)
+       if systemd_service_state == 'present' else [] }}
   loop_control:
     loop_var: __systemd_service_entry
     label: "{{ __systemd_service_entry.path | default('') }}"

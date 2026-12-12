@@ -102,8 +102,13 @@
       ({{ __app_entry.kind }}), restart {{ __app_entry.restart | default('all') }}.
     quiet: true
   loop: >-
-    {{ (app_directories | map('combine', {'kind': 'directory'}) | list
-        + app_files | map('combine', {'kind': 'file'}) | list) if app_state == 'present' else [] }}
+    {{ (app_directories
+          | map('combine', {'kind': 'directory'})
+          | list
+        + app_files
+          | map('combine', {'kind': 'file'})
+          | list)
+       if app_state == 'present' else [] }}
   loop_control:
     loop_var: __app_entry
     label: "{{ __app_entry.path | default('') }}"
@@ -212,14 +217,17 @@
     label: "{{ __app_mount.container }}: {{ __app_mount.host }}"
 
 - name: Check the host mounts are mounted
+  vars:
+    __app_unmounted: >-
+      {{ __app_mountpoints.results
+           | default([])
+           | rejectattr('rc', '==', 0)
+           | map(attribute='__app_mount.host')
+           | unique }}
   ansible.builtin.assert:
     that:
-      - __app_mountpoints.results | default([]) | rejectattr('rc', '==', 0) | list | length == 0
+      - __app_unmounted | length == 0
     fail_msg: >-
-      host_mounts: {{ __app_mountpoints.results
-                        | rejectattr('rc', '==', 0)
-                        | map(attribute='__app_mount.host')
-                        | unique
-                        | join(', ') }} is not an active mountpoint. Mount it first, or set require_mountpoint: false
-      for a plain directory.
+      host_mounts: {{ __app_unmounted | join(', ') }} is not an active mountpoint. Mount it first, or set
+      require_mountpoint: false for a plain directory.
     quiet: true

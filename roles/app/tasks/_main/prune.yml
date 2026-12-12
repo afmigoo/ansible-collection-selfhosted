@@ -55,7 +55,10 @@
     path: "{{ __app_stale }}"
     state: absent
   loop: >-
-    {{ (_app_stale_containers | map('regex_replace', '$', '.container') | list + _app_stale_networks)
+    {{ (_app_stale_containers
+            | map('regex_replace', '$', '.container')
+            | list
+          + _app_stale_networks)
          | map('regex_replace', '^', app_home ~ '/.config/containers/systemd/')
          | list
        + _app_stale_containers

@@ -77,8 +77,12 @@
         path: "{{ __app_absent_path }}"
         state: absent
       loop: >-
-        {{ __app_absent_files.files | map(attribute='path') | list
-           + __app_absent_dropins.files | map(attribute='path') | list
+        {{ __app_absent_files.files
+             | map(attribute='path')
+             | list
+           + __app_absent_dropins.files
+             | map(attribute='path')
+             | list
            + ['/etc/systemd/system/user@' ~ _app_uid ~ '.service.d/50-selfhosted-slice.conf'] }}
       loop_control:
         loop_var: __app_absent_path

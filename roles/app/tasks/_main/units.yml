@@ -80,7 +80,10 @@
                | map(attribute='__app_container.name')
                | list }}
         _app_changed_units: >-
-          {{ _app_containers | map(attribute='name') | list if __app_units is skipped
+          {{ _app_containers
+               | map(attribute='name')
+               | list
+             if __app_units is skipped
              else __app_units.results
                     | selectattr('changed')
                     | map(attribute='__app_container.name')
