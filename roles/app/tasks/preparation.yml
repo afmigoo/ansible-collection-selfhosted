@@ -19,6 +19,8 @@
 
 # Volume= values are split on : and their options on ,
 - name: Check the containers
+  vars:
+    __app_others: "{{ app_containers | map(attribute='name') | reject('==', __app_container.name) | list }}"
   ansible.builtin.assert:
     that:
       - __app_container.name | default('') is match('^[a-z0-9][a-z0-9_-]{0,62}$')
@@ -29,7 +31,7 @@
       - >-
         __app_container.requires
           | default([])
-          | reject('in', app_containers | map(attribute='name') | reject('==', __app_container.name))
+          | reject('in', __app_others)
           | list
           | length == 0
       - >-

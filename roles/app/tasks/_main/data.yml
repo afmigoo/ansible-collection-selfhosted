@@ -99,7 +99,8 @@
 - name: Remember the changed files and the containers they restart
   vars:
     __app_changed: >-
-      {{ (__app_content_files.results | default([]) + __app_template_files.results | default([]))
+      {{ (__app_content_files.results | default([])
+          + __app_template_files.results | default([]))
            | selectattr('changed')
            | map(attribute='__app_file')
            | list }}
