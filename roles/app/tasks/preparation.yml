@@ -27,26 +27,54 @@
         __app_container.build | default({}) | length == 0
         or (__app_container.build.containerfile | default('') | length > 0)
       - >-
-        __app_container.requires | default([])
-        | reject('in', app_containers | map(attribute='name') | reject('==', __app_container.name)) | list | length == 0
+        __app_container.requires
+          | default([])
+          | reject('in', app_containers | map(attribute='name') | reject('==', __app_container.name))
+          | list
+          | length == 0
       - >-
-        __app_container.secret_env | default({}) | list | reject('match', '^[A-Za-z_][A-Za-z0-9_]*$') | list
-        | length == 0
+        __app_container.secret_env
+          | default({})
+          | list
+          | reject('match', '^[A-Za-z_][A-Za-z0-9_]*$')
+          | list
+          | length == 0
       - >-
-        __app_container.host_mounts | default([]) | rejectattr('host', 'defined') | list
-        | length == 0
+        __app_container.host_mounts
+          | default([])
+          | rejectattr('host', 'defined')
+          | list
+          | length == 0
       - >-
-        __app_container.host_mounts | default([]) | map(attribute='host') | reject('match', '^/[^:,%\\s]*$') | list
-        | length == 0
+        __app_container.host_mounts
+          | default([])
+          | map(attribute='host')
+          | reject('match', '^/[^:,%\\s]*$')
+          | list
+          | length == 0
       - >-
-        __app_container.host_mounts | default([]) | map(attribute='path', default='') | reject('match', '^/[^:,%\\s]*$')
-        | list | length == 0
+        __app_container.host_mounts
+          | default([])
+          | map(attribute='path', default='')
+          | reject('match', '^/[^:,%\\s]*$')
+          | list
+          | length == 0
       - >-
-        __app_container.host_mounts | default([]) | map(attribute='group', default='')
-        | map('default', '', true) | reject('match', '^([a-z_][a-z0-9_-]{0,31})?$') | list | length == 0
+        __app_container.host_mounts
+          | default([])
+          | map(attribute='group', default='')
+          | map('default', '', true)
+          | reject('match', '^([a-z_][a-z0-9_-]{0,31})?$')
+          | list
+          | length == 0
       - >-
-        __app_container.host_mounts | default([]) | map(attribute='unit', default='')
-        | map('default', '', true) | reject('match', '^([A-Za-z0-9:_.@\\\\-]+[.]service)?$') | list | length == 0
+        __app_container.host_mounts
+          | default([])
+          | map(attribute='unit', default='')
+          | map('default', '', true)
+          | reject('match', '^([A-Za-z0-9:_.@\\\\-]+[.]service)?$')
+          | list
+          | length == 0
     fail_msg: >-
       Each app_containers entry needs a name of lowercase letters, digits, _ and - (unique within the app), exactly one
       of image and build (with its containerfile), requires naming only other containers of the app, environment
@@ -104,23 +132,40 @@
 - name: Fill in the containers' defaults
   ansible.builtin.import_tasks: _shared/containers.yml
 
-# Relative paths are under the home; a file's restart defaults to every container. Nothing has to restart yet
-- name: Fill in the directories', files' and slice's defaults
-  vars:
-    __app_names: "{{ _app_containers | map(attribute='name') | list }}"
+# Nothing has to restart yet
+- name: Fill in the slice's defaults and start with no directories and files
   ansible.builtin.set_fact:
-    _app_directories: >-
-      {% set out = [] %}{% for entry in app_directories %}{% set _ = out.append(_app_directory_defaults
-      | combine(entry, {'path': entry.path if entry.path.startswith('/') else app_home ~ '/' ~ entry.path})) %}{%
-      endfor %}{{ out }}
-    _app_files: >-
-      {% set out = [] %}{% for entry in app_files %}{% set _ = out.append(_app_file_defaults | combine({'restart':
-      __app_names}, entry, {'path': entry.path if entry.path.startswith('/') else app_home ~ '/' ~ entry.path})) %}{%
-      endfor %}{{ out }}
+    _app_directories: []
+    _app_files: []
     _app_slice: "{{ (app_systemd_slice_prefix ~ app_systemd_slice ~ '.slice') if app_systemd_slice | length > 0 else '' }}"
-    _app_restart: "{{ __app_names if app_restart | bool else [] }}"
+    _app_restart: "{{ _app_containers | map(attribute='name') | list if app_restart | bool else [] }}"
     # For the caller: the files of app_files this run changed, filled in by main
     app_changed_files: []
+
+# Relative paths are under the home
+- name: Fill in the directories' defaults
+  vars:
+    __app_path: "{{ __app_entry.path if __app_entry.path.startswith('/') else app_home ~ '/' ~ __app_entry.path }}"
+  ansible.builtin.set_fact:
+    _app_directories: "{{ _app_directories + [_app_directory_defaults | combine(__app_entry, {'path': __app_path})] }}"
+  loop: "{{ app_directories }}"
+  loop_control:
+    loop_var: __app_entry
+    label: "{{ __app_entry.path }}"
+
+# A file's restart defaults to every container
+- name: Fill in the files' defaults
+  vars:
+    __app_path: "{{ __app_entry.path if __app_entry.path.startswith('/') else app_home ~ '/' ~ __app_entry.path }}"
+    __app_names: "{{ _app_containers | map(attribute='name') | list }}"
+  ansible.builtin.set_fact:
+    _app_files: >-
+      {{ _app_files + [_app_file_defaults | combine({'restart': __app_names}, __app_entry, {'path': __app_path})] }}
+  loop: "{{ app_files }}"
+  loop_control:
+    loop_var: __app_entry
+    label: "{{ __app_entry.path }}"
+  # Files often hold passwords
   no_log: true
 
 # systemd runs a unit whose slice has no unit file in an implicit slice without limits, so the slice must exist
@@ -171,7 +216,10 @@
     that:
       - __app_mountpoints.results | default([]) | rejectattr('rc', '==', 0) | list | length == 0
     fail_msg: >-
-      host_mounts: {{ __app_mountpoints.results | rejectattr('rc', '==', 0)
-      | map(attribute='__app_mount.host') | unique | join(', ') }} is not an active mountpoint. Mount it first, or set
-      require_mountpoint: false for a plain directory.
+      host_mounts: {{ __app_mountpoints.results
+                        | rejectattr('rc', '==', 0)
+                        | map(attribute='__app_mount.host')
+                        | unique
+                        | join(', ') }} is not an active mountpoint. Mount it first, or set require_mountpoint: false
+      for a plain directory.
     quiet: true

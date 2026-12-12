@@ -2,11 +2,25 @@
 # unit: the entry's unit name; dropin: whether it names a slice systemd already has (unit, e.g. system.slice or
 # user.slice), whose own unit stays untouched; path: the file the role writes, a drop-in for those and a unit file for
 # a slice of its own (name). Shared by main and verification
+- name: Start with no slices
+  ansible.builtin.set_fact:
+    _systemd_slice_slices: []
+
 - name: Fill in the slices' defaults
+  vars:
+    __systemd_slice_dropin: "{{ __systemd_slice_slice.unit is defined }}"
+    __systemd_slice_unit: >-
+      {{ __systemd_slice_slice.unit if __systemd_slice_dropin
+         else systemd_slice_prefix ~ __systemd_slice_slice.name | default('') ~ '.slice' }}
+    __systemd_slice_path: >-
+      /etc/systemd/system/{{ __systemd_slice_unit }}{{ '.d/50-selfhosted-resources.conf' if __systemd_slice_dropin else '' }}
   ansible.builtin.set_fact:
     _systemd_slice_slices: >-
-      {% set slices = [] %}{% for slice in systemd_slice_slices %}{% set unit = slice.unit if slice.unit is defined
-      else systemd_slice_prefix ~ slice.name | default('') ~ '.slice' %}{% set _ = slices.append(
-      _systemd_slice_slice_defaults | combine(slice, {'unit': unit, 'dropin': slice.unit is defined,
-      'path': '/etc/systemd/system/' ~ unit ~ ('.d/50-selfhosted-resources.conf' if slice.unit is defined else '')}))
-      %}{% endfor %}{{ slices }}
+      {{ _systemd_slice_slices
+         + [_systemd_slice_slice_defaults | combine(__systemd_slice_slice, {'unit': __systemd_slice_unit,
+                                                                           'dropin': __systemd_slice_dropin,
+                                                                           'path': __systemd_slice_path})] }}
+  loop: "{{ systemd_slice_slices }}"
+  loop_control:
+    loop_var: __systemd_slice_slice
+    label: "{{ __systemd_slice_slice.unit | default(__systemd_slice_slice.name | default('')) }}"

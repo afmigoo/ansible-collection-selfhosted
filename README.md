@@ -64,7 +64,6 @@ describes it:
         app_network: true                   # podman network "immich"; containers reach each other by name
         # app_network_extra: [Subnet=10.89.0.0/24]
         # app_systemd_slice: media          # the account's systemd in selfhosted-media.slice (see Systemd slices)
-        # app_bind: 127.0.0.1               # default address of published ports
         app_directories:                    # relative to the home; created when missing, then left alone
           - {path: postgres, mode: "0700"}
           - {path: model-cache}
@@ -89,7 +88,7 @@ describes it:
             resources: {MemoryMax: 4G}
           - name: server
             image: ghcr.io/immich-app/immich-server:v2.3.1
-            ports: ["2283:2283/tcp"]        # on app_bind: 127.0.0.1:2283
+            ports: ["2283:2283/tcp"]        # on 127.0.0.1:2283
             volumes: ["/srv/immich:/data", "config:/config:ro"]
             env: {DB_HOSTNAME: postgres, REDIS_HOSTNAME: redis, IMMICH_CONFIG_FILE: /config/immich.json}
             secret_env: {DB_PASSWORD: "{{ vault_immich_db_password }}"}
@@ -107,8 +106,9 @@ without a prefix: each app has its own account, so two apps can each have a
 `<home>/.config/containers/systemd/<name>.container`, started in list order;
 `requires` adds `Requires=` and `After=`, so a container starts after, and
 stops with, the ones it names. Published ports without an address of their
-own listen on `app_bind` (`127.0.0.1` by default), for a reverse proxy in
-front; `"0.0.0.0:8080:80/tcp"` publishes on every interface. A relative host
+own listen on `127.0.0.1`, for a reverse proxy in front;
+`"0.0.0.0:8080:80/tcp"` publishes on every interface, and an address from
+the inventory (`"{{ lan_ip }}:8080:80/tcp"`) on that one only. A relative host
 path in `volumes` is under the home and must belong to the account (create
 it with `app_directories`); podman named volumes aren't available. `env` is
 written into the unit with `%` and `$` escaped, so values reach the container

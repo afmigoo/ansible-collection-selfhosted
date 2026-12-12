@@ -12,11 +12,16 @@
     __app_files: "{{ __app_quadlet_files.files | map(attribute='path') | map('basename') | list }}"
   ansible.builtin.set_fact:
     _app_stale_containers: >-
-      {{ __app_files | select('match', '.*[.]container$') | map('regex_replace', '[.]container$', '')
-         | reject('in', _app_containers | map(attribute='name')) | list }}
+      {{ __app_files
+           | select('match', '.*[.]container$')
+           | map('regex_replace', '[.]container$', '')
+           | reject('in', _app_containers | map(attribute='name'))
+           | list }}
     _app_stale_networks: >-
-      {{ __app_files | select('match', '.*[.]network$')
-         | reject('in', [app_name ~ '.network'] if app_network | bool else []) | list }}
+      {{ __app_files
+           | select('match', '.*[.]network$')
+           | reject('in', [app_name ~ '.network'] if app_network | bool else [])
+           | list }}
 
 # Quadlet runs containers with --rm, so stopping removes the container; its image and data stay
 - name: Stop the containers no longer listed
@@ -51,9 +56,12 @@
     state: absent
   loop: >-
     {{ (_app_stale_containers | map('regex_replace', '$', '.container') | list + _app_stale_networks)
-       | map('regex_replace', '^', app_home ~ '/.config/containers/systemd/') | list
-       + _app_stale_containers | map('regex_replace', '^', app_home ~ '/.config/containers/')
-       | map('regex_replace', '$', '.env') | list }}
+         | map('regex_replace', '^', app_home ~ '/.config/containers/systemd/')
+         | list
+       + _app_stale_containers
+         | map('regex_replace', '^', app_home ~ '/.config/containers/')
+         | map('regex_replace', '$', '.env')
+         | list }}
   loop_control:
     loop_var: __app_stale
   notify: Reload the app's user systemd

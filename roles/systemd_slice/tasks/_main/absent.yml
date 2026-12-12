@@ -47,14 +47,20 @@
   vars:
     __systemd_slice_unit: "{{ __systemd_slice_read.__systemd_slice_file.__systemd_slice_slice.unit }}"
     __systemd_slice_removed: >-
-      {{ __systemd_slice_absent.results | selectattr('stat.exists') | map(attribute='__systemd_slice_slice.unit')
-         | list }}
+      {{ __systemd_slice_absent.results
+           | selectattr('stat.exists')
+           | map(attribute='__systemd_slice_slice.unit')
+           | list }}
     __systemd_slice_child_files: >-
-      {{ __systemd_slice_children.results[__systemd_slice_index].files | map(attribute='path') | map('basename')
-         | list }}
+      {{ __systemd_slice_children.results[__systemd_slice_index].files
+           | map(attribute='path')
+           | map('basename')
+           | list }}
     __systemd_slice_occupants: >-
       {{ ((__systemd_slice_read.status.SliceOf | default('')).split() + __systemd_slice_child_files)
-         | reject('in', __systemd_slice_removed) | unique | list }}
+           | reject('in', __systemd_slice_removed)
+           | unique
+           | list }}
   loop: "{{ __systemd_slice_removed_status.results }}"
   loop_control:
     loop_var: __systemd_slice_read
@@ -80,8 +86,11 @@
 - name: Remember the slices whose limits changed
   ansible.builtin.set_fact:
     _systemd_slice_changed: >-
-      {{ _systemd_slice_changed + __systemd_slice_dropins.results | select('changed')
-         | map(attribute='__systemd_slice_slice.unit') | list }}
+      {{ _systemd_slice_changed
+         + __systemd_slice_dropins.results
+           | select('changed')
+           | map(attribute='__systemd_slice_slice.unit')
+           | list }}
 
 - name: Stop the removed slices
   ansible.builtin.systemd_service:

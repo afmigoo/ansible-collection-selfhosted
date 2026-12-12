@@ -84,9 +84,10 @@ argument_specs:
             type: list
             elements: str
             description:
-              - Published ports as "host:container[/proto]" (e.g. 8080:80/tcp), on app_bind.
-              - An entry with its own address ("0.0.0.0:25565:25565") keeps it. Ports below 1024 need
-                net.ipv4.ip_unprivileged_port_start lowered, which this role doesn't do.
+              - Published ports as "host:container[/proto]" (e.g. 8080:80/tcp), on 127.0.0.1.
+              - An entry with its own address keeps it, e.g. "0.0.0.0:25565:25565" for every interface, or a host's
+                address from the inventory. Ports below 1024 need net.ipv4.ip_unprivileged_port_start lowered, which
+                this role doesn't do.
           volumes:
             type: list
             elements: str
@@ -168,11 +169,6 @@ argument_specs:
             description:
               - Raw lines for the unit's [Service] section after the role's own (Restart=always, TimeoutStartSec=300,
                 ...), so a single-value setting given here overrides the role's.
-      app_bind:
-        type: str
-        default: 127.0.0.1
-        description:
-          - Address published ports listen on when their entry names none; 0.0.0.0 for every interface.
       app_directories:
         type: list
         elements: dict

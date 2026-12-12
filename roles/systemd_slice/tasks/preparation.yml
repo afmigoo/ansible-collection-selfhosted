@@ -97,9 +97,13 @@
     # Built into systemd, or loaded from a file other than the role's own path (the paths of named slices are
     # /etc/systemd/system/<unit>, so a fragment at one of them is the slice's own)
     __systemd_slice_vendor: >-
-      {{ (__systemd_slice_fragments.results | selectattr('__systemd_slice_slice.unit', 'in', _systemd_slice_builtin)
-         | list
-         + __systemd_slice_fragments.results | selectattr('status.FragmentPath', 'defined')
-         | rejectattr('status.FragmentPath', 'in', [''] + _systemd_slice_slices | map(attribute='path') | list)
-         | list)
-         | map(attribute='__systemd_slice_slice.unit') | unique | list }}
+      {{ (__systemd_slice_fragments.results
+            | selectattr('__systemd_slice_slice.unit', 'in', _systemd_slice_builtin)
+            | list
+          + __systemd_slice_fragments.results
+            | selectattr('status.FragmentPath', 'defined')
+            | rejectattr('status.FragmentPath', 'in', [''] + _systemd_slice_slices | map(attribute='path') | list)
+            | list)
+           | map(attribute='__systemd_slice_slice.unit')
+           | unique
+           | list }}

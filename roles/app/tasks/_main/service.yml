@@ -12,7 +12,9 @@
     XDG_RUNTIME_DIR: "{{ _app_runtime_dir }}"
   # In check mode a changed unit isn't loaded yet
   loop: >-
-    {{ _app_containers | map(attribute='name')
-       | reject('in', _app_changed_units if ansible_check_mode else []) | list }}
+    {{ _app_containers
+         | map(attribute='name')
+         | reject('in', _app_changed_units if ansible_check_mode else [])
+         | list }}
   loop_control:
     loop_var: __app_container

@@ -21,7 +21,7 @@ Image={{ c.image if c.image | length > 0 else 'localhost/' ~ c.name ~ ':latest' 
 Network={{ app_name }}.network
 {% endif %}
 {% for port in c.ports %}
-PublishPort={{ port if port.split(':') | length > 2 else app_bind ~ ':' ~ port }}
+PublishPort={{ port if port.split(':') | length > 2 else '127.0.0.1:' ~ port }}
 {% endfor %}
 {% for volume in c.volumes %}
 Volume={{ volume }}

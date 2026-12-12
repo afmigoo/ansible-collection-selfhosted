@@ -31,5 +31,8 @@
 - name: Remember the slices whose limits changed
   ansible.builtin.set_fact:
     _systemd_slice_changed: >-
-      {{ _systemd_slice_changed + __systemd_slice_units.results | select('changed')
-         | map(attribute='__systemd_slice_slice.unit') | list }}
+      {{ _systemd_slice_changed
+         + __systemd_slice_units.results
+           | select('changed')
+           | map(attribute='__systemd_slice_slice.unit')
+           | list }}

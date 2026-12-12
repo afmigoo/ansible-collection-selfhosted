@@ -127,7 +127,7 @@
         quiet: true
 
     # Files from content and from the scenario's template, the host mount read through the kept group, on every
-    # published address: 8080 on app_bind 0.0.0.0, 8081 on molecule-addr.service's address, 8082 on its own 127.0.0.1
+    # published address: 8080 on its own 0.0.0.0, 8081 on molecule-addr.service's address, 8082 on its own 127.0.0.1
     - name: Request the files web serves
       ansible.builtin.uri:
         url: "{{ __full_page.url }}"

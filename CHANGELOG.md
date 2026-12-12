@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.0-rc.2
+
+- `app`: removed `app_bind`. A port entry without an address of its own is published on `127.0.0.1`; one that should
+  be reachable names its address (`"0.0.0.0:8080:80/tcp"`, or `"{{ lan_ip }}:8080:80/tcp"` from the inventory).
+
 ## 1.0.0-rc.1
 
 The collection is now building blocks only: app-specific logic moves to the playbooks that use it. Breaking.

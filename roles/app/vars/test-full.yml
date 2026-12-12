@@ -6,7 +6,6 @@
 app_name: full
 app_user: molecule-full
 app_home: /var/lib/molecule-full
-app_bind: 0.0.0.0
 app_network: true
 app_network_extra: [Subnet=10.89.42.0/24]
 # selfhosted-molecule.slice, which prepare.yml writes; verify.yml checks the account's systemd and a container's
@@ -35,8 +34,9 @@ app_containers:
         COPY motd /etc/motd
       files:
         motd: built by molecule
-    # The second port binds the address prepare.yml's molecule-addr.service brings up, the third keeps its address
-    ports: ["8080:8080/tcp", "10.77.0.1:8081:8080/tcp", "127.0.0.1:8082:8080/tcp"]
+    # The first port is on every interface, the second binds the address prepare.yml's molecule-addr.service brings
+    # up, the third names 127.0.0.1, which an entry without an address also gets
+    ports: ["0.0.0.0:8080:8080/tcp", "10.77.0.1:8081:8080/tcp", "127.0.0.1:8082:8080/tcp"]
     volumes: ["www:/srv/www:ro"]
     # prepare.yml's molecule-share.service stands in for the system unit that provides the mount; the role puts a
     # drop-in on it that restarts the container with it

@@ -35,8 +35,13 @@
     - name: Stop the containers
       ansible.builtin.command:
         argv: >-
-          {{ ['systemctl', '--user', 'stop'] + __app_absent_files.files | map(attribute='path') | map('basename')
-             | select('match', '.*[.]container$') | map('regex_replace', '[.]container$', '.service') | list }}
+          {{ ['systemctl', '--user', 'stop']
+             + __app_absent_files.files
+               | map(attribute='path')
+               | map('basename')
+               | select('match', '.*[.]container$')
+               | map('regex_replace', '[.]container$', '.service')
+               | list }}
       become: true
       become_user: "{{ app_user }}"
       environment:
@@ -51,9 +56,13 @@
     - name: Forget the containers' failed state
       ansible.builtin.command:
         argv: >-
-          {{ ['systemctl', '--user', 'reset-failed'] + __app_absent_files.files | map(attribute='path')
-             | map('basename') | select('match', '.*[.]container$') | map('regex_replace', '[.]container$', '.service')
-             | list }}
+          {{ ['systemctl', '--user', 'reset-failed']
+             + __app_absent_files.files
+               | map(attribute='path')
+               | map('basename')
+               | select('match', '.*[.]container$')
+               | map('regex_replace', '[.]container$', '.service')
+               | list }}
       become: true
       become_user: "{{ app_user }}"
       environment:

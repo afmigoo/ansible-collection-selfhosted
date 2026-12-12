@@ -21,7 +21,7 @@ app_home: "{{ app_base_dir }}/{{ app_name }}"
 # Entries (see meta/argument_specs.yml):
 #   name: container and unit name (<name>.service)
 #   image: an image to pull, or build: {containerfile, files} to build localhost/<name>:latest as the user
-#   ports: "host:container[/proto]", on app_bind unless the entry names its own address
+#   ports: "host:container[/proto]", on 127.0.0.1 unless the entry names its own address
 #   volumes: "host:container[:options]"; a relative host path is under app_home and must belong to the user
 #   host_mounts: host directories that are mountpoints of their own, see meta/argument_specs.yml
 #   env, secret_env: environment, plain in the unit, secret in a 0600 file
@@ -29,9 +29,6 @@ app_home: "{{ app_base_dir }}/{{ app_name }}"
 #   resources: systemd resource-control directives for [Service], e.g. {MemoryMax: 2G}
 #   extra, unit_extra, service_extra: raw lines for [Container], [Unit] and [Service]
 app_containers: []
-
-# Address the published ports listen on when an entry names none; 0.0.0.0 publishes on every interface
-app_bind: 127.0.0.1
 
 # Directories the account owns, created when missing; an existing one keeps its owner and mode, since it may hold data
 # or be a mountpoint. Missing parents are the account's (0750) inside app_home, root's (0755) elsewhere. Entries: path
