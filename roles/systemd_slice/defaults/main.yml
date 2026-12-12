@@ -1,10 +1,7 @@
 ---
-# Master gate, the role does nothing unless enabled
-systemd_slice_enable: false
-
 # Put before every entry's name to make its unit, <prefix><name>.slice. A dash in a unit name makes a child slice, so
 # with the default every slice sits under selfhosted.slice (selfhosted-media.slice). '' for bare names (media.slice).
-# afmigoo.selfhosted.container and systemd_service take a slice's name without the prefix and default their own
+# afmigoo.selfhosted.app and systemd_service take a slice's name without the prefix and default their own
 # prefix variables to this one, so set it in the inventory if you change it
 systemd_slice_prefix: selfhosted-
 

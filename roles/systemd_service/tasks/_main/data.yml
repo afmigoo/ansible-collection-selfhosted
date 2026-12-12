@@ -1,0 +1,126 @@
+---
+# Read-only, so it also runs in check mode. A directory that exists keeps its owner and mode: it may hold data or be a
+# mountpoint. A file's missing parent is created like a listed directory, 0750. A missing parent of either is created
+# first: in the home like them, owned by the account with 0750, elsewhere root's with 0755, so that only a listed
+# directory belongs to the account, and other accounts can still get through its parents (to a mountpoint, say).
+# Sorted by path, each parent comes before what's in it
+- name: Look for the directories
+  vars:
+    __systemd_service_wanted: >-
+      {%- set out = _systemd_service_directories | map('combine', {'owner': systemd_service_user}) | list %}
+      {%- for parent in _systemd_service_files | map(attribute='path') | map('dirname') | unique %}
+        {%- if parent not in out | map(attribute='path') %}
+          {%- set _ = out.append(_systemd_service_directory_defaults | combine({'path': parent, 'owner': systemd_service_user})) %}
+        {%- endif %}
+      {%- endfor %}
+      {%- for entry in out | list %}
+        {%- set parts = entry.path.split('/') %}
+        {%- for depth in range(2, parts | length) %}
+          {%- set parent = parts[:depth] | join('/') %}
+          {%- if parent not in out | map(attribute='path') %}
+            {%- set inside = parent.startswith(systemd_service_home ~ '/') %}
+            {%- set _ = out.append({'path': parent,
+                                    'mode': '0750' if inside else '0755',
+                                    'owner': systemd_service_user if inside else 'root'}) %}
+          {%- endif %}
+        {%- endfor %}
+      {%- endfor %}
+      {{- out | sort(attribute='path') }}
+  ansible.builtin.stat:
+    path: "{{ __systemd_service_dir.path }}"
+  register: __systemd_service_dirs
+  loop: "{{ __systemd_service_wanted }}"
+  loop_control:
+    loop_var: __systemd_service_dir
+    label: "{{ __systemd_service_dir.path }}"
+
+- name: Create the missing directories
+  ansible.builtin.file:
+    path: "{{ __systemd_service_dir.__systemd_service_dir.path }}"
+    state: directory
+    owner: "{{ __systemd_service_dir.__systemd_service_dir.owner }}"
+    group: "{{ __systemd_service_dir.__systemd_service_dir.owner }}"
+    mode: "{{ __systemd_service_dir.__systemd_service_dir.mode }}"
+  loop: "{{ __systemd_service_dirs.results | rejectattr('stat.exists') }}"
+  loop_control:
+    loop_var: __systemd_service_dir
+    label: "{{ __systemd_service_dir.__systemd_service_dir.path }}"
+
+# In check mode a directory created above doesn't exist to write into, so the files in it are left out
+- name: Name the files whose directory check mode doesn't create
+  vars:
+    __systemd_service_missing: >-
+      {{ __systemd_service_dirs.results
+           | rejectattr('stat.exists')
+           | map(attribute='__systemd_service_dir.path')
+           | list }}
+    __systemd_service_paths: "{{ _systemd_service_files | map(attribute='path') | list }}"
+  ansible.builtin.set_fact:
+    _systemd_service_new_files: >-
+      {{ __systemd_service_paths
+           | zip(__systemd_service_paths | map('dirname'))
+           | selectattr('1', 'in', __systemd_service_missing)
+           | map(attribute='0')
+           | list
+         if ansible_check_mode else [] }}
+
+- name: Write the files with content
+  ansible.builtin.copy:
+    content: "{{ __systemd_service_file.content }}"
+    dest: "{{ __systemd_service_file.path }}"
+    owner: "{{ systemd_service_user }}"
+    group: "{{ systemd_service_user }}"
+    mode: "{{ __systemd_service_file.mode }}"
+  loop: >-
+    {{ _systemd_service_files
+         | selectattr('content', 'defined')
+         | rejectattr('path', 'in', _systemd_service_new_files) }}
+  loop_control:
+    loop_var: __systemd_service_file
+    label: "{{ __systemd_service_file.path }}"
+  register: __systemd_service_content_files
+  # Files often hold passwords; no_log hides the label too, so the changed paths are listed below
+  no_log: true
+
+# src is looked up like any template's: the role's templates/, then the calling playbook's
+- name: Write the files from templates
+  ansible.builtin.template:
+    src: "{{ __systemd_service_file.template }}"
+    dest: "{{ __systemd_service_file.path }}"
+    owner: "{{ systemd_service_user }}"
+    group: "{{ systemd_service_user }}"
+    mode: "{{ __systemd_service_file.mode }}"
+  loop: >-
+    {{ _systemd_service_files
+         | selectattr('template', 'defined')
+         | rejectattr('path', 'in', _systemd_service_new_files) }}
+  loop_control:
+    loop_var: __systemd_service_file
+    label: "{{ __systemd_service_file.path }}"
+  register: __systemd_service_template_files
+
+# systemd_service_changed_files is for the caller, e.g. to reload the service for a file with restart: false
+- name: Remember the changed files
+  vars:
+    __systemd_service_changed: >-
+      {{ (__systemd_service_content_files.results | default([])
+          + __systemd_service_template_files.results | default([]))
+           | selectattr('changed')
+           | map(attribute='__systemd_service_file')
+           | list }}
+  ansible.builtin.set_fact:
+    systemd_service_changed_files: "{{ __systemd_service_changed | map(attribute='path') | list }}"
+    _systemd_service_restart_files: "{{ __systemd_service_changed | selectattr('restart') | map(attribute='path') | list }}"
+  no_log: true
+
+- name: List the changed files
+  ansible.builtin.debug:
+    msg: "Changed: {{ systemd_service_changed_files | join(', ') }}"
+  when: systemd_service_changed_files | length > 0
+
+- name: Request a restart for the changed files
+  ansible.builtin.debug:
+    msg: "Restarting {{ systemd_service_name }} for {{ _systemd_service_restart_files | join(', ') }}"
+  changed_when: true
+  when: _systemd_service_restart_files | length > 0
+  notify: Restart the systemd service

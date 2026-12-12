@@ -1,0 +1,125 @@
+---
+- name: Write the units as the service user
+  become: true
+  become_user: "{{ app_user }}"
+  environment:
+    XDG_RUNTIME_DIR: "{{ _app_runtime_dir }}"
+  block:
+    - name: Create the Quadlet directory
+      ansible.builtin.file:
+        path: "{{ app_home }}/.config/containers/systemd"
+        state: directory
+        mode: "0700"
+      register: __app_quadlet_dir
+
+    # In check mode a new Quadlet directory doesn't exist to write into
+    - name: Write the network, secrets and units
+      when: not (ansible_check_mode and __app_quadlet_dir is changed)
+      block:
+        # Quadlet turns it into <name>-network.service, which every container's unit requires
+        - name: Write the Quadlet network
+          ansible.builtin.template:
+            src: config/containers/systemd/network.network.j2
+            dest: "{{ app_home }}/.config/containers/systemd/{{ app_name }}.network"
+            mode: "0600"
+          when: app_network | bool
+          notify: Reload the app's user systemd
+
+        # podman --env-file format: KEY=value, the value taken literally up to the end of the line
+        - name: Write the secret environment files
+          ansible.builtin.copy:
+            content: |
+              {% for key, value in __app_container.secret_env | dictsort %}
+              {{ key }}={{ value }}
+              {% endfor %}
+            dest: "{{ app_home }}/.config/containers/{{ __app_container.name }}.env"
+            mode: "0600"
+          loop: "{{ _app_containers | selectattr('secret_env') }}"
+          loop_control:
+            loop_var: __app_container
+            label: "{{ __app_container.name }}"
+          register: __app_env_files
+          no_log: true
+          notify: Restart the changed containers
+
+        - name: Remove the secret environment files of containers without secrets
+          ansible.builtin.file:
+            path: "{{ app_home }}/.config/containers/{{ __app_container.name }}.env"
+            state: absent
+          loop: "{{ _app_containers | rejectattr('secret_env') }}"
+          loop_control:
+            loop_var: __app_container
+            label: "{{ __app_container.name }}"
+          register: __app_env_files_removed
+          notify: Restart the changed containers
+
+        - name: Write the Quadlet units
+          ansible.builtin.template:
+            src: config/containers/systemd/container.container.j2
+            dest: "{{ app_home }}/.config/containers/systemd/{{ __app_container.name }}.container"
+            mode: "0600"
+          loop: "{{ _app_containers }}"
+          loop_control:
+            loop_var: __app_container
+            label: "{{ __app_container.name }}"
+          register: __app_units
+          notify:
+            - Reload the app's user systemd
+            - Restart the changed containers
+
+    # In check mode a changed unit isn't loaded yet, so it is neither restarted nor started; without a Quadlet directory
+    # every unit is new
+    - name: Remember the containers whose unit or secrets changed
+      ansible.builtin.set_fact:
+        _app_restart: >-
+          {{ _app_restart
+             + (__app_units.results | default([])
+                + __app_env_files.results | default([])
+                + __app_env_files_removed.results | default([]))
+               | selectattr('changed')
+               | map(attribute='__app_container.name')
+               | list }}
+        _app_changed_units: >-
+          {{ _app_containers
+               | map(attribute='name')
+               | list
+             if __app_units is skipped
+             else __app_units.results
+                    | selectattr('changed')
+                    | map(attribute='__app_container.name')
+                    | list }}
+
+    # Quadlet skips a unit it can't parse and leaves no service behind, so catch that here with its own message
+    - name: Generate the units with Quadlet
+      ansible.builtin.command: /usr/libexec/podman/quadlet -dryrun -user
+      register: __app_quadlet
+      changed_when: false
+      failed_when: false
+      check_mode: false
+      when: not (ansible_check_mode and _app_changed_units | length > 0)
+
+    - name: Check that Quadlet turns the units into services
+      vars:
+        __app_services: >-
+          {{ _app_containers
+               | map(attribute='name')
+               | map('regex_replace', '$', '.service')
+               | list
+             + ([app_name ~ '-network.service'] if app_network | bool else []) }}
+      ansible.builtin.assert:
+        that:
+          - __app_quadlet.rc == 0
+          - __app_services | reject('in', __app_quadlet.stdout | regex_findall('(?m)^---(\S+)---$')) | list | length == 0
+        fail_msg: >-
+          Quadlet did not generate {{ __app_services
+                                        | reject('in', __app_quadlet.stdout | regex_findall('(?m)^---(\S+)---$'))
+                                        | join(', ') }}: {{ __app_quadlet.stderr | default('') }}
+        quiet: true
+      when: not (ansible_check_mode and _app_changed_units | length > 0)
+
+- name: Request a restart of every container
+  ansible.builtin.debug:
+    msg: app_restart is set, restarting {{ _app_containers | map(attribute='name') | join(', ') }}
+  changed_when: true
+  when: app_restart | bool
+  notify: Restart the changed containers

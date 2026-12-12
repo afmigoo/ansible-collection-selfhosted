@@ -1,0 +1,70 @@
+---
+# Included once per container (__app_container). The build context is ~/build/<name>
+- name: Pull or build the image as the service user, for {{ __app_container.name }}
+  vars:
+    __app_build_dir: "{{ app_home }}/build/{{ __app_container.name }}"
+  become: true
+  become_user: "{{ app_user }}"
+  environment:
+    XDG_RUNTIME_DIR: "{{ _app_runtime_dir }}"
+  block:
+    - name: Pull the image
+      containers.podman.podman_image:
+        name: "{{ __app_container.image }}"
+        state: present
+      when: __app_container.image | length > 0
+      register: __app_pull
+      notify: Restart the changed containers
+
+    - name: Build the image
+      when: __app_container.build | length > 0
+      block:
+        - name: Create the build context
+          ansible.builtin.file:
+            path: "{{ __app_build_dir }}"
+            state: directory
+            mode: "0700"
+          register: __app_build_ctx
+
+    # In check mode a new build context doesn't exist to write into; the image counts as built
+    - name: Build the image from its context
+      when:
+        - __app_container.build | length > 0
+        - not (ansible_check_mode and __app_build_ctx is changed)
+      block:
+        - name: Write the Containerfile
+          ansible.builtin.copy:
+            content: "{{ __app_container.build.containerfile }}"
+            dest: "{{ __app_build_dir }}/Containerfile"
+            mode: "0600"
+
+        - name: Write the extra context files
+          ansible.builtin.copy:
+            content: "{{ __app_file.value }}"
+            dest: "{{ __app_build_dir }}/{{ __app_file.key }}"
+            mode: "0600"
+          loop: "{{ __app_container.build.files | default({}, true) | dict2items }}"
+          loop_control:
+            loop_var: __app_file
+            label: "{{ __app_file.key }}"
+          register: __app_context_files
+
+        # podman_image rebuilds by itself when the Containerfile changes (it labels the image with its hash); force
+        # covers changed context files
+        - name: Build the image
+          containers.podman.podman_image:
+            name: localhost/{{ __app_container.name }}:latest
+            path: "{{ __app_build_dir }}"
+            build:
+              file: "{{ __app_build_dir }}/Containerfile"
+            state: build
+            force: "{{ __app_context_files is changed }}"
+          register: __app_build
+          notify: Restart the changed containers
+
+- name: Remember that the image changed, for {{ __app_container.name }}
+  ansible.builtin.set_fact:
+    _app_restart: "{{ _app_restart + [__app_container.name] }}"
+  when: >-
+    __app_pull is changed or __app_build is changed
+    or (__app_container.build | length > 0 and ansible_check_mode and __app_build_ctx is changed)

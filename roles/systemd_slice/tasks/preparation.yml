@@ -24,8 +24,13 @@
       - __systemd_slice_slice.unit is match('^[a-z0-9_]+(-[a-z0-9_]+)*[.]slice$')
       - __systemd_slice_slice.unit | length <= 255
       - >-
-        (__systemd_slice_slice.resources.keys() | list + __systemd_slice_slice.resources.values() | list
-        + __systemd_slice_slice.extra) | map('string') | select('search', '[\n\r]|\\\\\s*$') | list | length == 0
+        (__systemd_slice_slice.resources.keys() | list
+         + __systemd_slice_slice.resources.values() | list
+         + __systemd_slice_slice.extra)
+          | map('string')
+          | select('search', '[\n\r]|\\\\\s*$')
+          | list
+          | length == 0
     fail_msg: >-
       Slice '{{ __systemd_slice_slice.name | default(__systemd_slice_slice.unit | default('')) }}': give either name
       (lowercase letters, digits and _, with single dashes between them, without .slice: the role puts
@@ -97,9 +102,14 @@
     # Built into systemd, or loaded from a file other than the role's own path (the paths of named slices are
     # /etc/systemd/system/<unit>, so a fragment at one of them is the slice's own)
     __systemd_slice_vendor: >-
-      {{ (__systemd_slice_fragments.results | selectattr('__systemd_slice_slice.unit', 'in', _systemd_slice_builtin)
-         | list
-         + __systemd_slice_fragments.results | selectattr('status.FragmentPath', 'defined')
-         | rejectattr('status.FragmentPath', 'in', [''] + _systemd_slice_slices | map(attribute='path') | list)
-         | list)
-         | map(attribute='__systemd_slice_slice.unit') | unique | list }}
+      {{ (__systemd_slice_fragments.results
+            | selectattr('__systemd_slice_slice.unit', 'in', _systemd_slice_builtin)
+            | list
+          + __systemd_slice_fragments.results
+            | selectattr('status.FragmentPath', 'defined')
+            | rejectattr('status.FragmentPath', 'in', [''] + __systemd_slice_own_paths)
+            | list)
+           | map(attribute='__systemd_slice_slice.unit')
+           | unique
+           | list }}
+    __systemd_slice_own_paths: "{{ _systemd_slice_slices | map(attribute='path') | list }}"

@@ -1,0 +1,235 @@
+---
+- name: Check the app's inputs
+  ansible.builtin.assert:
+    that:
+      - app_name is match('^[a-z_][a-z0-9_-]{0,31}$')
+      - app_state in ['present', 'absent']
+      - app_state == 'absent' or app_containers | length > 0
+      - app_systemd_slice is match('^([a-z0-9_]+(-[a-z0-9_]+)*)?$')
+      - app_systemd_slice_prefix is match('^([a-z0-9_]+-)*$')
+      - app_containers | map(attribute='name', default='') | unique | list | length == app_containers | length
+    fail_msg: >-
+      app_name must be a valid user name (lowercase, up to 32 characters), app_state present or absent, app_containers
+      non-empty when present and its names unique, app_systemd_slice empty or a slice's name without the prefix and
+      .slice (lowercase letters, digits and _, with single dashes between them), and app_systemd_slice_prefix '' or
+      ending in a dash. Got name '{{ app_name }}', state '{{ app_state }}', containers
+      {{ app_containers | map(attribute='name', default='') | list }}, slice '{{ app_systemd_slice }}', prefix
+      '{{ app_systemd_slice_prefix }}'.
+    quiet: true
+
+# Volume= values are split on : and their options on ,
+- name: Check the containers
+  vars:
+    __app_others: "{{ app_containers | map(attribute='name') | reject('==', __app_container.name) | list }}"
+  ansible.builtin.assert:
+    that:
+      - __app_container.name | default('') is match('^[a-z0-9][a-z0-9_-]{0,62}$')
+      - (__app_container.image | default('') | length > 0) != (__app_container.build | default({}) | length > 0)
+      - >-
+        __app_container.build | default({}) | length == 0
+        or (__app_container.build.containerfile | default('') | length > 0)
+      - >-
+        __app_container.requires
+          | default([])
+          | reject('in', __app_others)
+          | list
+          | length == 0
+      - >-
+        __app_container.secret_env
+          | default({})
+          | list
+          | reject('match', '^[A-Za-z_][A-Za-z0-9_]*$')
+          | list
+          | length == 0
+      - >-
+        __app_container.host_mounts
+          | default([])
+          | rejectattr('host', 'defined')
+          | list
+          | length == 0
+      - >-
+        __app_container.host_mounts
+          | default([])
+          | map(attribute='host')
+          | reject('match', '^/[^:,%\\s]*$')
+          | list
+          | length == 0
+      - >-
+        __app_container.host_mounts
+          | default([])
+          | map(attribute='path', default='')
+          | reject('match', '^/[^:,%\\s]*$')
+          | list
+          | length == 0
+      - >-
+        __app_container.host_mounts
+          | default([])
+          | map(attribute='group', default='')
+          | map('default', '', true)
+          | reject('match', '^([a-z_][a-z0-9_-]{0,31})?$')
+          | list
+          | length == 0
+      - >-
+        __app_container.host_mounts
+          | default([])
+          | map(attribute='unit', default='')
+          | map('default', '', true)
+          | reject('match', '^([A-Za-z0-9:_.@\\\\-]+[.]service)?$')
+          | list
+          | length == 0
+    fail_msg: >-
+      Each app_containers entry needs a name of lowercase letters, digits, _ and - (unique within the app), exactly one
+      of image and build (with its containerfile), requires naming only other containers of the app, environment
+      variable names as secret_env keys, and host_mounts with absolute host and path without :, %, commas or spaces,
+      an optional valid group name and an optional unit that is a system service's unit name (<name>.service).
+      Got {{ __app_container | dict2items | rejectattr('key', '==', 'secret_env') | items2dict | to_json }}.
+    quiet: true
+  loop: "{{ app_containers if app_state == 'present' else [] }}"
+  loop_control:
+    loop_var: __app_container
+    label: "{{ __app_container.name | default('') }}"
+
+- name: Check the directories and files
+  ansible.builtin.assert:
+    that:
+      - __app_entry.path | default('') is match('^[^\\s]+$')
+      - >-
+        __app_entry.kind == 'directory'
+        or (__app_entry.content is defined) != (__app_entry.template | default('') | length > 0)
+      - >-
+        __app_entry.restart | default([]) | reject('in', app_containers | map(attribute='name')) | list | length == 0
+    fail_msg: >-
+      Each app_directories and app_files entry needs a path; each app_files entry exactly one of content and template,
+      and a restart that names only containers of the app. Got {{ __app_entry.path | default('') }}
+      ({{ __app_entry.kind }}), restart {{ __app_entry.restart | default('all') }}.
+    quiet: true
+  loop: >-
+    {{ (app_directories
+          | map('combine', {'kind': 'directory'})
+          | list
+        + app_files
+          | map('combine', {'kind': 'file'})
+          | list)
+       if app_state == 'present' else [] }}
+  loop_control:
+    loop_var: __app_entry
+    label: "{{ __app_entry.path | default('') }}"
+
+# Quadlet arrived in podman 4.4; the role doesn't install podman, afmigoo.provision.podman does
+- name: Podman
+  when: app_state == 'present'
+  block:
+    - name: Read the podman version
+      ansible.builtin.command: podman --version
+      register: __app_podman_version
+      changed_when: false
+      failed_when: false
+      check_mode: false
+
+    - name: Check that podman >= 4.4 is installed
+      ansible.builtin.assert:
+        that:
+          - __app_podman_version.rc == 0
+          - __app_podman_version.stdout.split() | last is version('4.4', '>=')
+        fail_msg: >-
+          This role needs podman >= 4.4 for Quadlet; found: {{ __app_podman_version.stdout | default('') }}
+          {{ __app_podman_version.stderr | default('') }}. Install it first (e.g. with afmigoo.provision.podman).
+        quiet: true
+
+- name: Fill in the containers' defaults
+  ansible.builtin.import_tasks: _shared/containers.yml
+
+# Nothing has to restart yet
+- name: Fill in the slice's defaults and start with no directories and files
+  ansible.builtin.set_fact:
+    _app_directories: []
+    _app_files: []
+    _app_slice: "{{ (app_systemd_slice_prefix ~ app_systemd_slice ~ '.slice') if app_systemd_slice | length > 0 else '' }}"
+    _app_restart: "{{ _app_containers | map(attribute='name') | list if app_restart | bool else [] }}"
+    # For the caller: the files of app_files this run changed, filled in by main
+    app_changed_files: []
+
+# Relative paths are under the home
+- name: Fill in the directories' defaults
+  vars:
+    __app_path: "{{ __app_entry.path if __app_entry.path.startswith('/') else app_home ~ '/' ~ __app_entry.path }}"
+  ansible.builtin.set_fact:
+    _app_directories: "{{ _app_directories + [_app_directory_defaults | combine(__app_entry, {'path': __app_path})] }}"
+  loop: "{{ app_directories }}"
+  loop_control:
+    loop_var: __app_entry
+    label: "{{ __app_entry.path }}"
+
+# A file's restart defaults to every container
+- name: Fill in the files' defaults
+  vars:
+    __app_path: "{{ __app_entry.path if __app_entry.path.startswith('/') else app_home ~ '/' ~ __app_entry.path }}"
+    __app_names: "{{ _app_containers | map(attribute='name') | list }}"
+  ansible.builtin.set_fact:
+    _app_files: >-
+      {{ _app_files + [_app_file_defaults | combine({'restart': __app_names}, __app_entry, {'path': __app_path})] }}
+  loop: "{{ app_files }}"
+  loop_control:
+    loop_var: __app_entry
+    label: "{{ __app_entry.path }}"
+  # Files often hold passwords
+  no_log: true
+
+# systemd runs a unit whose slice has no unit file in an implicit slice without limits, so the slice must exist
+# (afmigoo.selfhosted.systemd_slice writes it). Read-only, so it also runs in check mode
+- name: Slice
+  when:
+    - app_state == 'present'
+    - _app_slice | length > 0
+  block:
+    - name: Look up the slice
+      ansible.builtin.systemd_service:
+        name: "{{ _app_slice }}"
+      register: __app_slice
+
+    - name: Check the slice exists
+      ansible.builtin.assert:
+        that:
+          - __app_slice.status.FragmentPath | default('') | length > 0
+        fail_msg: >-
+          app_systemd_slice: {{ _app_slice }} has no unit file. Create it first (e.g. with
+          afmigoo.selfhosted.systemd_slice), or check the name and app_systemd_slice_prefix.
+        quiet: true
+      when: not ansible_check_mode
+
+    # In check mode the slice the same run would create doesn't exist yet
+    - name: Note a slice that doesn't exist yet
+      ansible.builtin.debug:
+        msg: >-
+          Check mode: {{ _app_slice }} has no unit file yet. A real run fails unless something creates it first.
+      when:
+        - ansible_check_mode
+        - __app_slice.status.FragmentPath | default('') | length == 0
+
+# Read-only, so it also runs in check mode
+- name: Probe the host mounts that must be mountpoints
+  ansible.builtin.command: mountpoint -q {{ __app_mount.host | quote }}
+  register: __app_mountpoints
+  changed_when: false
+  failed_when: false
+  check_mode: false
+  loop: "{{ _app_host_mounts | selectattr('require_mountpoint') if app_state == 'present' else [] }}"
+  loop_control:
+    loop_var: __app_mount
+    label: "{{ __app_mount.container }}: {{ __app_mount.host }}"
+
+- name: Check the host mounts are mounted
+  vars:
+    __app_unmounted: >-
+      {{ __app_mountpoints.results
+           | default([])
+           | rejectattr('rc', '==', 0)
+           | map(attribute='__app_mount.host')
+           | unique }}
+  ansible.builtin.assert:
+    that:
+      - __app_unmounted | length == 0
+    fail_msg: >-
+      host_mounts: {{ __app_unmounted | join(', ') }} is not an active mountpoint. Mount it first, or set
+      require_mountpoint: false for a plain directory.
+    quiet: true

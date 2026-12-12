@@ -1,0 +1,70 @@
+---
+# The account belongs to this app alone, so a unit it no longer lists is a container dropped from app_containers, and a
+# network unit other than its own one from before app_network changed. Read-only, so it also runs in check mode
+- name: Find the account's Quadlet units
+  ansible.builtin.find:
+    paths: "{{ app_home }}/.config/containers/systemd"
+    patterns: ["*.container", "*.network"]
+  register: __app_quadlet_files
+
+- name: Name the units no longer listed
+  vars:
+    __app_files: "{{ __app_quadlet_files.files | map(attribute='path') | map('basename') | list }}"
+  ansible.builtin.set_fact:
+    _app_stale_containers: >-
+      {{ __app_files
+           | select('match', '.*[.]container$')
+           | map('regex_replace', '[.]container$', '')
+           | reject('in', _app_containers | map(attribute='name'))
+           | list }}
+    _app_stale_networks: >-
+      {{ __app_files
+           | select('match', '.*[.]network$')
+           | reject('in', [app_name ~ '.network'] if app_network | bool else [])
+           | list }}
+
+# Quadlet runs containers with --rm, so stopping removes the container; its image and data stay
+- name: Stop the containers no longer listed
+  ansible.builtin.command:
+    argv: "{{ ['systemctl', '--user', 'stop'] + _app_stale_containers | map('regex_replace', '$', '.service') | list }}"
+  become: true
+  become_user: "{{ app_user }}"
+  environment:
+    XDG_RUNTIME_DIR: "{{ _app_runtime_dir }}"
+  changed_when: true
+  when: _app_stale_containers | length > 0
+
+# A container that exits non-zero on SIGTERM leaves its unit failed, and systemd keeps listing a failed unit even after
+# its file is gone. 1: none of them failed or loaded
+- name: Forget the failed state of the containers no longer listed
+  ansible.builtin.command:
+    argv: >-
+      {{ ['systemctl', '--user', 'reset-failed'] + _app_stale_containers | map('regex_replace', '$', '.service') | list }}
+  become: true
+  become_user: "{{ app_user }}"
+  environment:
+    XDG_RUNTIME_DIR: "{{ _app_runtime_dir }}"
+  register: __app_reset_failed
+  changed_when: false
+  failed_when: __app_reset_failed.rc not in [0, 1]
+  when: _app_stale_containers | length > 0
+
+# podman's network itself stays: removing it would need every container on it stopped
+- name: Remove the units and secrets of what is no longer listed
+  ansible.builtin.file:
+    path: "{{ __app_stale }}"
+    state: absent
+  loop: >-
+    {{ (_app_stale_containers
+          | map('regex_replace', '$', '.container')
+          | list
+        + _app_stale_networks)
+         | map('regex_replace', '^', app_home ~ '/.config/containers/systemd/')
+         | list
+       + _app_stale_containers
+         | map('regex_replace', '^', app_home ~ '/.config/containers/')
+         | map('regex_replace', '$', '.env')
+         | list }}
+  loop_control:
+    loop_var: __app_stale
+  notify: Reload the app's user systemd

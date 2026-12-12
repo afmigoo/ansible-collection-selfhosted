@@ -1,6 +1,0 @@
----
-# The container role with every option (roles/container/vars/test-full.yml). prepare.yml runs the container-defaults
-# scenario's prepare.yml and writes a slice unit the containers run in. converge.yml also runs two containers of one
-# account on a private network, one ordered after the other.
-provisioner:
-  name: ansible

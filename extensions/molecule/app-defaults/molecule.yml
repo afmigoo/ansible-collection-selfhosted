@@ -1,0 +1,17 @@
+---
+# The app role with only what it needs (roles/app/vars/test.yml): one pulled busybox httpd. prepare.yml installs
+# podman. check runs converge in check mode on the fresh hosts first.
+provisioner:
+  name: ansible
+scenario:
+  test_sequence:
+    - dependency
+    - destroy
+    - syntax
+    - create
+    - prepare
+    - check
+    - converge
+    - idempotence
+    - verify
+    - destroy

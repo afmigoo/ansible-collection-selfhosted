@@ -1,0 +1,43 @@
+---
+# Argument specs check the entries but don't fill in their defaults. A volume's relative host path is under the home;
+# _app_host_mounts lists every container's host mounts, each with its container's name. Shared by main and verification
+- name: Start with no containers and host mounts
+  ansible.builtin.set_fact:
+    _app_containers: []
+    _app_host_mounts: []
+
+- name: Fill in the containers' defaults
+  vars:
+    __app_entry: "{{ __app_container | dict2items | rejectattr('value', 'none') | items2dict }}"
+    __app_given_mounts: >-
+      {{ __app_container.host_mounts
+           | default([], true)
+           | map('dict2items')
+           | map('rejectattr', 'value', 'none')
+           | map('items2dict')
+           | list }}
+    __app_mounts: "{{ [_app_host_mount_defaults] | product(__app_given_mounts) | map('combine') | list }}"
+    __app_volumes: >-
+      {{ __app_container.volumes
+           | default([], true)
+           | map('regex_replace', '^(?!/)', app_home ~ '/')
+           | list }}
+  ansible.builtin.set_fact:
+    _app_containers: >-
+      {{ _app_containers
+         + [_app_container_defaults | combine(__app_entry, {'host_mounts': __app_mounts, 'volumes': __app_volumes})] }}
+  loop: "{{ app_containers }}"
+  loop_control:
+    loop_var: __app_container
+    label: "{{ __app_container.name }}"
+  no_log: true
+
+# The containers carry their secret_env
+- name: List the containers' host mounts
+  ansible.builtin.set_fact:
+    _app_host_mounts: "{{ _app_host_mounts + [__app_mount.1 | combine({'container': __app_mount.0.name})] }}"
+  loop: "{{ _app_containers | subelements('host_mounts') }}"
+  loop_control:
+    loop_var: __app_mount
+    label: "{{ __app_mount.0.name }}: {{ __app_mount.1.host }}"
+  no_log: true

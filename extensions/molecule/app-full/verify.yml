@@ -1,0 +1,209 @@
+---
+- name: Verify
+  hosts: all
+  gather_facts: false
+  become: true
+  vars:
+    __full_home: /var/lib/molecule-full
+  tasks:
+    - name: Check the services are active and their containers running
+      ansible.builtin.import_role:
+        name: afmigoo.selfhosted.app
+        tasks_from: verification
+        vars_from: test-full
+
+    # The getent above (via the verification entry point) already looked up the account
+    - name: Remember the account's runtime dir
+      ansible.builtin.set_fact:
+        __full_uid: "{{ ansible_facts.getent_passwd['molecule-full'][1] }}"
+
+    - name: Read as the account
+      become: true
+      become_user: molecule-full
+      environment:
+        XDG_RUNTIME_DIR: /run/user/{{ __full_uid }}
+      block:
+        - name: Read web's and client's units
+          ansible.builtin.systemd_service:
+            name: "{{ __full_unit }}.service"
+            scope: user
+          register: __full_units
+          loop: [web, client]
+          loop_control:
+            loop_var: __full_unit
+
+        - name: Read web's main process id, environment and motd
+          ansible.builtin.command:
+            argv: "{{ __full_argv }}"
+          register: __full_web
+          changed_when: false
+          check_mode: false
+          loop:
+            - [podman, container, inspect, --format, "{{ '{{' }}.State.Pid{{ '}}' }}", web]
+            - [podman, exec, web, printenv, GREETING, TOKEN]
+            - [podman, exec, web, cat, /etc/motd]
+          loop_control:
+            loop_var: __full_argv
+
+        # On the app's network, by container name
+        - name: Fetch web's page from client
+          ansible.builtin.command: podman exec client wget -q -O - http://web:8080/www/index.html
+          register: __full_fetch
+          changed_when: false
+          failed_when: false
+          until: __full_fetch.rc == 0
+          retries: 10
+          delay: 3
+
+        - name: List the account's containers
+          ansible.builtin.command: podman ps --all --format {{ '{{' }}.Names{{ '}}' }}
+          register: __full_ps
+          changed_when: false
+          check_mode: false
+
+        # stale's sleep ignores SIGTERM, so podman kills it and its unit fails; removed, it must not linger as failed
+        - name: Read the stale container's unit
+          ansible.builtin.systemd_service:
+            name: stale.service
+            scope: user
+          register: __full_stale_unit
+
+    - name: Check web's limits, backoff, environment and image, and client's ordering
+      vars:
+        __full_web_unit: "{{ __full_units.results[0].status }}"
+        __full_client_unit: "{{ __full_units.results[1].status }}"
+      ansible.builtin.assert:
+        that:
+          - __full_web_unit.MemoryMax == (2 * 1024 * 1024 * 1024) | string
+          - __full_web_unit.RestartUSec == '5s'
+          - __full_web_unit.RestartSteps == '10'
+          - __full_web_unit.RestartMaxDelayUSec == '10min'
+          - __full_web.results[1].stdout_lines == ['100% ${HOME} %h', 'molecule-throwaway-token']
+          - __full_web.results[2].stdout == 'built by molecule'
+          - __full_fetch.stdout == 'served by app'
+          - __full_client_unit.ActiveState == 'active'
+          - __full_client_unit.Description == 'client of web'
+          - "'web.service' in __full_client_unit.After.split()"
+          - "'web.service' in __full_client_unit.Requires.split()"
+          - "'full-network.service' in __full_client_unit.Requires.split()"
+          - __full_client_unit.TimeoutStartUSec == '2min'
+          - __full_ps.stdout_lines | sort == ['client', 'idle', 'web']
+          - __full_stale_unit.status.LoadState == 'not-found'
+          - __full_stale_unit.status.ActiveState == 'inactive'
+        fail_msg: >-
+          web: MemoryMax {{ __full_web_unit.MemoryMax }}, RestartUSec {{ __full_web_unit.RestartUSec }}, RestartSteps
+          {{ __full_web_unit.RestartSteps }}, RestartMaxDelayUSec {{ __full_web_unit.RestartMaxDelayUSec }}, env
+          {{ __full_web.results[1].stdout_lines }}, motd '{{ __full_web.results[2].stdout }}'; fetch from client rc
+          {{ __full_fetch.rc }} '{{ __full_fetch.stdout }}{{ __full_fetch.stderr }}'; client
+          {{ __full_client_unit.ActiveState }} '{{ __full_client_unit.Description }}', After
+          '{{ __full_client_unit.After }}', Requires '{{ __full_client_unit.Requires }}', TimeoutStartUSec
+          {{ __full_client_unit.TimeoutStartUSec }}; containers {{ __full_ps.stdout_lines }}; stale unit
+          {{ __full_stale_unit.status.LoadState }} {{ __full_stale_unit.status.ActiveState }}.
+        quiet: true
+
+    # app_systemd_slice put the account's systemd in selfhosted-molecule.slice (prepare.yml), and with it web's process
+    - name: Read the account's systemd
+      ansible.builtin.systemd_service:
+        name: user@{{ __full_uid }}.service
+      register: __full_user_manager
+
+    - name: Read web's process's cgroup
+      ansible.builtin.slurp:
+        src: /proc/{{ __full_web.results[0].stdout | trim }}/cgroup
+      register: __full_cgroup
+
+    - name: Check the account's systemd and web run in the slice
+      vars:
+        __full_user_cgroup: /selfhosted.slice/selfhosted-molecule.slice/user@{{ __full_uid }}.service
+        __full_cgroup_path: "{{ (__full_cgroup.content | b64decode).splitlines() | first }}"
+      ansible.builtin.assert:
+        that:
+          - __full_user_manager.status.Slice == 'selfhosted-molecule.slice'
+          - __full_user_manager.status.ControlGroup == __full_user_cgroup
+          - __full_cgroup_path.startswith('0::' ~ __full_user_cgroup ~ '/')
+        fail_msg: >-
+          Account's systemd: Slice {{ __full_user_manager.status.Slice }}, cgroup
+          {{ __full_user_manager.status.ControlGroup }}; web: {{ __full_cgroup_path }}.
+        quiet: true
+
+    # Files from content and from the scenario's template, the host mount read through the kept group, on every
+    # published address: 8080 on its own 0.0.0.0, 8081 on molecule-addr.service's address, 8082 on its own 127.0.0.1
+    - name: Request the files web serves
+      ansible.builtin.uri:
+        url: "{{ __full_page.url }}"
+        return_content: true
+      register: __full_pages
+      failed_when: __full_pages.content != __full_page.content
+      loop:
+        - {url: "http://127.0.0.1:8080/www/index.html", content: served by app}
+        - {url: "http://127.0.0.1:8080/www/template.html", content: "rendered for full\n"}
+        - {url: "http://127.0.0.1:8080/share/hello.txt", content: shared}
+        - {url: "http://10.77.0.1:8081/share/hello.txt", content: shared}
+        - {url: "http://127.0.0.1:8082/www/index.html", content: served by app}
+      loop_control:
+        loop_var: __full_page
+        label: "{{ __full_page.url }}"
+
+    - name: Read web's unit file
+      ansible.builtin.slurp:
+        src: "{{ __full_home }}/.config/containers/systemd/web.container"
+      register: __full_web_quadlet
+
+    - name: Check where web's ports are published
+      vars:
+        __full_lines: "{{ (__full_web_quadlet.content | b64decode).splitlines() }}"
+      ansible.builtin.assert:
+        that:
+          - __full_lines | select('match', '^PublishPort=') | list == ['PublishPort=0.0.0.0:8080:8080/tcp',
+            'PublishPort=10.77.0.1:8081:8080/tcp', 'PublishPort=127.0.0.1:8082:8080/tcp']
+        fail_msg: "{{ __full_lines | select('match', '^PublishPort=') | list }}"
+        quiet: true
+
+    # The drop-in on the host mount's stand-in unit (prepare.yml), which the verification above found loaded
+    - name: Read the drop-in on the mount's unit
+      ansible.builtin.slurp:
+        src: /etc/systemd/system/molecule-share.service.d/50-molecule-full.web.conf
+      register: __full_dropin
+
+    - name: Check the drop-in stops and starts web
+      vars:
+        __full_dropin_lines: "{{ (__full_dropin.content | b64decode).splitlines() }}"
+      ansible.builtin.assert:
+        that:
+          - >-
+            'ExecStartPost=-+/usr/bin/systemctl --user -M molecule-full@ --no-block start web.service'
+            in __full_dropin_lines
+          - "'ExecStopPost=-+/usr/bin/systemctl --user -M molecule-full@ stop web.service' in __full_dropin_lines"
+        fail_msg: "Drop-in: {{ __full_dropin_lines }}"
+        quiet: true
+
+    - name: Look at the app's directories, files and the stale container's unit
+      ansible.builtin.stat:
+        path: "{{ __full_path }}"
+      register: __full_stats
+      loop:
+        - "{{ __full_home }}/www"
+        - /srv/molecule-full/empty
+        - /srv/molecule-full
+        - "{{ __full_home }}/idle.conf"
+        - "{{ __full_home }}/.config/containers/web.env"
+        - "{{ __full_home }}/.config/containers/systemd/stale.container"
+      loop_control:
+        loop_var: __full_path
+
+    - name: Check their owners and modes, and that the stale container's unit is gone
+      vars:
+        __full_stat: "{{ __full_stats.results | map(attribute='stat') | list }}"
+      ansible.builtin.assert:
+        that:
+          - __full_stat[0].isdir and __full_stat[0].pw_name == 'molecule-full' and __full_stat[0].mode == '0755'
+          - __full_stat[1].isdir and __full_stat[1].pw_name == 'molecule-full' and __full_stat[1].mode == '0750'
+          # The listed directory's missing parent outside the home is root's, so other accounts get through it
+          - __full_stat[2].isdir and __full_stat[2].pw_name == 'root' and __full_stat[2].mode == '0755'
+          - __full_stat[3].pw_name == 'molecule-full' and __full_stat[3].mode == '0600'
+          - __full_stat[4].pw_name == 'molecule-full' and __full_stat[4].mode == '0600'
+          - not __full_stat[5].exists
+        fail_msg: >-
+          {% for result in __full_stats.results %}{{ result.__full_path }}: {{ result.stat.pw_name | default('-') }}
+          {{ result.stat.mode | default('-') }}; {% endfor %}
+        quiet: true

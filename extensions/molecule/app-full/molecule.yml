@@ -1,0 +1,20 @@
+---
+# The app role with every option (roles/app/vars/test-full.yml): three containers of one account on a private
+# network, one built, one ordered after it, files from content and from the scenario's templates/ dir. prepare.yml runs
+# the app-defaults scenario's prepare.yml, mounts a tmpfs for a host mount with a stand-in unit for it, brings up an
+# extra address on a dummy interface, writes a slice unit, and runs the role once with a container "stale" that
+# converge has to remove. check runs converge in check mode on the prepared hosts first.
+provisioner:
+  name: ansible
+scenario:
+  test_sequence:
+    - dependency
+    - destroy
+    - syntax
+    - create
+    - prepare
+    - check
+    - converge
+    - idempotence
+    - verify
+    - destroy

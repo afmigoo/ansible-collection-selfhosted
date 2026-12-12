@@ -1,0 +1,10 @@
+---
+# Vars of the app-defaults Molecule scenario (vars_from: test); the role itself never loads them.
+# busybox has no server of its own, so Exec= starts one
+app_name: web
+app_containers:
+  - name: web
+    image: docker.io/library/busybox:1.37
+    ports: ["8080:8080/tcp"]
+    extra:
+      - Exec=httpd -f -p 8080 -h /tmp

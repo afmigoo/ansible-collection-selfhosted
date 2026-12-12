@@ -1,5 +1,54 @@
 # Changelog
 
+## 1.0.0-rc.2
+
+- `app`: removed `app_bind`. A port entry without an address of its own is published on `127.0.0.1`; one that should
+  be reachable names its address (`"0.0.0.0:8080:80/tcp"`, or `"{{ lan_ip }}:8080:80/tcp"` from the inventory).
+
+## 1.0.0-rc.1
+
+The collection is now building blocks only: app-specific logic moves to the playbooks that use it. Breaking.
+
+- Removed the app roles `caddy`, `dufs`, `immich`, `minecraft`, `s3_mount` and `wireguard`, every playbook
+  (`<app>`, `<app>_from_scratch`, `systemd_slice`, `verify`) and their Molecule scenarios. They stay in git history
+  (tag `v0.4.0`). The `afmigoo.provision` dependency, which only the `*_from_scratch` playbooks used, is gone.
+- `container` is replaced by `app`: one call sets up one app, an account with its containers, instead of one call per
+  container. `app_name` names the account (`selfhosted-<name>`, home `/var/lib/selfhosted/<name>`); `app_containers`
+  lists the containers, each entry taking the old per-container options without the `container_` prefix (`image`,
+  `build`, `ports`, `volumes`, `host_mounts`, `env`, `secret_env`, `resources`, `extra`, `unit_extra`,
+  `service_extra`) plus `requires` (`Requires=` and `After=` on other containers of the app). Container and unit names
+  are used as given. `app_network: true` gives the app a private network named after it, `app_systemd_slice` a slice.
+  - `app_directories` and `app_files` (from `content` or a `template` looked up next to the calling playbook, or
+    given as an absolute path) are owned by the account and written before the containers start. Missing parents are
+    the account's inside its home and root's (0755) elsewhere, so other accounts still get through them. A changed
+    file restarts the containers its `restart` names, by default all of them; the restarts go to systemd as one job,
+    ordered by `requires`. `app_changed_files` lists the files a call changed, for the caller to act on (a reload,
+    say); the paths are logged, the contents never are.
+  - Containers of the account that are no longer listed are stopped, their failed state reset, and their units, env
+    files and host mount drop-ins removed; a network unit is removed when `app_network` is off. `app_state: absent`
+    takes the whole app down and keeps the account and its data.
+  - Published ports without an address of their own listen on `app_bind`, `127.0.0.1` by default (was
+    `container_bind`, `0.0.0.0`).
+  - A volume's relative host path is under the account's home, so podman named volumes aren't available.
+  - A host mount under `/srv/s3/<name>` no longer defaults its `unit` to `selfhosted-s3-<name>.service`.
+  - Build contexts move from `~/build` (or `~/build-<name>`) to `~/build/<name>`.
+  - Removed `container_restart` (a changed `app_files` entry restarts instead; `app_restart` restarts every container)
+    and the check that calls sharing an account agree on the slice, since one call now covers the account.
+  - Molecule scenarios `app-defaults` and `app-full`, which also checks that a dropped container is removed and a
+    file from the scenario's `templates/` dir is served.
+- `systemd_service`: `systemd_service_directories` and `systemd_service_files`, as in `app` (a changed file restarts
+  the service unless `restart: false`; `systemd_service_changed_files` lists the changed ones).
+- `app`, `systemd_service` and `systemd_slice` have no `<role>_enable` gate any more: calling the role runs it.
+  Remove `systemd_service_enable` and `systemd_slice_enable` from your vars.
+- CI reads every role's argument specs from the built collection instead of syntax-checking its playbooks.
+- README: an app's logs are read as root (`journalctl _UID=<uid> CONTAINER_NAME=<name>`); the account can't read the
+  journal, so the old `journalctl --user` line never worked. A new Logs section says where the logs go and which limits
+  apply, including the copy in `/var/log/syslog` that logrotate doesn't cap by size.
+- Upgrading a host the 0.4.0 app roles set up: playbooks that recreate an app with `app` keep its account, home and
+  data. Containers whose names change (Immich's `immich-server` becoming `server`, say) are replaced, the old units
+  pruned, and the account's comment changes; nothing else needs doing by hand. Ports are published on `127.0.0.1`
+  unless an entry names an address, so a playbook for a public port (Minecraft's 25565) must say `0.0.0.0:`.
+
 ## 0.4.0
 
 - New role `systemd_slice`: systemd slices with resource limits, from `systemd_slice_slices`. An entry with `name`

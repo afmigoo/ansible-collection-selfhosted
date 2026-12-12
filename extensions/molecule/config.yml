@@ -1,6 +1,6 @@
 ---
 # Shared by every scenario. Each scenario boots three VMs at once (vagrant-libvirt, 1 vCPU each, 1 GiB for Debian and
-# 2 GiB for Ubuntu, 3 vCPU / 5 GiB in total; the minecraft scenario overrides this) and destroys them before the next
+# 2 GiB for Ubuntu, 3 vCPU / 5 GiB in total) and destroys them before the next
 # scenario starts. Keep the default --workers 1, each extra worker adds another three VMs.
 # Debian 12 is left out: its podman 4.3 has no Quadlet, and the collection needs podman >= 4.4.
 dependency:

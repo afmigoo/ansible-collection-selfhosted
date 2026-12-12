@@ -1,0 +1,30 @@
+---
+# main flushes them at its end, while this call's facts are still in scope. The first two run in the service user's
+# systemd
+- name: Reload the app's user systemd
+  ansible.builtin.systemd_service:
+    daemon_reload: true
+    scope: user
+  become: true
+  become_user: "{{ app_user }}"
+  environment:
+    XDG_RUNTIME_DIR: "{{ _app_runtime_dir }}"
+
+# One transaction, so systemd orders the restarts by the containers' requires. In check mode a changed unit isn't
+# loaded yet, and command doesn't run anyway
+- name: Restart the changed containers
+  ansible.builtin.command:
+    argv: "{{ ['systemctl', '--user', 'restart'] + _app_restart | unique | map('regex_replace', '$', '.service') | list }}"
+  become: true
+  become_user: "{{ app_user }}"
+  environment:
+    XDG_RUNTIME_DIR: "{{ _app_runtime_dir }}"
+  changed_when: true
+  when:
+    - app_state == 'present'
+    - _app_restart | length > 0
+
+# The drop-ins on the host mounts' units take effect on the units' next start or stop; never restart a mount for them
+- name: Reload the system's systemd for the drop-ins
+  ansible.builtin.systemd_service:
+    daemon_reload: true

@@ -1,0 +1,333 @@
+---
+argument_specs:
+  main:
+    short_description: Run an app as rootless podman Quadlet containers under its own account
+    description:
+      - Creates app_user (home app_home, default app_base_dir/app_name) with a subuid/subgid range and lingering if it
+        doesn't exist yet, refusing to touch an account that already exists under a different home. Writes the
+        account's app_directories and app_files, pulls or builds each container's image as that user, writes one Quadlet
+        unit per app_containers entry to ~/.config/containers/systemd/<name>.container and starts them in the user's
+        systemd.
+      - One account per app. Containers of the account that are no longer in app_containers are stopped and their
+        units removed.
+      - A container restarts when its image, unit or secrets change, or a file of app_files whose restart names it
+        (default every container); systemd orders the restarts by their requires.
+      - With app_state absent it stops every container of the account and removes their units, the network unit,
+        env files and drop-ins; the account and its home stay.
+      - Needs podman >= 4.4 (Quadlet) on the host; it doesn't install it. It installs acl, whose setfacl Ansible
+        needs to run tasks as the service user when it logs in as a user other than root. Firewall rules and port
+        redirects are out of scope.
+    author: afmigoo
+    options:
+      app_name:
+        type: str
+        required: true
+        description:
+          - Name of the app; the default suffix of app_user and app_home, and the name of its network.
+          - A valid user name (lowercase letters, digits, _ and -, up to 32 characters).
+      app_state:
+        type: str
+        default: present
+        choices: [present, absent]
+        description:
+          - present sets the app up; absent stops its containers and removes their units, the network unit, env files,
+            the drop-ins on host mounts' units and the account's slice drop-in.
+          - The account, its home (data, images, podman's network) stay.
+      app_user:
+        type: str
+        default: selfhosted-{{ app_name }}
+        description:
+          - System account that owns the containers, home app_home. Namespaced by default so it can't collide with a
+            distro account or another app's.
+          - If the account already exists with a different home, the role fails instead of touching it.
+          - Two apps can't share an account, since each removes the containers it doesn't list.
+      app_base_dir:
+        type: str
+        default: /var/lib/selfhosted
+        description: Base directory for the default app_home; created root:root, 0755.
+      app_home:
+        type: str
+        default: "{{ app_base_dir }}/{{ app_name }}"
+        description:
+          - Home of app_user, where its Quadlet units, env files and podman storage live.
+          - Relative paths in app_directories, app_files and the containers' volumes are under it.
+      app_containers:
+        type: list
+        elements: dict
+        default: []
+        description:
+          - The app's containers, at least one when app_state is present; one Quadlet unit each, started in list order.
+        options:
+          name:
+            type: str
+            required: true
+            description:
+              - Name of the container and its unit (<name>.service); lowercase letters, digits, _ and -.
+              - Names are per account, so two apps can each have a C(postgres).
+          image:
+            type: str
+            description: Image to pull (e.g. docker.io/library/busybox:1.37). Set exactly one of this and build.
+          build:
+            type: dict
+            description:
+              - Build an image on the host as the service user instead of pulling one, in ~/build/<name>; tagged
+                localhost/<name>:latest.
+              - The image is rebuilt, and the container restarted, when the Containerfile or a context file changes.
+            options:
+              containerfile:
+                type: str
+                description: Containerfile content. Render a template yourself (e.g. with a template lookup).
+              files:
+                type: dict
+                description: Extra files for the build context, as file name to content.
+          ports:
+            type: list
+            elements: str
+            description:
+              - Published ports as "host:container[/proto]" (e.g. 8080:80/tcp), on 127.0.0.1.
+              - An entry with its own address keeps it, e.g. "0.0.0.0:25565:25565" for every interface, or a host's
+                address from the inventory. Ports below 1024 need net.ipv4.ip_unprivileged_port_start lowered, which
+                this role doesn't do.
+          volumes:
+            type: list
+            elements: str
+            description:
+              - Quadlet Volume= values ("host path:container path[:options]"). A relative host path is under app_home
+                (C(data:/data) mounts app_home/data), so podman named volumes aren't available.
+              - Host paths must exist (e.g. from app_directories) and belong to the service user.
+          host_mounts:
+            type: list
+            elements: dict
+            description:
+              - Host directories that are mountpoints of their own (e.g. an rclone mount), mounted as
+                Volume=<host>:<path>:rslave[,ro]. rslave lets a mount that comes up (or comes back) after the container
+                started reach it. Unlike volumes, the host path needn't belong to the service user.
+              - Paths may not contain ":", "%", commas or whitespace.
+            options:
+              host:
+                type: str
+                required: true
+                description: Absolute host path.
+              path:
+                type: str
+                required: true
+                description: Absolute path in the container.
+              read_only:
+                type: bool
+                default: true
+                description: Mount it read-only (",ro").
+              group:
+                type: str
+                description:
+                  - An existing host group that may access the mount. The service user is added to it (its user
+                    systemd is restarted when that changes, so it picks the group up), and the container keeps it with
+                    PodmanArgs=--group-add keep-groups.
+              require_mountpoint:
+                type: bool
+                default: true
+                description:
+                  - Fail the run when host isn't an active mountpoint, and add ExecStartPre=/usr/bin/mountpoint -q
+                    <host> to the unit, which then retries (backoff from 5 s to 10 min) without a start limit, so the
+                    container never starts on the empty directory underneath (e.g. at boot, before the mount is up).
+                  - false for a plain directory.
+              unit:
+                type: str
+                description:
+                  - The system unit (C(<name>.service)) that provides the mount. The role writes a root-owned drop-in,
+                    /etc/systemd/system/<unit>.d/50-<app_user>.<name>.conf, that stops the container (blocking) when the
+                    unit stops, also after a crash, and starts it once the unit is up again, so the container never
+                    keeps a dead copy of the mount. Writing it reloads systemd and never restarts the unit.
+                  - Not set or "", none. A drop-in on a unit that no longer provides one of the app's mounts is removed.
+          env:
+            type: dict
+            description: Environment variables, written into the unit; % and $ reach the container literally.
+          secret_env:
+            type: dict
+            description:
+              - Secret environment variables, written to ~/.config/containers/<name>.env (0600) and never logged.
+          requires:
+            type: list
+            elements: str
+            description:
+              - Names of other containers of the app to start after and stop with (Requires= and After=).
+          resources:
+            type: dict
+            description:
+              - "Systemd resource-control directives for the unit's [Service] section (e.g. C({MemoryMax: 2G,
+                CPUQuota: 200%})), each written as \"<key>=<value>\" exactly as given, before service_extra."
+          extra:
+            type: list
+            elements: str
+            description: Raw lines for the unit's [Container] section (e.g. "Exec=httpd -f -p 8080").
+          unit_extra:
+            type: list
+            elements: str
+            description: Raw lines for the unit's [Unit] section.
+          service_extra:
+            type: list
+            elements: str
+            description:
+              - Raw lines for the unit's [Service] section after the role's own (Restart=always, TimeoutStartSec=300,
+                ...), so a single-value setting given here overrides the role's.
+      app_directories:
+        type: list
+        elements: dict
+        default: []
+        description:
+          - Directories the service user owns, created before any container starts. An existing directory keeps its
+            owner and mode, since it may hold data or be a mountpoint.
+          - Missing parents are created as well, inside app_home owned by the service user with 0750, elsewhere by root
+            with 0755.
+          - The role sets app_changed_files to the paths of the app_files it changed in a call, for the caller to act
+            on (e.g. a reload).
+        options:
+          path:
+            type: str
+            required: true
+            description: Relative to app_home, or absolute.
+          mode:
+            type: str
+            default: "0750"
+            description: Mode of a directory the role creates.
+      app_files:
+        type: list
+        elements: dict
+        default: []
+        description:
+          - Files the service user owns (e.g. an app's config), written before the containers start; a missing parent
+            directory is created, 0750. Set exactly one of content and template.
+        options:
+          path:
+            type: str
+            required: true
+            description: Relative to app_home, or absolute.
+          content:
+            type: str
+            description: The file's content.
+          template:
+            type: str
+            description:
+              - A Jinja2 template, looked up like ansible.builtin.template's src, a relative path in the role's
+                templates/, then in the templates/ dir next to the calling playbook. Give an absolute path (e.g.
+                C({{ playbook_dir }}/../templates/<file>.j2)) for templates elsewhere. It sees the play's variables.
+          mode:
+            type: str
+            default: "0600"
+            description: Mode of the file.
+          restart:
+            type: list
+            elements: str
+            description:
+              - Names of the containers a change of the file restarts; not set, all of them. [] restarts none.
+      app_network:
+        type: bool
+        default: false
+        description:
+          - Give the app a private network, podman network <app_name>, from the Quadlet unit
+            ~/.config/containers/systemd/<app_name>.network. Every container joins it (Network=<app_name>.network, so
+            its unit requires the network's) and reaches the others by name.
+          - false keeps podman's default network; a network unit left from before is removed (podman's network itself
+            stays). Don't combine it with a Network= line in extra.
+      app_network_extra:
+        type: list
+        elements: str
+        default: []
+        description:
+          - Raw lines for the network's [Network] section (e.g. C(["Subnet=10.89.0.0/24"])).
+          - podman creates the network once (podman network create --ignore); a change takes effect only after the
+            network is removed, with its containers stopped.
+      app_systemd_slice:
+        type: str
+        default: ""
+        description:
+          - The systemd slice to run the app in, by its name without the prefix and .slice, e.g. C(media) for
+            selfhosted-media.slice from afmigoo.selfhosted.systemd_slice. "" leaves it in user.slice.
+          - The slice holds the service user's whole systemd (user@<uid>.service), through a root-owned drop-in,
+            /etc/systemd/system/user@<uid>.service.d/50-selfhosted-slice.conf, so every container of the app runs in
+            it.
+          - The role restarts the user's systemd, and with it every container, whenever it doesn't run in the slice (or
+            in user-<uid>.slice for ""), also after an interrupted run; one restart covers new groups from host_mounts
+            too. Out of user-<uid>.slice the user loses systemd's per-user TasksMax=33% and any limits on user.slice.
+          - The slice's unit file must exist, or the role fails (in check mode it only says so), since systemd would
+            run the user's systemd in an implicit slice without limits.
+      app_systemd_slice_prefix:
+        type: str
+        default: "{{ systemd_slice_prefix | default('selfhosted-') }}"
+        description:
+          - Put before app_systemd_slice to make the slice's unit; afmigoo.selfhosted.systemd_slice's
+            systemd_slice_prefix if that is set (e.g. in the inventory), else selfhosted-.
+      app_subid_start:
+        type: int
+        default: 100000
+        description: First subordinate id handed out when the service user has no range yet.
+      app_subid_count:
+        type: int
+        default: 65536
+        description: Size of the service user's subordinate id range.
+      app_restart:
+        type: bool
+        default: false
+        description: Restart every container even if nothing changed.
+  user:
+    short_description: Create an app's account
+    description:
+      - Creates app_user (home app_home) if it doesn't exist yet, gives it a subuid/subgid range and enables lingering.
+        Refuses to touch an account that already exists under a different home.
+      - main runs this too. Call it first (tasks_from user) when something else needs the account before the app runs,
+        e.g. a mount owned by it.
+    author: afmigoo
+    options:
+      app_name:
+        type: str
+        required: true
+        description: Name of the app; the default suffix of app_user and app_home.
+      app_user:
+        type: str
+        default: selfhosted-{{ app_name }}
+        description:
+          - System account to create, home app_home. If it already exists with a different home, the role fails
+            instead of touching it.
+      app_base_dir:
+        type: str
+        default: /var/lib/selfhosted
+        description: Base directory for the default app_home; created root:root, 0755.
+      app_home:
+        type: str
+        default: "{{ app_base_dir }}/{{ app_name }}"
+        description: Home of app_user.
+      app_subid_start:
+        type: int
+        default: 100000
+        description: First subordinate id handed out when the service user has no range yet.
+      app_subid_count:
+        type: int
+        default: 65536
+        description: Size of the service user's subordinate id range.
+  verification:
+    short_description: Verify an app
+    description:
+      - Checks that every container's user service is active and its container running, and that the system units
+        that provide its host mounts have loaded its drop-in.
+    author: afmigoo
+    options:
+      app_name:
+        type: str
+        required: true
+        description: Name of the app.
+      app_user:
+        type: str
+        default: selfhosted-{{ app_name }}
+        description: System account the containers run as.
+      app_home:
+        type: str
+        default: "{{ app_base_dir }}/{{ app_name }}"
+        description: Home of app_user, as main takes it.
+      app_base_dir:
+        type: str
+        default: /var/lib/selfhosted
+        description: Base directory for the default app_home.
+      app_containers:
+        type: list
+        elements: dict
+        default: []
+        description: The app's containers, as main takes them.

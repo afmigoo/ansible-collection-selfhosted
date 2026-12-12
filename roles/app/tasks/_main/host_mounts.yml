@@ -1,0 +1,16 @@
+---
+- name: Collect the host mounts' groups
+  ansible.builtin.set_fact:
+    _app_host_groups: "{{ _app_host_mounts | map(attribute='group') | select | unique }}"
+
+- name: Add the service user to the host mounts' groups
+  ansible.builtin.user:
+    name: "{{ app_user }}"
+    groups: "{{ _app_host_groups }}"
+    append: true
+  register: __app_groups
+  when: _app_host_groups | length > 0
+
+- name: Remember whether the service user got new groups
+  ansible.builtin.set_fact:
+    _app_groups_changed: "{{ __app_groups is changed }}"

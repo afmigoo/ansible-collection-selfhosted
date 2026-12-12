@@ -1,7 +1,6 @@
 ---
 # Vars of the systemd_service-full Molecule scenario (vars_from: test-full): every option at once. The service writes
 # its plain and secret environment to its home, where verify.yml reads them back
-systemd_service_enable: true
 systemd_service_name: demo
 systemd_service_state: present
 systemd_service_user: molecule-demo
@@ -14,5 +13,17 @@ systemd_service_service:
 # ' " \ ` and $ must reach the service literally
 systemd_service_secret_env:
   DEMO_SECRET: it's molecule "throwaway" \ `x` $HOME %h
+# Owned by the service user; verify.yml reads them back. The template is in the scenario's templates/ dir, next to
+# converge.yml: the lookup a calling playbook gets
+systemd_service_directories:
+  - path: data
+    mode: "0700"
+systemd_service_files:
+  - path: data/config.txt
+    content: from content
+  - path: /var/lib/molecule-demo-conf/greeting.txt
+    template: templates/greeting.txt.j2
+    mode: "0640"
+    restart: false
 # selfhosted-molecule.slice, which prepare.yml writes; the verification entry point checks the unit runs in it
 systemd_service_slice: molecule
